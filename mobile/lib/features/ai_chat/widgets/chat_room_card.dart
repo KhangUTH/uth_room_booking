@@ -4,15 +4,15 @@ import '../../../theme/app_colors.dart';
 import '../../booking/models/booking.dart';
 import '../models/chat_message.dart';
 
-class ChatAvailableRoomCard extends StatelessWidget {
-  const ChatAvailableRoomCard({
+class ChatAvailableAssetCard extends StatelessWidget {
+  const ChatAvailableAssetCard({
     super.key,
-    required this.room,
+    required this.asset,
     required this.slot,
     required this.onOpen,
   });
 
-  final BookingAsset room;
+  final BookingAsset asset;
   final BookingSlot slot;
   final VoidCallback onOpen;
 
@@ -43,8 +43,10 @@ class ChatAvailableRoomCard extends StatelessWidget {
                       color: AppColors.chatTint,
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: const Icon(
-                      Icons.desktop_windows_outlined,
+                    child: Icon(
+                      asset.capacity == 0
+                          ? Icons.devices_other_outlined
+                          : Icons.desktop_windows_outlined,
                       size: 20,
                       color: AppColors.chatPrimary,
                     ),
@@ -53,9 +55,9 @@ class ChatAvailableRoomCard extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(room.name, style: theme.titleSmall),
+                        Text(asset.name, style: theme.titleSmall),
                         Text(
-                          room.detail,
+                          asset.detail,
                           style: theme.bodySmall?.copyWith(
                             color: AppColors.textMuted,
                           ),

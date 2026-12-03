@@ -1,6 +1,8 @@
+import '../../../core/text/vietnamese_text.dart';
 import '../../booking/models/booking.dart';
 import '../../booking/data/booking_store.dart';
 import '../models/chat_message.dart';
+import 'booking_status_chat_reply.dart';
 import 'chat_repository.dart';
 
 class MockChatRepository implements ChatRepository {
@@ -8,12 +10,14 @@ class MockChatRepository implements ChatRepository {
     required this.loadSchedule,
     this.loadBookingForSlot,
     this.loadScheduleForDate,
+    this.loadHistory,
     this.demo = true,
   });
 
   final Future<List<Booking>> Function(ScheduleQuestion) loadSchedule;
   final Future<Booking?> Function(BookingSlot)? loadBookingForSlot;
   final Future<List<Booking>> Function(DateTime)? loadScheduleForDate;
+  final Future<List<Booking>> Function()? loadHistory;
   final bool demo;
 
   static const rooms = <ChatRoom>[
@@ -35,8 +39,8 @@ class MockChatRepository implements ChatRepository {
 
   @override
   Future<ChatReply> replyTo(ChatMessage message) async {
-    await Future<void>.delayed(const Duration(milliseconds: 800));
-    final text = message.text.toLowerCase();
+    if (demo) await Future<void>.delayed(const Duration(milliseconds: 800));
+    final text = foldVietnamese(message.text);
     if (message.previousSchedule case final previous?
         when message.asksPreviousScheduleLocation) {
       final bookings = previous.bookings;
@@ -50,7 +54,7 @@ class MockChatRepository implements ChatRepository {
       };
       return ChatReply(ChatReplyType.text, answer);
     }
-    if (demo && text.contains('so sánh 2 phòng')) {
+    if (demo && text.contains('so sanh 2 phong')) {
       return ChatReply(
         ChatReplyType.text,
         '${rooms.first.name} còn ${rooms.first.available} máy, '
@@ -58,11 +62,11 @@ class MockChatRepository implements ChatRepository {
       );
     }
     var selectedRoom = message.room;
-    if (selectedRoom == null && text.contains('đặt phòng')) {
+    if (selectedRoom == null && text.contains('dat phong')) {
       selectedRoom = rooms
           .where(
             (room) => text.contains(
-              room.name.toLowerCase().replaceFirst('phòng ', ''),
+              foldVietnamese(room.name).replaceFirst('phong ', ''),
             ),
           )
           .firstOrNull;
@@ -75,56 +79,23 @@ class MockChatRepository implements ChatRepository {
         rooms: rooms,
       );
     }
-    final asksApproval = RegExp(r'trạng thái|sao rồi|duyệt|từ chối')
+    final asksApproval = RegExp(r'\b(?:trang thai|sao roi|duyet|tu choi)\b')
         .hasMatch(text);
-    final mentionsBooking = RegExp(r'đăng ký|đặt phòng|đặt thiết bị|\blịch\b')
-        .hasMatch(text);
-    if (message.image == null &&
-        asksApproval &&
-        (mentionsBooking ||
-            message.afterSchedule ||
-            text.contains('admin duyệt')) &&
-        !RegExp(r'báo cáo|sự cố').hasMatch(text)) {
-      final question = text.contains('thiết bị')
-          ? ScheduleQuestion.latestEquipment
-          : text.contains('phòng')
-          ? ScheduleQuestion.latestRoom
-          : ScheduleQuestion.latest;
-      final previous = message.previousSchedule?.bookings;
-      final referringBack =
-          previous != null &&
-          (RegExp(r'(?:đơn|ca|lịch) (?:đó|này)').hasMatch(text) ||
-              !mentionsBooking);
-      if (referringBack && previous.length > 1) {
-        return const ChatReply(
-          ChatReplyType.text,
-          'Có nhiều đăng ký trong kết quả vừa rồi. Bạn cho mình biết đăng ký phòng hay thiết bị, hoặc mở Lịch → Của tôi để xem đúng đơn nhé.',
-        );
-      }
-      final target = referringBack ? previous.singleOrNull : null;
-      final bookings = target != null && loadBookingForSlot != null
-          ? [?await loadBookingForSlot!(target.slot)]
-          : await loadSchedule(question);
-      final latest = bookings.firstOrNull;
-      final status = switch (latest?.status) {
-        BookingStatus.pending => 'đang chờ duyệt',
-        BookingStatus.approved => 'đã được duyệt',
-        BookingStatus.rejected => 'đã bị từ chối',
-        BookingStatus.cancelled => 'đã bị hủy',
-        BookingStatus.completed => 'đã hoàn tất',
-        null => null,
-      };
-      return ChatReply(
-        ChatReplyType.schedule,
-        status == null
-            ? 'Mình chưa tìm thấy đăng ký nào phù hợp của bạn.'
-            : target == null
-            ? 'Đăng ký gần nhất của bạn $status.'
-            : 'Đăng ký bạn vừa hỏi $status.',
-        bookings: bookings,
+    if (message.asksBookingStatus || message.answersBookingSelection) {
+      return answerBookingStatus(
+        message,
+        loadSchedule: loadSchedule,
+        loadHistory: loadHistory,
+        loadBookingForSlot: loadBookingForSlot,
       );
     }
-    if (asksApproval && RegExp(r'báo cáo|sự cố').hasMatch(text)) {
+    if (message.asksPersonalSchedule ||
+        message.asksExplicitScheduleDate ||
+        message.asksPreviousScheduleDay) {
+      final reply = await _schedule(message, text);
+      if (reply != null) return reply;
+    }
+    if (asksApproval && RegExp(r'bao cao|su co').hasMatch(text)) {
       if (!demo) {
         return const ChatReply(
           ChatReplyType.report,
@@ -137,20 +108,17 @@ class MockChatRepository implements ChatRepository {
       );
     }
     if (message.image != null ||
-        text.contains('sự cố') ||
-        RegExp(
-          r'(?<![\p{L}\p{N}])(?:hư|hỏng)(?![\p{L}\p{N}])',
-          unicode: true,
-        ).hasMatch(text)) {
+        RegExp(r'\b(?:su co|bao loi|gui bao cao)\b').hasMatch(text) ||
+        RegExp(r'\b(?:hu|hong|bi loi)\b', unicode: true).hasMatch(text)) {
       return const ChatReply(
         ChatReplyType.incident,
         'Bạn kiểm tra mô tả và chọn phòng hoặc thiết bị trong form báo cáo.',
       );
     }
-    if (text.contains('phòng trống') ||
-        text.contains('phòng nào') ||
-        text.contains('còn trống') ||
-        text.contains('đặt phòng')) {
+    if (text.contains('phong trong') ||
+        text.contains('phong nao') ||
+        text.contains('con trong') ||
+        text.contains('dat phong')) {
       if (!demo) {
         return const ChatReply(
           ChatReplyType.rooms,
@@ -163,7 +131,22 @@ class MockChatRepository implements ChatRepository {
         rooms: rooms,
       );
     }
-    if (message.asksExplicitScheduleDate && loadScheduleForDate != null) {
+    if (text.contains('thiet bi')) {
+      return const ChatReply(
+        ChatReplyType.text,
+        'Vào Lịch → Thiết bị để chọn ngày, ca và thiết bị cần sử dụng.',
+      );
+    }
+    return const ChatReply(
+      ChatReplyType.unknown,
+      'Mình chưa rõ ý bạn. Bạn nói thêm một chút nhé.',
+    );
+  }
+
+  Future<ChatReply?> _schedule(ChatMessage message, String text) async {
+    if ((message.asksExplicitScheduleDate ||
+            (message.asksPersonalSchedule && message.mentionsCalendarDate)) &&
+        loadScheduleForDate != null) {
       final now = BookingStore.campusNow;
       final date = readBookingDate(
         text,
@@ -188,7 +171,7 @@ class MockChatRepository implements ChatRepository {
     }
     final question =
         ScheduleQuestion.fromMessage(text) ??
-        (text.contains('lịch của tôi') ? ScheduleQuestion.next : null);
+        (message.asksPersonalSchedule ? ScheduleQuestion.next : null);
     if (question != null) {
       final bookings = await loadSchedule(question);
       final when = switch (question) {
@@ -206,15 +189,6 @@ class MockChatRepository implements ChatRepository {
         _ => 'Bạn có ${bookings.length} ca đăng ký $when.',
       }, bookings: bookings);
     }
-    if (text.contains('thiết bị')) {
-      return const ChatReply(
-        ChatReplyType.text,
-        'Vào Lịch → Thiết bị để chọn ngày, ca và thiết bị cần sử dụng.',
-      );
-    }
-    return const ChatReply(
-      ChatReplyType.unknown,
-      'Mình chưa rõ ý bạn. Bạn nói thêm một chút nhé.',
-    );
+    return null;
   }
 }

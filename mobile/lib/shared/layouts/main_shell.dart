@@ -14,12 +14,14 @@ import '../../features/booking/data/sample_booking_data.dart';
 import '../../features/booking/models/booking.dart';
 import '../../features/booking/presentation/schedule_view.dart';
 import '../../features/ai_chat/controllers/chat_controller.dart';
+import '../../features/ai_chat/data/chat_history_store.dart';
 import '../../features/ai_chat/data/chat_repository.dart';
 import '../../features/ai_chat/data/lab_help_chat_repository.dart';
 import '../../features/ai_chat/data/mock_chat_repository.dart';
-import '../../features/ai_chat/data/room_availability_chat_repository.dart';
+import '../../features/ai_chat/data/availability_chat_repository.dart';
 import '../../features/ai_chat/data/technician_chat_repository.dart';
 import '../../features/ai_chat/data/uth_campus_chat_repository.dart';
+import '../../features/ai_chat/models/chat_message.dart';
 import '../../features/ai_chat/presentation/chat_screen.dart';
 import '../../features/ai_chat/widgets/chat_avatar.dart';
 import '../../features/home/presentation/home_dashboard.dart';
@@ -91,6 +93,7 @@ class MainShell extends StatefulWidget {
   final TechnicianIncidentStore? technicianIncidentStore;
   final MaintenanceProposalController? maintenanceController;
   final ChatRepository Function(ChatRepository)? connectChat;
+  final ChatHistoryStore? chatHistoryStore;
 
   const MainShell({
     super.key,
@@ -110,6 +113,7 @@ class MainShell extends StatefulWidget {
     this.technicianIncidentStore,
     this.maintenanceController,
     this.connectChat,
+    this.chatHistoryStore,
   });
 
   @override
@@ -501,11 +505,13 @@ class _MainShellState extends State<MainShell> {
       ),
     );
     if (!mounted) return;
-    if (destination case final BookingSlot slot) {
+    if (destination case final ChatAvailabilitySlot choice) {
       _selectTab(
         _ShellTab.schedule,
-        bookingCategory: BookingCategory.rooms,
-        slot: slot,
+        bookingCategory: choice.isEquipment
+            ? BookingCategory.equipment
+            : BookingCategory.rooms,
+        slot: choice.slot,
       );
     }
     if (destination == ChatDestination.schedule) _openMySchedule();
@@ -528,6 +534,7 @@ class _MainShellState extends State<MainShell> {
           )
         : MockChatRepository(
             loadSchedule: _bookings.answerScheduleQuestion,
+            loadHistory: _bookings.bookingHistory,
             loadBookingForSlot: _bookings.findBookingForSlot,
             loadScheduleForDate: (date) => _bookings.answerScheduleQuestion(
               ScheduleQuestion.today,
@@ -538,7 +545,7 @@ class _MainShellState extends State<MainShell> {
     final catalogLoader = widget.loadCatalog;
     final withCampus = UthCampusChatRepository(
       !_isTechnician && _bookings.store != null && catalogLoader != null
-          ? RoomAvailabilityChatRepository(local, _bookings, catalogLoader)
+          ? AvailabilityChatRepository(local, _bookings, catalogLoader)
           : local,
     );
     final withHelp = LabHelpChatRepository(
@@ -546,7 +553,10 @@ class _MainShellState extends State<MainShell> {
       widget.role,
       incidents: widget.incidentStore,
     );
-    return ChatController(widget.connectChat?.call(withHelp) ?? withHelp);
+    return ChatController(
+      widget.connectChat?.call(withHelp) ?? withHelp,
+      historyStore: widget.chatHistoryStore,
+    );
   }
 
   void _openMySchedule() =>

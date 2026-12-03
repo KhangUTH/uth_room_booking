@@ -238,6 +238,30 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Hôm nay có ca không?'), findsNothing);
     expect(find.text('Mai mình có ca nào không?'), findsOneWidget);
+
+    await tester.tap(options);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lịch sử trò chuyện'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Chọn tất cả'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Xóa tất cả'));
+    await tester.pumpAndSettle();
+    expect(find.text('Xóa toàn bộ lịch sử?'), findsOneWidget);
+    await tester.tap(find.text('Giữ lại'));
+    await tester.pumpAndSettle();
+    expect(find.text('Đang mở'), findsOneWidget);
+
+    await tester.tap(find.text('Xóa tất cả'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Xóa tất cả'));
+    await tester.pumpAndSettle();
+    expect(find.text('Gợi ý nhanh'), findsOneWidget);
+    await tester.tap(options);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lịch sử trò chuyện'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bạn chưa có cuộc trò chuyện nào.'), findsOneWidget);
   });
 
   testWidgets('UTH AI xác nhận đặt phòng mẫu ngay trong hội thoại', (

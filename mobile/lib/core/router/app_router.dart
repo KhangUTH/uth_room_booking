@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../features/ai_chat/data/gemini_chat_repository.dart';
+import '../../features/ai_chat/data/chat_history_store.dart';
 import '../../features/auth/data/auth_store.dart';
 import '../../features/auth/data/remembered_session_storage.dart';
 import '../../features/auth/models/user_role.dart';
@@ -55,13 +56,13 @@ abstract final class AppRouter {
         name: args.name,
         id: args.id,
         role: args.role,
+        chatHistoryStore: switch ((supabase, supabase?.auth.currentUser?.id)) {
+          (final client?, final userId?) => ChatHistoryStore(client, userId),
+          _ => null,
+        },
         connectChat: supabase == null
             ? null
-            : (local) => GeminiChatRepository(
-                supabase,
-                local,
-                enableDirectRoomLookup: args.role != UserRole.technician,
-              ),
+            : (local) => GeminiChatRepository(supabase, local),
         loadCatalog: supabase == null ? null : () => loadAssetCatalog(supabase),
         bookingStore: supabase == null ? null : BookingStore(supabase),
         noticeStore: supabase == null

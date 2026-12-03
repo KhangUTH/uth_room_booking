@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../theme/app_colors.dart';
-import '../../booking/models/booking.dart';
 import '../controllers/chat_controller.dart';
 import '../models/chat_message.dart';
 import 'chat_avatar.dart';
@@ -23,7 +22,7 @@ class ChatTurn extends StatelessWidget {
     required this.controller,
     required this.onSend,
     required this.onOpenSchedule,
-    required this.onOpenRoomSlot,
+    required this.onOpenAvailability,
     required this.onOpenRooms,
     required this.onOpenReports,
     required this.onEditIncident,
@@ -37,7 +36,7 @@ class ChatTurn extends StatelessWidget {
   final ChatController controller;
   final void Function(String, {ChatRoom? room}) onSend;
   final VoidCallback onOpenSchedule;
-  final ValueChanged<BookingSlot> onOpenRoomSlot;
+  final ValueChanged<ChatAvailabilitySlot> onOpenAvailability;
   final VoidCallback onOpenRooms;
   final VoidCallback onOpenReports;
   final ValueChanged<ChatMessage> onEditIncident;
@@ -66,7 +65,9 @@ class ChatTurn extends StatelessWidget {
                   ClipRRect(
                     borderRadius: BorderRadius.circular(8),
                     child: Image.memory(photo, height: 100, fit: BoxFit.cover),
-                  ),
+                  )
+                else if (message.hadImage)
+                  const Text('Ảnh đính kèm chỉ có trong phiên trước.'),
               ],
             ),
           ),
@@ -111,7 +112,7 @@ class ChatTurn extends StatelessWidget {
                   controller: controller,
                   onSend: onSend,
                   onOpenSchedule: onOpenSchedule,
-                  onOpenRoomSlot: onOpenRoomSlot,
+                  onOpenAvailability: onOpenAvailability,
                   onOpenRooms: onOpenRooms,
                   live: live,
                   onOpenReports: onOpenReports,

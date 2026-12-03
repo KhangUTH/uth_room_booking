@@ -68,6 +68,8 @@ mobile/
 │   │   ├── router/
 │   │   │   ├── app_route.dart  —  Định nghĩa tên route và kiểu đối số truyền giữa các màn hình.
 │   │   │   └── app_router.dart  —  Tạo màn hình theo route và nối dữ liệu theo tài khoản đăng nhập.
+│   │   ├── text/
+│   │   │   └── vietnamese_text.dart  —  Bỏ dấu tiếng Việt để nhận diện dữ liệu nhập.
 │   │   └── README.md  —  Ghi chú về cấu trúc các thành phần nền tảng.
 │   ├── features/
 │   │   ├── ai_chat/
@@ -75,14 +77,19 @@ mobile/
 │   │   │   │   ├── chat_controller.dart  —  Gửi tin nhắn, thử lại, chuyển hội thoại và quản lý lịch sử trong phiên.
 │   │   │   │   └── chat_voice_input.dart  —  Xin quyền micro và chuyển lời nói tiếng Việt thành nội dung nhập.
 │   │   │   ├── data/
+│   │   │   │   ├── availability_chat_repository.dart  —  Tra phòng máy và thiết bị còn trống theo ngày, ca.
+│   │   │   │   ├── booking_status_chat_reply.dart  —  Tra trạng thái đúng đơn đăng ký của tài khoản.
+│   │   │   │   ├── chat_history_store.dart  —  Đồng bộ lịch sử riêng của tài khoản và gửi lại thay đổi khi có mạng.
 │   │   │   │   ├── chat_repository.dart  —  Định nghĩa giao diện nguồn phản hồi cho bộ điều phối chat.
-│   │   │   │   ├── gemini_chat_repository.dart  —  Dùng Gemini để nhận diện câu hỏi tự do rồi tra dữ liệu qua nguồn hiện có.
+│   │   │   │   ├── gemini_chat_repository.dart  —  Dùng Gemini cho câu hỏi công khai về trường UTH.
 │   │   │   │   ├── lab_help_chat_repository.dart  —  Hướng dẫn theo vai trò và tra tiến độ báo cáo của tài khoản.
 │   │   │   │   ├── mock_chat_repository.dart  —  Trả phản hồi mẫu cho đặt phòng, thiết bị và sự cố, đồng thời tra lịch cá nhân.
-│   │   │   │   ├── room_availability_chat_repository.dart  —  Đọc câu hỏi tìm phòng thật theo ngày, ca và số người.
 │   │   │   │   ├── technician_chat_repository.dart  —  Lọc công việc kỹ thuật theo trạng thái hoặc mức gấp để trả lời.
 │   │   │   │   └── uth_campus_chat_repository.dart  —  Trả lời về các cơ sở UTH từ thông tin công khai có dẫn nguồn.
 │   │   │   ├── models/
+│   │   │   │   ├── booking_asset_mention.dart  —  Chuẩn hóa câu hỏi và đối chiếu tên, mã phòng hoặc thiết bị.
+│   │   │   │   ├── chat_history_entry.dart  —  Mã hóa lượt hỏi đáp và thẻ kết quả để mở lại từ lịch sử.
+│   │   │   │   ├── chat_history_privacy.dart  —  Nhận diện và ẩn đầu vào nhạy cảm trước khi lưu lịch sử.
 │   │   │   │   └── chat_message.dart  —  Định nghĩa tin nhắn, kiểu phản hồi và thông tin phòng trong chat.
 │   │   │   ├── presentation/
 │   │   │   │   └── chat_screen.dart  —  Dựng trang UTH AI và điều phối nhập liệu, lịch sử, đính kèm, điều hướng.

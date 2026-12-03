@@ -126,8 +126,8 @@ void main() {
           await tester.pump();
         }
 
-        const greeting = 'Chào UTH AI, bạn khỏe không?';
-        await sendQuestion(greeting);
+        const publicQuestion = 'UTH có bao nhiêu ngành đào tạo?';
+        await sendQuestion(publicQuestion);
         expect(stop, findsOneWidget);
         final pending = controller.messages.single;
         await tester.tap(stop);
@@ -135,7 +135,7 @@ void main() {
         expect(pending.isCancelled, isTrue);
         expect(controller.messages, isEmpty);
 
-        await sendQuestion(greeting);
+        await sendQuestion(publicQuestion);
         await _waitFor(tester, send);
         final liveReply = controller.messages.single.reply;
         expect(liveReply?.type, ChatReplyType.text);

@@ -6,11 +6,11 @@ import '../../../theme/app_colors.dart';
 import '../../incident_report/widgets/incident_photo_picker.dart';
 import '../../incident_report/models/incident_report.dart';
 import '../controllers/chat_controller.dart';
+import '../models/chat_history_entry.dart';
 import '../models/chat_message.dart';
 import '../widgets/chat_header.dart';
 import '../widgets/chat_history_sheet.dart';
 import '../widgets/chat_input_bar.dart';
-import '../../booking/models/booking.dart';
 import '../widgets/chat_incident_draft_dialog.dart';
 import '../widgets/chat_turn.dart';
 import '../widgets/chat_welcome.dart';
@@ -86,40 +86,77 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _clear() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: Theme.of(context).colorScheme.surface,
-        surfaceTintColor: Colors.transparent,
-        title: const Text('Xóa hội thoại?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Giữ lại'),
+    if (await _confirmClear() && mounted) {
+      _chat.clear();
+      _resetDraft();
+    }
+  }
+
+  Future<bool> _clearAllHistory() async {
+    if (!await _confirmClear(all: true) || !mounted) return false;
+    _chat.clearAllHistory();
+    _resetDraft();
+    return true;
+  }
+
+  Future<bool> _confirmClear({bool all = false}) async {
+    return await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            backgroundColor: Theme.of(context).colorScheme.surface,
+            surfaceTintColor: Colors.transparent,
+            title: Text(all ? 'Xóa toàn bộ lịch sử?' : 'Xóa hội thoại?'),
+            content: all
+                ? const Text(
+                    'Tất cả cuộc trò chuyện, kể cả cuộc đang mở, sẽ bị xóa khỏi tài khoản.',
+                  )
+                : null,
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Giữ lại'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(all ? 'Xóa tất cả' : 'Xóa'),
+              ),
+            ],
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Xóa'),
-          ),
-        ],
-      ),
-    );
-    if (mounted && confirmed == true) _chat.clear();
+        ) ??
+        false;
   }
 
   Future<void> _openHistory() async {
-    final index = await showModalBottomSheet<int>(
+    final selected = await showModalBottomSheet<ChatHistorySummary>(
       context: context,
       showDragHandle: true,
       backgroundColor: Colors.white,
       builder: (_) => ChatHistorySheet(
-        titles: _chat.historyTitles,
+        loadHistory: _chat.loadHistory,
         currentTitle: _chat.currentTitle,
+        onClearAll: _clearAllHistory,
       ),
     );
-    if (!mounted || index == null) return;
-    _chat.openConversation(index);
-    _resetDraft();
+    if (!mounted || selected == null) return;
+    try {
+      if (await _chat.openConversation(selected.id, title: selected.title)) {
+        if (mounted) _resetDraft();
+        return;
+      }
+    } catch (_) {
+      // Keep the current conversation and draft when the history cannot load.
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Chưa mở được cuộc trò chuyện.')),
+    );
+  }
+
+  Future<void> _loadOlderTurns() async {
+    if (await _chat.loadOlderTurns() || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Chưa tải được tin nhắn cũ hơn.')),
+    );
   }
 
   void _startNewConversation() {
@@ -178,7 +215,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       onClear: _clear,
                     ),
                     Expanded(
-                      child: messages.isEmpty
+                      child: messages.isEmpty && !_chat.hasOlderTurns
                           ? ChatWelcome(
                               name: widget.name,
                               onSend: _send,
@@ -188,8 +225,22 @@ class _ChatScreenState extends State<ChatScreen> {
                               reverse: true,
                               controller: _scroll,
                               padding: const EdgeInsets.all(12),
-                              itemCount: messages.length,
+                              itemCount:
+                                  messages.length +
+                                  (_chat.hasOlderTurns ? 1 : 0),
                               itemBuilder: (context, index) {
+                                if (index == messages.length) {
+                                  return Center(
+                                    child: _chat.loadingOlderTurns
+                                        ? const LinearProgressIndicator()
+                                        : TextButton(
+                                            onPressed: _loadOlderTurns,
+                                            child: const Text(
+                                              'Xem tin nhắn cũ hơn',
+                                            ),
+                                          ),
+                                  );
+                                }
                                 final message =
                                     messages[messages.length - 1 - index];
                                 return ChatTurn(
@@ -204,8 +255,8 @@ class _ChatScreenState extends State<ChatScreen> {
                                     context,
                                     ChatDestination.schedule,
                                   ),
-                                  onOpenRoomSlot: (BookingSlot slot) =>
-                                      Navigator.pop(context, slot),
+                                  onOpenAvailability: (choice) =>
+                                      Navigator.pop(context, choice),
                                   onOpenRooms: () => Navigator.pop(
                                     context,
                                     ChatDestination.rooms,

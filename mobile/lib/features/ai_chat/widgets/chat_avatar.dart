@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
 import '../../../theme/app_colors.dart';
@@ -66,26 +69,61 @@ class ChatHero extends StatefulWidget {
   State<ChatHero> createState() => _ChatHeroState();
 }
 
-class _ChatHeroState extends State<ChatHero>
-    with SingleTickerProviderStateMixin {
-  late final _ripple = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 2400),
+class _ChatHeroState extends State<ChatHero> with WidgetsBindingObserver {
+  static const _framesPerSecond = 60;
+  static const _cycleFrames =
+      _framesPerSecond * 2400 ~/ Duration.millisecondsPerSecond;
+  static const _frameInterval = Duration(
+    microseconds:
+        (Duration.microsecondsPerSecond + _framesPerSecond - 1) ~/
+        _framesPerSecond,
   );
+  final _ripplePhase = ValueNotifier(0.0);
+  final _blinkPhase = ValueNotifier(0.0);
+  Timer? _animation;
+  bool _motionEnabled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _ripple.reset();
-    } else if (!_ripple.isAnimating) {
-      _ripple.repeat();
+    _motionEnabled =
+        TickerMode.valuesOf(context).enabled &&
+        !MediaQuery.disableAnimationsOf(context);
+    _syncAnimation(WidgetsBinding.instance.lifecycleState);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) =>
+      _syncAnimation(state);
+
+  void _syncAnimation(AppLifecycleState? state) {
+    if (!_motionEnabled ||
+        (state != null && state != AppLifecycleState.resumed)) {
+      _animation?.cancel();
+      _animation = null;
+      _ripplePhase.value = 0;
+      _blinkPhase.value = 0;
+      return;
     }
+    _animation ??= Timer.periodic(_frameInterval, (timer) {
+      final phase = (timer.tick % _cycleFrames) / _cycleFrames;
+      _ripplePhase.value = phase;
+      _blinkPhase.value = _ChatBlinkPainter.isBlinking(phase) ? phase : 0;
+    });
   }
 
   @override
   void dispose() {
-    _ripple.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    _animation?.cancel();
+    _ripplePhase.dispose();
+    _blinkPhase.dispose();
     super.dispose();
   }
 
@@ -97,7 +135,7 @@ class _ChatHeroState extends State<ChatHero>
       children: [
         Positioned.fill(
           child: RepaintBoundary(
-            child: CustomPaint(painter: _ChatRipplePainter(_ripple)),
+            child: CustomPaint(painter: _ChatRipplePainter(_ripplePhase)),
           ),
         ),
         Container(
@@ -110,7 +148,7 @@ class _ChatHeroState extends State<ChatHero>
           ),
           child: RepaintBoundary(
             child: CustomPaint(
-              foregroundPainter: _ChatBlinkPainter(_ripple),
+              foregroundPainter: _ChatBlinkPainter(_blinkPhase),
               child: Image.asset(
                 'assets/images/ai_chat/uth_ai_glyph.png',
                 excludeFromSemantics: true,
@@ -126,7 +164,7 @@ class _ChatHeroState extends State<ChatHero>
 class _ChatRipplePainter extends CustomPainter {
   _ChatRipplePainter(this.phase) : super(repaint: phase);
 
-  final Animation<double> phase;
+  final ValueListenable<double> phase;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -153,13 +191,19 @@ class _ChatBlinkPainter extends CustomPainter {
   _ChatBlinkPainter(this.phase, {this.launcher = false})
     : super(repaint: phase);
 
-  final Animation<double> phase;
+  static const _start = .83;
+  static const _duration = .085;
+
+  static bool isBlinking(double phase) =>
+      phase > _start && phase < _start + _duration;
+
+  final ValueListenable<double> phase;
   final bool launcher;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final progress = (phase.value - .83) / .085;
-    if (progress <= 0 || progress >= 1) return;
+    if (!isBlinking(phase.value)) return;
+    final progress = (phase.value - _start) / _duration;
     final blink = Curves.easeInOut.transform(1 - (2 * progress - 1).abs());
     final face = Paint()..color = const Color(0xFF04504F);
     final eye = Paint()..color = const Color(0xFF7FE8D2);

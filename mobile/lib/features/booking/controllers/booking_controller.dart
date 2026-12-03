@@ -139,20 +139,14 @@ class BookingController extends ChangeNotifier {
   }) async {
     final source = store;
     if (question.isLatest) {
-      final rows = source == null ? _bookings : await source.history();
-      final latest = rows.reversed.where((entry) {
-        final booking = entry.booking;
-        if (booking.slot.index < 0 ||
-            booking.slot.index >= bookingStartTimes.length) {
-          return false;
-        }
+      final latest = (await bookingHistory()).reversed.where((booking) {
         return switch (question) {
           ScheduleQuestion.latestRoom => booking.asset.capacity > 0,
           ScheduleQuestion.latestEquipment => booking.asset.capacity == 0,
           _ => true,
         };
       }).firstOrNull;
-      return [if (latest != null) latest.booking];
+      return [?latest];
     }
     final now = source == null ? DateTime.now() : BookingStore.campusNow;
     final campusClock = DateTime(
@@ -204,6 +198,17 @@ class BookingController extends ChangeNotifier {
     return question == ScheduleQuestion.next
         ? results.take(1).toList()
         : results;
+  }
+
+  Future<List<Booking>> bookingHistory() async {
+    final source = store;
+    final rows = source == null ? _bookings : await source.history();
+    return [
+      for (final entry in rows)
+        if (entry.booking.slot.index >= 0 &&
+            entry.booking.slot.index < bookingStartTimes.length)
+          entry.booking,
+    ];
   }
 
   Future<List<CourseSection>>? liveCoursesFor(BookingAsset asset) =>
@@ -288,11 +293,13 @@ class BookingController extends ChangeNotifier {
             booking.slot.index == index;
       });
 
-  Future<List<({BookingSlot slot, BookingAsset room})>> findAvailableRooms({
+  Future<List<({BookingSlot slot, BookingAsset asset})>> findAvailableAssets({
     required Future<AssetCatalog> catalog,
     required DateTime date,
     required Iterable<int> shifts,
     required int people,
+    required bool isRoom,
+    bool Function(BookingAsset)? matches,
   }) async {
     final source = store!;
     final (assets, occupied, history) = await (
@@ -301,28 +308,33 @@ class BookingController extends ChangeNotifier {
       source.bookingsOn(date),
     ).wait;
     final own = history.map((entry) => entry.booking);
-    final rooms = assetsFor(assets, isRoom: true);
+    final candidates = assetsFor(assets, isRoom: isRoom)
+        .where(
+          (asset) =>
+              (matches?.call(asset) ?? true) &&
+              (!isRoom || asset.capacity >= people),
+        )
+        .toList();
     return [
       for (final index in shifts)
         if (!hasStarted(date, index) &&
-            !hasStudentRoomBooking(date, index, bookings: own))
-          for (final room in rooms)
-            if (room.capacity >= people &&
-                room.slots[index] == SlotStatus.free &&
+            (!isRoom || !hasStudentRoomBooking(date, index, bookings: own)))
+          for (final asset in candidates)
+            if (asset.slots[index] == SlotStatus.free &&
                 !occupied.contains((
                   date: date,
-                  asset: room.bookingKey,
+                  asset: asset.bookingKey,
                   index: index,
                 )) &&
                 !own.any(
                   (booking) =>
                       booking.status.holdsSlot &&
                       booking.slot ==
-                          (date: date, asset: room.bookingKey, index: index),
+                          (date: date, asset: asset.bookingKey, index: index),
                 ))
               (
-                slot: (date: date, asset: room.bookingKey, index: index),
-                room: room,
+                slot: (date: date, asset: asset.bookingKey, index: index),
+                asset: asset,
               ),
     ];
   }

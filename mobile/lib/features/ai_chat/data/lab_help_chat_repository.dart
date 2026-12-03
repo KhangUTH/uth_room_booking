@@ -1,6 +1,7 @@
 import '../../auth/models/user_role.dart';
 import '../../booking/controllers/booking_controller.dart';
 import '../../incident_report/data/incident_report_store.dart';
+import '../models/booking_asset_mention.dart';
 import '../models/chat_message.dart';
 import 'chat_repository.dart';
 
@@ -11,18 +12,67 @@ class LabHelpChatRepository implements ChatRepository {
   final UserRole role;
   final IncidentReportStore? incidents;
 
+  static bool canAnswerOverview(ChatMessage message) {
+    if (message.image != null || message.room != null) {
+      return false;
+    }
+    final text = normalizeBookingQuestion(message.text);
+    if (message.previousTopic == ChatTopic.labHelp &&
+        RegExp(
+          r'^(?:(?:minh muon biet|cho minh xem|cho minh biet|xem|noi ve) )?'
+          r'(?:tat ca|toan bo|het)(?: (?:cac chuc nang|thong tin|di|nhe|voi|a))*$',
+        ).hasMatch(text)) {
+      return true;
+    }
+    return RegExp(r'\buth lab\b').hasMatch(text) &&
+        (RegExp(
+              r'\b(?:gioi thieu|tong quan|la gi|dung de lam gi|lam duoc gi|'
+              r'co (?:nhung )?(?:chuc nang|tinh nang|gi))\b',
+            ).hasMatch(text) ||
+            RegExp(
+              r'^(?:tim hieu|tat ca|toan bo) (?:ve )?(?:ung dung |app )?uth lab$',
+            ).hasMatch(text)) &&
+        !RegExp(r'\b(?:so sanh|khac gi|phan biet)\b').hasMatch(text);
+  }
+
   @override
   Future<ChatReply> replyTo(ChatMessage message) async {
-    if (message.image != null ||
-        message.room != null ||
-        message.roomSearch != null) {
+    if (canAnswerOverview(message)) {
+      final text = normalizeBookingQuestion(message.text);
+      return _overview(
+        detailed:
+            !text.contains('uth lab') ||
+            RegExp(r'\b(?:tat ca|toan bo|chi tiet|chuc nang|tinh nang)\b')
+                .hasMatch(text),
+      );
+    }
+    if (message.image != null || message.room != null) {
       return local.replyTo(message);
     }
-    final text = message.text.toLowerCase();
+    final text = normalizeBookingQuestion(message.text);
+    if (RegExp(
+      r'^(?:xin chao|chao|hello|hi)(?: uth ai| ban)?(?: ban khoe khong)?$',
+    ).hasMatch(text)) {
+      return const ChatReply(
+        ChatReplyType.text,
+        'Chào bạn! Bạn muốn mình giúp gì trong UTH Lab?',
+      );
+    }
+    if (RegExp(
+      r'^(?:(?:cho minh|minh muon|toi muon) )?(?:(?:xem|kiem tra) )?lich(?: dang ky)?$',
+    ).hasMatch(text)) {
+      return ChatReply(
+        ChatReplyType.unknown,
+        role == UserRole.technician
+            ? 'Bạn muốn xem việc chờ nhận, đang xử lý hay đã hoàn tất?'
+            : 'Bạn muốn xem lịch đã đăng ký hay tìm phòng, thiết bị còn trống?',
+        topic: ChatTopic.labHelp,
+      );
+    }
     if (role != UserRole.technician &&
-        RegExp(r'báo cáo|sự cố|#?sc-\d+').hasMatch(text) &&
+        RegExp(r'\b(?:bao cao|su co|sc ?\d+)\b').hasMatch(text) &&
         RegExp(
-          r'trạng thái|tiến độ|sao rồi|ai nhận|xử lý chưa|đã xong|^#?sc-\d+[?.! ]*$',
+          r'\b(?:trang thai|tien do|sao roi|toi dau|ai nhan|xu ly chua|xong chua|da xong|hoan tat|cua minh|cua toi)\b|^sc ?\d+$',
         ).hasMatch(text)) {
       final store = incidents;
       if (store == null) {
@@ -32,7 +82,7 @@ class LabHelpChatRepository implements ChatRepository {
         );
       }
       final code = int.tryParse(
-        RegExp(r'\bsc-(\d+)').firstMatch(text)?.group(1) ?? '',
+        RegExp(r'\bsc ?(\d+)\b').firstMatch(text)?.group(1) ?? '',
       );
       final rows = await store.history();
       final matches = code == null
@@ -66,43 +116,43 @@ class LabHelpChatRepository implements ChatRepository {
     }
 
     final asksHelp = RegExp(
-      r'hướng dẫn|làm sao|thế nào|ở đâu|bao nhiêu người|tối thiểu|cần mấy|vì sao|tại sao',
+      r'\b(?:huong dan|cach|lam sao|the nao|o dau|bao nhieu nguoi|toi thieu|can may|vi sao|tai sao)\b',
     ).hasMatch(text);
     if (!asksHelp) return local.replyTo(message);
     final answer = switch (text) {
-      _ when text.contains('thông báo') =>
+      _ when text.contains('thong bao') =>
         'Để nhận thông báo khi app ở nền trên Android:\n'
             '1. Vào Cá nhân và bật Nhận thông báo.\n'
             '2. Cho phép thông báo trong cài đặt điện thoại.\n\n'
             'Trong app, bạn vẫn xem cập nhật qua biểu tượng chuông.',
       _
-          when RegExp(r'hủy|huỷ').hasMatch(text) &&
-              text.contains('đăng ký') &&
+          when RegExp(r'\bhuy\b').hasMatch(text) &&
+              text.contains('dang ky') &&
               role != UserRole.technician =>
         'Bạn có thể hủy đăng ký đang chờ duyệt.\n'
             '1. Vào Lịch → Của tôi và mở đăng ký.\n'
             '2. Chọn Hủy đăng ký rồi xác nhận.',
       _
-          when RegExp(r'báo cáo|báo sự cố').hasMatch(text) &&
+          when RegExp(r'bao cao|bao su co').hasMatch(text) &&
               role != UserRole.technician =>
         'Bạn có thể gửi sự cố ngay trong tab Báo cáo.\n'
             '1. Chọn phòng hoặc thiết bị gặp sự cố.\n'
             '2. Mô tả sự cố và đính kèm một ảnh nếu có.\n'
             '3. Gửi báo cáo.\n\n'
             'Theo dõi tiến độ trong Báo cáo của tôi.',
-      _ when text.contains('bảo trì') && role == UserRole.technician =>
+      _ when text.contains('bao tri') && role == UserRole.technician =>
         'Bạn gửi đề xuất từ Trang chủ → Đề xuất bảo trì.\n'
             '1. Chọn phòng hoặc thiết bị.\n'
             '2. Ghi lý do và gửi để quản trị viên xem xét.',
       _
-          when RegExp(r'công việc|nhận việc').hasMatch(text) &&
+          when RegExp(r'cong viec|nhan viec').hasMatch(text) &&
               role == UserRole.technician =>
         'Bạn xử lý sự cố trong tab Công việc.\n'
             '1. Mở một sự cố chờ nhận và chọn Nhận việc.\n'
             '2. Khi xử lý xong, mở lại công việc và chọn Hoàn tất.',
       _
-          when text.contains('thiết bị') &&
-              text.contains('đăng ký') &&
+          when text.contains('thiet bi') &&
+              text.contains('dang ky') &&
               role != UserRole.technician =>
         'Bạn đăng ký sử dụng ở Lịch → Thiết bị.\n'
             '1. Chọn ngày, ca và thiết bị còn trống.\n'
@@ -110,19 +160,19 @@ class LabHelpChatRepository implements ChatRepository {
             'Theo dõi kết quả duyệt ở Lịch → Của tôi.',
       _
           when role == UserRole.student &&
-              text.contains('phòng') &&
-              RegExp(r'bao nhiêu người|tối thiểu|cần mấy người')
+              text.contains('phong') &&
+              RegExp(r'bao nhieu nguoi|toi thieu|can may nguoi')
                   .hasMatch(text) =>
         'Nhóm sinh viên cần ít nhất ${BookingController.minimumStudentCount} người để đăng ký phòng máy.',
       _
-          when RegExp(r'đặt phòng|đăng ký phòng').hasMatch(text) &&
+          when RegExp(r'dat phong|dang ky phong').hasMatch(text) &&
               role == UserRole.student =>
         'Bạn đăng ký ở Lịch → Phòng máy.\n'
             '1. Chọn ngày, ca và phòng còn trống.\n'
             '2. Chọn số người và xác nhận. Nhóm cần ít nhất ${BookingController.minimumStudentCount} người.\n\n'
             'Nếu gặp lỗi, cho mình biết ngày, ca và thông báo bạn thấy nhé.',
       _
-          when RegExp(r'đặt phòng|đăng ký phòng').hasMatch(text) &&
+          when RegExp(r'dat phong|dang ky phong').hasMatch(text) &&
               role == UserRole.teacher =>
         'Bạn đăng ký buổi thực hành ở Lịch → Phòng máy.\n'
             '1. Chọn ngày, ca và phòng còn trống.\n'
@@ -133,5 +183,43 @@ class LabHelpChatRepository implements ChatRepository {
     return answer == null
         ? local.replyTo(message)
         : ChatReply(ChatReplyType.text, answer, topic: ChatTopic.labHelp);
+  }
+
+  ChatReply _overview({required bool detailed}) {
+    const introduction =
+        'UTH Lab là ứng dụng quản lý việc sử dụng phòng máy, thiết bị '
+        'và xử lý sự cố tại cơ sở 3 của UTH.';
+    if (!detailed) {
+      final summary = role == UserRole.technician
+          ? 'Bạn có thể nhận và xử lý sự cố, gửi đề xuất bảo trì, xem thông báo và hỏi UTH AI.'
+          : 'Bạn có thể đăng ký phòng máy hoặc thiết bị, gửi báo cáo sự cố, xem thông báo và hỏi UTH AI.';
+      return ChatReply(
+        ChatReplyType.text,
+        '$introduction $summary',
+        topic: ChatTopic.labHelp,
+      );
+    }
+    final features = switch (role) {
+      UserRole.student =>
+        '1. Lịch — Chọn ngày, ca và phòng hoặc thiết bị còn trống. '
+            'Đặt phòng máy cần nhóm từ ${BookingController.minimumStudentCount} người. '
+            'Xem kết quả duyệt ở Lịch → Của tôi.\n'
+            '2. Báo cáo — Gửi sự cố kèm ảnh nếu cần và theo dõi tiến độ xử lý.',
+      UserRole.teacher =>
+        '1. Lịch — Chọn lớp học phần khi đăng ký phòng máy cho buổi thực hành. '
+            'Với thiết bị, chỉ cần chọn ngày, ca và thiết bị.\n'
+            '2. Báo cáo — Gửi sự cố và đánh dấu cần hỗ trợ ngay trong giờ dạy khi cần.',
+      UserRole.technician =>
+        '1. Công việc — Nhận báo cáo sự cố, xử lý và cập nhật hoàn tất.\n'
+            '2. Đề xuất bảo trì — Chọn phòng hoặc thiết bị, ghi lý do và theo dõi kết quả duyệt.',
+    };
+    return ChatReply(
+      ChatReplyType.text,
+      '$introduction\n\n'
+      '$features\n'
+      '3. Thông báo — Mở chuông để xem cập nhật liên quan đến tài khoản.\n'
+      '4. UTH AI — Tra cứu và hướng dẫn theo vai trò của bạn.',
+      topic: ChatTopic.labHelp,
+    );
   }
 }

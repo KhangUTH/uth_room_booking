@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../../theme/app_colors.dart';
-import '../../booking/models/booking.dart';
 import '../../booking/widgets/booking_history_card.dart';
 import '../controllers/chat_controller.dart';
 import '../models/chat_message.dart';
@@ -15,7 +14,7 @@ class ChatReplyCards extends StatelessWidget {
     required this.controller,
     required this.onSend,
     required this.onOpenSchedule,
-    required this.onOpenRoomSlot,
+    required this.onOpenAvailability,
     required this.onOpenRooms,
     required this.onOpenReports,
     required this.onEditIncident,
@@ -26,7 +25,7 @@ class ChatReplyCards extends StatelessWidget {
   final ChatController controller;
   final void Function(String, {ChatRoom? room}) onSend;
   final VoidCallback onOpenSchedule;
-  final ValueChanged<BookingSlot> onOpenRoomSlot;
+  final ValueChanged<ChatAvailabilitySlot> onOpenAvailability;
   final VoidCallback onOpenRooms;
   final VoidCallback onOpenReports;
   final VoidCallback onEditIncident;
@@ -37,14 +36,17 @@ class ChatReplyCards extends StatelessWidget {
     final reply = message.reply!;
     final colors = Theme.of(context).colorScheme;
     return switch (reply.type) {
-      ChatReplyType.availableRooms => Column(
+      ChatReplyType.availability => Column(
         spacing: 8,
         children: [
-          for (final (:slot, :room) in reply.availableRooms)
-            ChatAvailableRoomCard(
-              room: room,
+          for (final (:slot, :asset) in reply.availableAssets)
+            ChatAvailableAssetCard(
+              asset: asset,
               slot: slot,
-              onOpen: () => onOpenRoomSlot(slot),
+              onOpen: () => onOpenAvailability((
+                slot: slot,
+                isEquipment: asset.capacity == 0,
+              )),
             ),
         ],
       ),

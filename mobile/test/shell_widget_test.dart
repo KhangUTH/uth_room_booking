@@ -42,6 +42,51 @@ class _ScheduleStore extends BookingStore {
 }
 
 void main() {
+  testWidgets('UTH AI mở đúng tab Thiết bị từ ca còn trống', (tester) async {
+    await useMobileScreen(tester);
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    final client = (await tester.runAsync(
+      () async => SupabaseClient(
+        'https://example.com',
+        'test-key',
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+      ),
+    ))!;
+    addTearDown(() => tester.runAsync(client.dispose));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MainShell(
+          name: 'Sinh viên kiểm thử',
+          id: 'SV01',
+          bookingStore: _ScheduleStore(client),
+          loadCatalog: () async => (
+            rooms: sampleBookingRooms,
+            equipment: sampleBookingEquipment,
+            roomsUnavailableToTeachers: {sampleLibraryRoomName},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Mở UTH AI'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byType(TextField),
+      'Mai ca 2 còn tai nghe không?',
+    );
+    await tester.pump();
+    await tester.tap(find.byTooltip('Gửi câu hỏi'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tai nghe Logitech H340'), findsOneWidget);
+    await tester.tap(find.text('Mở ca trong Lịch'));
+    await tester.pumpAndSettle();
+    expect(find.text('Danh sách thiết bị'), findsOneWidget);
+    expect(find.text('Tai nghe Logitech H340'), findsOneWidget);
+    await unmountApp(tester);
+  });
+
   testWidgets('quyền micro cập nhật khi trở về từ Cài đặt Android', (
     tester,
   ) async {

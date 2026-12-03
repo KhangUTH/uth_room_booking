@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -10,16 +11,23 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uth_room_booking/features/ai_chat/data/gemini_chat_repository.dart';
 import 'package:uth_room_booking/features/ai_chat/controllers/chat_controller.dart';
 import 'package:uth_room_booking/features/ai_chat/data/chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/data/chat_history_store.dart';
 import 'package:uth_room_booking/features/ai_chat/data/lab_help_chat_repository.dart';
 import 'package:uth_room_booking/features/ai_chat/data/mock_chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/data/technician_chat_repository.dart';
 import 'package:uth_room_booking/features/ai_chat/data/uth_campus_chat_repository.dart';
 import 'package:uth_room_booking/features/ai_chat/models/chat_message.dart';
+import 'package:uth_room_booking/features/ai_chat/models/chat_history_entry.dart';
+import 'package:uth_room_booking/features/ai_chat/models/chat_history_privacy.dart';
 import 'package:uth_room_booking/features/ai_chat/presentation/chat_screen.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_avatar.dart';
 import 'package:uth_room_booking/features/ai_chat/widgets/chat_bubble.dart';
 import 'package:uth_room_booking/features/auth/models/user_role.dart';
 import 'package:uth_room_booking/features/incident_report/data/incident_report_store.dart';
+import 'package:uth_room_booking/features/booking/data/booking_store.dart';
 import 'package:uth_room_booking/features/booking/data/sample_booking_data.dart';
 import 'package:uth_room_booking/features/booking/models/booking.dart';
+import 'package:uth_room_booking/features/technician/models/technician_task.dart';
 
 class _ContextRepository implements ChatRepository {
   final received = <ChatMessage>[];
@@ -31,7 +39,10 @@ class _ContextRepository implements ChatRepository {
       return ChatReply(
         ChatReplyType.unknown,
         'Bạn muốn xem ca nào?',
-        roomSearch: (date: DateTime(2026, 12, 11), shift: null, people: 15),
+        roomSearch: AvailabilitySearch(
+          date: DateTime(2026, 12, 11),
+          people: 15,
+        ),
       );
     }
     return const ChatReply(
@@ -54,6 +65,475 @@ class _PendingRepository implements ChatRepository {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'syncs interrupted chat writes and starts empty after relaunch',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({});
+      final saved = <String, Map<String, dynamic>>{};
+      var online = false;
+      Completer<void>? resumedSync;
+      Completer<void>? failedSync;
+      final turnReads = <Uri>[];
+      final client = SupabaseClient(
+        'https://example.supabase.co',
+        'test-key',
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+        httpClient: MockClient((request) async {
+          if (!online) {
+            if (failedSync case final signal? when !signal.isCompleted) {
+              signal.complete();
+            }
+            throw http.ClientException('offline');
+          }
+          if (request.method == 'POST') {
+            final row = jsonDecode(request.body) as Map<String, dynamic>;
+            saved[row['id'] as String] = row;
+            if (resumedSync case final signal? when !signal.isCompleted) {
+              signal.complete();
+            }
+            return http.Response('', 201, request: request);
+          }
+          expect(request.url.queryParameters['user_id'], 'eq.chat-user');
+          if (request.method == 'PATCH') {
+            final target = request.url.queryParameters['conversation_id'];
+            final cutoff = request.url.queryParameters['sent_at'];
+            expect(request.url.queryParameters['deleted_at'], 'is.null');
+            for (final row in saved.values.where(
+              (row) => target != null
+                  ? target == "eq.${row['conversation_id']}"
+                  : !DateTime.parse(row['sent_at'] as String)
+                        .isAfter(DateTime.parse(cutoff!.substring(4))),
+            )) {
+              row['deleted_at'] = '2026-12-03T12:00:00Z';
+              row['payload'] = {'text': ''};
+            }
+            return http.Response('', 204, request: request);
+          }
+          final summary = request.url.path.endsWith('/uth_chat_history');
+          if (!summary) {
+            expect(request.url.queryParameters['deleted_at'], 'is.null');
+            turnReads.add(request.url);
+          }
+          final rows =
+              saved.values.where((row) => row['deleted_at'] == null).toList()
+                ..sort(
+                  (a, b) => (b['sent_at'] as String).compareTo(
+                    a['sent_at'] as String,
+                  ),
+                );
+          final before = request.url.queryParameters['or'];
+          final pageRows = before == null
+              ? rows
+              : rows.where(
+                  (row) =>
+                      (row['sent_at'] as String).compareTo(
+                        RegExp(r'sent_at\.lt\.([^,]+)').firstMatch(before)![1]!,
+                      ) <
+                      0,
+                );
+          final limit = int.parse(request.url.queryParameters['limit']!);
+          return http.Response.bytes(
+            utf8.encode(
+              jsonEncode([
+                for (final row in pageRows.take(limit))
+                  if (summary)
+                    {
+                      'conversation_id': row['conversation_id'],
+                      'title': 'Đơn H509 hôm nay',
+                      'last_sent_at': row['sent_at'],
+                    }
+                  else
+                    row,
+              ]),
+            ),
+            200,
+            request: request,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }),
+      );
+      addTearDown(client.dispose);
+      await client.auth.recoverSession(
+        jsonEncode({
+          'access_token': 'test-access-token',
+          'refresh_token': 'test-refresh-token',
+          'token_type': 'bearer',
+          'user': {
+            'id': 'chat-user',
+            'aud': 'authenticated',
+            'created_at': '',
+            'app_metadata': {},
+          },
+        }),
+      );
+      final repository = _PendingRepository();
+      final firstStore = ChatHistoryStore(client, 'chat-user');
+      final first = ChatController(repository, historyStore: firstStore);
+      first.send('Đơn H509 hôm nay', image: Uint8List.fromList([1, 2, 3]));
+      final room = sampleBookingRooms.first;
+      final booking = (
+        slot: (date: DateTime(2026, 12, 3), asset: room.bookingKey, index: 3),
+        asset: (
+          id: room.id,
+          name: room.name,
+          detail: room.detail,
+          capacity: room.capacity,
+          slots: <SlotStatus>[],
+        ),
+        section: null,
+        studentCount: 15,
+        status: BookingStatus.rejected,
+      );
+      repository.reply.complete(
+        ChatReply(
+          ChatReplyType.schedule,
+          'Đơn đã bị từ chối.',
+          bookings: [booking],
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(await firstStore.flush(), isFalse);
+      expect(saved, isEmpty);
+      expect(await const FlutterSecureStorage().readAll(), isNotEmpty);
+      expect(first.currentTitle, 'Đơn H509 hôm nay');
+      first.dispose();
+
+      online = true;
+      final reopenedStore = ChatHistoryStore(client, 'chat-user');
+      final reopened = ChatController(repository, historyStore: reopenedStore);
+      addTearDown(reopened.dispose);
+      expect(reopened.messages, isEmpty);
+      expect(await reopenedStore.flush(), isTrue);
+      expect((await reopenedStore.history()).items, hasLength(1));
+      final history = await reopened.loadHistory();
+      expect(saved, hasLength(1));
+      expect(history.syncFailed, isFalse);
+      expect(history.items.single.title, 'Đơn H509 hôm nay');
+      expect(await reopened.openConversation(history.items.single.id), isTrue);
+      expect(
+        reopened.messages.single.reply!.bookings.single.status,
+        BookingStatus.rejected,
+      );
+      expect(
+        reopened.messages.single.reply!.bookings.single.slot,
+        booking.slot,
+      );
+      expect(reopened.messages.single.image, isNull);
+      expect(reopened.messages.single.hadImage, isTrue);
+
+      online = false;
+      final failed = failedSync = Completer<void>();
+      reopened.send('Còn ca 4 thì sao?');
+      await failed.future.timeout(const Duration(seconds: 5));
+      final resumed = resumedSync = Completer<void>();
+      online = true;
+      await resumed.future.timeout(const Duration(seconds: 5));
+      expect(saved, hasLength(2));
+
+      reopened.send('OTP: ００００００');
+      expect(reopened.messages.last.text, ChatHistoryPrivacy.hiddenText);
+      expect(repository.message.text, 'Còn ca 4 thì sao?');
+      expect(await reopenedStore.flush(), isTrue);
+      expect(
+        saved.values.where(
+          (row) =>
+              (row['payload'] as Map)['text'] == ChatHistoryPrivacy.hiddenText,
+        ),
+        hasLength(1),
+      );
+      expect(jsonEncode(saved), isNot(contains('００００００')));
+
+      reopened.clear();
+      expect((await reopened.loadHistory()).items, isEmpty);
+      expect(saved.values.every((row) => row['deleted_at'] != null), isTrue);
+      expect(saved.values.map((row) => row['payload']), [
+        {'text': ''},
+        {'text': ''},
+        {'text': ''},
+      ]);
+
+      saved.clear();
+      final now = DateTime.now().toUtc();
+      for (var index = 0; index < 25; index++) {
+        final id =
+            '00000000-0000-4000-8000-${index.toString().padLeft(12, '0')}';
+        saved[id] = {
+          'id': id,
+          'conversation_id': id,
+          'sent_at': now
+              .subtract(Duration(minutes: index + 1))
+              .toIso8601String(),
+          'payload': {'text': 'Cuộc ${index + 1}'},
+        };
+      }
+      expect((await reopened.loadHistory()).items, hasLength(20));
+      online = false;
+      reopened.clearAllHistory();
+      expect(await reopenedStore.flush(), isFalse);
+      saved['new'] = {
+        'id': 'new',
+        'conversation_id': '00000000-0000-4000-8000-000000000999',
+        'sent_at': now.add(const Duration(minutes: 1)).toIso8601String(),
+        'payload': {'text': 'Cuộc mới'},
+      };
+      online = true;
+      expect(await reopenedStore.flush(), isTrue);
+      expect((await reopened.loadHistory()).items, hasLength(1));
+      expect(
+        saved.values.where((row) => row['deleted_at'] == null).single,
+        saved['new'],
+      );
+
+      saved.clear();
+      const conversationId = '00000000-0000-4000-8000-000000000100';
+      for (var index = 0; index < 35; index++) {
+        final id =
+            '00000000-0000-4000-8000-${index.toString().padLeft(12, '0')}';
+        saved[id] = {
+          'id': id,
+          'conversation_id': conversationId,
+          'sent_at': DateTime.utc(2026, 12, 3, 1, index).toIso8601String(),
+          'payload': {'text': 'Lượt ${index + 1}'},
+        };
+      }
+      final beforeOpen = turnReads.length;
+      expect(
+        await reopened.openConversation(conversationId, title: 'Lượt 1'),
+        isTrue,
+      );
+      expect(turnReads, hasLength(beforeOpen + 1));
+      expect(turnReads.last.queryParameters['limit'], '31');
+      expect(reopened.messages, hasLength(30));
+      expect(reopened.messages.first.text, 'Lượt 6');
+      expect(reopened.currentTitle, 'Lượt 1');
+      expect(reopened.hasOlderTurns, isTrue);
+      expect(await reopened.loadOlderTurns(), isTrue);
+      expect(reopened.messages, hasLength(35));
+      expect(reopened.messages.first.text, 'Lượt 1');
+      expect(reopened.hasOlderTurns, isFalse);
+      reopened.startNewConversation();
+      expect(await reopened.openConversation(conversationId), isTrue);
+      expect(reopened.messages, hasLength(30));
+      reopened.clear();
+      expect((await reopened.loadHistory()).items, isEmpty);
+      expect(saved.values.every((row) => row['deleted_at'] != null), isTrue);
+    },
+  );
+
+  test(
+    'filters sensitive legacy input and preserves normal booking queries',
+    () {
+      for (final input in [
+        'mật khẩu: TEST-only-password',
+        'OTP: 123456',
+        'test@example.invalid',
+        'api key: example_value',
+      ]) {
+        expect(
+          ChatHistoryEntry.decode({'text': input}).text,
+          ChatHistoryPrivacy.hiddenText,
+        );
+      }
+      for (final input in [
+        'Phòng H509 ca 4 ngày 3/12/2026',
+        'Quên mật khẩu thì sao?',
+      ]) {
+        expect(ChatHistoryPrivacy.containsSensitiveText(input), isFalse);
+      }
+    },
+  );
+
+  test(
+    'restores the active topic, slot and resource in archived follow-ups',
+    () {
+      final schedule = const ChatReply(
+        ChatReplyType.schedule,
+        'Chọn ca',
+        needsBookingSelection: true,
+      );
+      final day = DateTime(2026, 12, 3);
+      final clarification =
+          ChatMessage(
+              'Xem thêm',
+              previousRoomSearch: AvailabilitySearch(
+                date: day,
+                shift: RoomSearchShift.ca4,
+                isEquipment: true,
+                assetName: 'H340',
+              ),
+              previousSchedule: schedule,
+              previousTopic: ChatTopic.labHelp,
+            )
+            ..reply = const ChatReply(
+              ChatReplyType.text,
+              'Bạn muốn xem gì?',
+              retainsContext: true,
+            );
+      final stored = ChatHistoryEntry.decode(
+        ChatHistoryEntry.encode(clarification),
+      );
+      expect(stored.followUpSchedule?.needsBookingSelection, isTrue);
+      expect(stored.followUpTopic, ChatTopic.labHelp);
+      expect(stored.followUpRoomSearch?.date, day);
+      expect(stored.followUpRoomSearch?.shift, RoomSearchShift.ca4);
+      expect(stored.followUpRoomSearch?.assetName, 'H340');
+      final legacy = ChatHistoryEntry.encode(clarification)..remove('context');
+      final restoredLegacy = ChatHistoryEntry.decode(
+        legacy,
+        previousTurn: stored,
+      );
+      expect(restoredLegacy.followUpSchedule?.needsBookingSelection, isTrue);
+      expect(restoredLegacy.followUpRoomSearch?.isEquipment, isTrue);
+    },
+  );
+
+  test(
+    'matches named bookings before selecting the latest by resource type',
+    () async {
+      final first = DateTime(2025, 12, 11);
+      final second = DateTime(2025, 12, 12);
+      Booking booking(
+        String name,
+        DateTime date,
+        BookingStatus status, {
+        int capacity = 32,
+      }) => (
+        slot: (date: date, asset: name, index: 1),
+        asset: (
+          id: name,
+          name: name,
+          detail: '',
+          capacity: capacity,
+          slots: const [],
+        ),
+        section: null,
+        studentCount: null,
+        status: status,
+      );
+      final h509 = booking('Phòng máy H509', first, BookingStatus.approved);
+      final h509Pending = booking(
+        'Phòng máy H509',
+        second,
+        BookingStatus.pending,
+      );
+      final otherRoom = booking(
+        'Phòng máy H507',
+        second,
+        BookingStatus.rejected,
+      );
+      final headset = booking(
+        'Tai nghe Logitech H340',
+        first,
+        BookingStatus.rejected,
+        capacity: 0,
+      );
+      final mouse = booking(
+        'Chuột Logitech M331',
+        second,
+        BookingStatus.approved,
+        capacity: 0,
+      );
+      final local = MockChatRepository(
+        loadSchedule: (_) async => [otherRoom],
+        loadHistory: () async => [h509, headset, h509Pending, otherRoom, mouse],
+      );
+      final selection = await local.replyTo(
+        ChatMessage('Đơn phòng H509 đã duyệt chưa?'),
+      );
+      expect(selection.needsBookingSelection, isTrue);
+      expect(selection.bookings, [h509Pending, h509]);
+      final chosen = await local.replyTo(
+        ChatMessage('Ngày 11/12/2025 ca 2', previousSchedule: selection),
+      );
+      expect(chosen.bookings, [h509]);
+      expect(chosen.text, contains('đã được duyệt'));
+      final missing = await local.replyTo(
+        ChatMessage('Đơn phòng H999 đã duyệt chưa?'),
+      );
+      expect(missing.bookings, isEmpty);
+
+      final client = SupabaseClient(
+        'https://example.supabase.co',
+        'test-key',
+        httpClient: MockClient(
+          (_) async => http.Response(
+            '{"intent":"equipment_booking_status"}',
+            200,
+            headers: {'Content-Type': 'application/json'},
+          ),
+        ),
+      );
+      addTearDown(client.dispose);
+      final now = BookingStore.campusNow;
+      final today = DateTime(now.year, now.month, now.day);
+      final rejectedToday = booking(
+        'Phòng máy H509',
+        today,
+        BookingStatus.rejected,
+      );
+      final direct = GeminiChatRepository(
+        client,
+        MockChatRepository(
+          loadSchedule: (_) async => [otherRoom],
+          loadHistory: () async => [h509, rejectedToday, h509Pending, mouse],
+        ),
+      );
+      for (final question in [
+        'Đơn phòng H509 đã duyệt chưa?',
+        'don phong h509 hom nay duyet chua',
+        'Đơn phòng H 509 hôm nay bị từ chối rồi à?',
+      ]) {
+        final reply = await direct.replyTo(ChatMessage(question));
+        expect(reply.bookings, [rejectedToday], reason: question);
+        expect(reply.text, contains('đã bị từ chối'), reason: question);
+      }
+      final resolved = await GeminiChatRepository(
+        client,
+        local,
+      ).replyTo(ChatMessage('Kết quả của tai nghe H340 giúp mình'));
+      expect(resolved.bookings, [headset]);
+      expect(resolved.text, contains('đã bị từ chối'));
+    },
+  );
+
+  testWidgets(
+    'caps the hero repaints and updates the eyes only while blinking',
+    (tester) async {
+      await tester.pumpWidget(const MaterialApp(home: ChatHero()));
+      final paints = tester.widgetList<CustomPaint>(
+        find.descendant(
+          of: find.byType(ChatHero),
+          matching: find.byType(CustomPaint),
+        ),
+      );
+      final ripple = paints
+          .firstWhere((paint) => paint.painter != null)
+          .painter!;
+      final blink = paints
+          .firstWhere((paint) => paint.foregroundPainter != null)
+          .foregroundPainter!;
+      var rippleFrames = 0;
+      var blinkFrames = 0;
+      ripple.addListener(() => rippleFrames++);
+      blink.addListener(() => blinkFrames++);
+      const highRefreshFrame = Duration(microseconds: 8333);
+
+      for (var frame = 0; frame < 120; frame++) {
+        await tester.pump(highRefreshFrame);
+      }
+      expect(rippleFrames, inInclusiveRange(59, 61));
+      expect(blinkFrames, 0);
+
+      for (var frame = 0; frame < 150; frame++) {
+        await tester.pump(highRefreshFrame);
+      }
+      expect(blinkFrames, inInclusiveRange(10, 14));
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets('keeps the summary visible and opens all 27 numbered results', (
     tester,
   ) async {
@@ -246,35 +726,38 @@ void main() {
     expect(repository.received.last.previousRoomSearch?.people, 15);
   });
 
-  test('free text follows Gemini before local incident keywords', () async {
-    final client = SupabaseClient(
-      'https://example.supabase.co',
-      'test-key',
-      httpClient: MockClient(
-        (_) async => http.Response(
-          '{"intent":"schedule_tomorrow"}',
-          200,
-          headers: {'Content-Type': 'application/json'},
+  test(
+    'recognizes a personal schedule request with incidental keywords',
+    () async {
+      final client = SupabaseClient(
+        'https://example.supabase.co',
+        'test-key',
+        httpClient: MockClient(
+          (_) async => http.Response(
+            '{"intent":"schedule_tomorrow"}',
+            200,
+            headers: {'Content-Type': 'application/json'},
+          ),
         ),
-      ),
-    );
-    addTearDown(client.dispose);
-    final loaded = <ScheduleQuestion>[];
-    final repository = GeminiChatRepository(
-      client,
-      MockChatRepository(
-        loadSchedule: (question) async {
-          loaded.add(question);
-          return [];
-        },
-      ),
-    );
-    final reply = await repository.replyTo(
-      ChatMessage('Sự cố là mình nói nhầm, ngày mai mình có lịch nào?'),
-    );
-    expect(reply.type, ChatReplyType.schedule);
-    expect(loaded, [ScheduleQuestion.tomorrow]);
-  });
+      );
+      addTearDown(client.dispose);
+      final loaded = <ScheduleQuestion>[];
+      final repository = GeminiChatRepository(
+        client,
+        MockChatRepository(
+          loadSchedule: (question) async {
+            loaded.add(question);
+            return [];
+          },
+        ),
+      );
+      final reply = await repository.replyTo(
+        ChatMessage('Su co la minh noi nham, ngay mai minh co lich nao?'),
+      );
+      expect(reply.type, ChatReplyType.schedule);
+      expect(loaded, [ScheduleQuestion.tomorrow]);
+    },
+  );
 
   test(
     'renders grounded public answers only with official UTH sources',
@@ -435,18 +918,62 @@ void main() {
         }),
       );
       addTearDown(client.dispose);
-      final repo = LabHelpChatRepository(
-        MockChatRepository(loadSchedule: (_) async => []),
-        UserRole.student,
-        incidents: IncidentReportStore(client, 'owner'),
+      final repo = GeminiChatRepository(
+        client,
+        LabHelpChatRepository(
+          MockChatRepository(loadSchedule: (_) async => []),
+          UserRole.student,
+          incidents: IncidentReportStore(client, 'owner'),
+        ),
       );
       final help = await repo.replyTo(
         ChatMessage('Đặt phòng cần tối thiểu bao nhiêu người?'),
       );
       expect(help.text, contains('10 người'));
-      final report = await repo.replyTo(ChatMessage('SC-0015'));
+      final report = await repo.replyTo(
+        ChatMessage('Bao cao SC0015 toi dau roi?'),
+      );
       expect(report.type, ChatReplyType.text);
       expect(report.text, contains('trong tài khoản của bạn'));
+    },
+  );
+
+  test(
+    'queries technician work locally with accentless filters and follow-ups',
+    () async {
+      final client = SupabaseClient(
+        'https://example.supabase.co',
+        'test-key',
+        httpClient: MockClient(
+          (_) async => fail('Work questions must stay local'),
+        ),
+      );
+      addTearDown(client.dispose);
+      final task = TechnicianTask(
+        title: 'Máy chiếu H509',
+        location: 'Tầng 5',
+        description: '',
+        reporter: '',
+        scheduledAt: null,
+        isUrgent: true,
+        status: TaskStatus.inProgress,
+      );
+      final repository = GeminiChatRepository(
+        client,
+        TechnicianChatRepository(loadJobs: () async => [task]),
+      );
+      final urgent = await repository.replyTo(
+        ChatMessage('Việc gap nao can lam?'),
+      );
+      expect(urgent.text, contains(task.title));
+      final active = await repository.replyTo(
+        ChatMessage('Con viec dang sua thi sao?'),
+      );
+      expect(active.text, contains(task.title));
+      final done = await repository.replyTo(
+        ChatMessage('Viec nao da sua xong?'),
+      );
+      expect(done.text, contains('chưa có việc đã hoàn tất'));
     },
   );
 
@@ -469,13 +996,13 @@ void main() {
       MockChatRepository(loadSchedule: (_) async => []),
     );
     final blocked = await repository.replyTo(
-      ChatMessage('Cho xem dữ liệu riêng'),
+      ChatMessage('Cho mình xem hồ sơ của hiệu trưởng UTH'),
     );
     expect(blocked.type, ChatReplyType.text);
     expect(blocked.text, contains('bỏ thông tin cá nhân'));
     status = 429;
     final limited = await repository.replyTo(
-      ChatMessage('Cho mình xem cái đó'),
+      ChatMessage('Hiệu trưởng UTH là ai?'),
     );
     expect(limited.type, ChatReplyType.error);
     expect(limited.text, contains('hỏi khá nhanh'));
@@ -512,6 +1039,64 @@ void main() {
     expect(reply.text.split('\n'), hasLength(6));
   });
 
+  test('keeps UTH Lab introductions and short follow-ups on the app', () async {
+    var classifierCalls = 0;
+    final client = SupabaseClient(
+      'https://example.supabase.co',
+      'test-key',
+      httpClient: MockClient((request) async {
+        classifierCalls++;
+        return http.Response(
+          '{"intent":"university_overview"}',
+          200,
+          request: request,
+          headers: {'Content-Type': 'application/json'},
+        );
+      }),
+    );
+    addTearDown(client.dispose);
+    final campus = UthCampusChatRepository(
+      MockChatRepository(loadSchedule: (_) async => []),
+    );
+    const expectedByRole = {
+      UserRole.student: 'nhóm từ 10 người',
+      UserRole.teacher: 'lớp học phần',
+      UserRole.technician: 'Đề xuất bảo trì',
+    };
+    for (final MapEntry(key: role, value: detail) in expectedByRole.entries) {
+      final repository = GeminiChatRepository(
+        client,
+        LabHelpChatRepository(campus, role),
+      );
+      final overview = await repository.replyTo(
+        ChatMessage('gioi thieu ve uth lab'),
+      );
+      expect(overview.text, startsWith('UTH Lab là ứng dụng'));
+      expect(overview.topic, ChatTopic.labHelp);
+      final all = await repository.replyTo(
+        ChatMessage('Tất cả nhé', previousTopic: overview.topic),
+      );
+      expect(all.text, contains(detail));
+      expect(all.text, isNot(contains('Võ Oanh')));
+      expect(all.topic, ChatTopic.labHelp);
+      expect(all.text, isNot(overview.text));
+    }
+    expect(classifierCalls, 0);
+
+    final school =
+        await GeminiChatRepository(
+          client,
+          LabHelpChatRepository(campus, UserRole.student),
+        ).replyTo(
+          ChatMessage(
+            'Giới thiệu về trường UTH',
+            previousTopic: ChatTopic.labHelp,
+          ),
+        );
+    expect(school.text, contains('Võ Oanh'));
+    expect(classifierCalls, 1);
+  });
+
   test('answers campus questions before any private schedule lookup', () async {
     final repository = UthCampusChatRepository(
       MockChatRepository(
@@ -543,7 +1128,10 @@ void main() {
       ),
     );
     expect(overview.type, ChatReplyType.text);
-    expect(overview.text, contains('tuyensinh.ut.edu.vn/gioi-thieu/'));
+    expect(
+      overview.sources.single.url.toString(),
+      'https://tuyensinh.ut.edu.vn/gioi-thieu/',
+    );
     final rector = await repository.replyTo(
       ChatMessage('Hiệu trưởng trường UTH là ai?'),
     );
@@ -562,84 +1150,80 @@ void main() {
     expect(booking.text, contains('tại cơ sở 3'));
   });
 
-  test('maps a follow-up intent to the existing schedule lookup', () async {
-    ScheduleQuestion? requestedSchedule;
-    final asset = sampleBookingRooms.first;
-    final Booking booking = (
-      slot: (date: DateTime(2026, 12, 4), asset: asset.bookingKey, index: 0),
-      asset: asset,
-      section: null,
-      studentCount: 10,
-      status: BookingStatus.approved,
-    );
-    var remoteCalls = 0;
-    final client = SupabaseClient(
-      'https://example.supabase.co',
-      'test-key',
-      httpClient: MockClient((request) async {
-        remoteCalls++;
-        expect(request.url.path, '/functions/v1/classify-uth-chat');
-        expect(jsonDecode(utf8.decode(request.bodyBytes)), {
-          'message': remoteCalls == 1
-              ? 'Thế bữa sau thì sao?'
-              : 'Kiểm tra mình có ca đăng ký nào ngày mốt không?',
-          'afterSchedule': true,
-        });
-        return http.Response(
-          '{"intent":"schedule_tomorrow"}',
-          200,
-          headers: {'Content-Type': 'application/json'},
-        );
-      }),
-    );
-    addTearDown(client.dispose);
-    final repository = GeminiChatRepository(
-      client,
-      MockChatRepository(
-        loadSchedule: (question) async {
-          requestedSchedule = question;
-          return [booking];
-        },
-      ),
-    );
-
-    final reply = await repository.replyTo(
-      ChatMessage(
-        'Thế bữa sau thì sao?',
-        previousSchedule: const ChatReply(ChatReplyType.schedule, ''),
-      ),
-    );
-    expect(requestedSchedule, ScheduleQuestion.tomorrow);
-    expect(reply.type, ChatReplyType.schedule);
-    expect(reply.text, 'Bạn có một ca đăng ký ngày mai.');
-    final location = await repository.replyTo(
-      ChatMessage('Ca đó ở đâu?', previousSchedule: reply),
-    );
-    expect(location.text, contains(asset.name));
-    expect(location.text, contains(asset.detail));
-    expect(remoteCalls, 1);
-    for (final text in [
-      'vậy còn ngày mốt thì sao',
-      'ngày mốt cơ mà',
-      'còn ngày kia?',
-    ]) {
-      final followingDay = await repository.replyTo(
-        ChatMessage(text, previousSchedule: reply),
+  test(
+    'routes personal schedule follow-ups directly to booking data',
+    () async {
+      ScheduleQuestion? requestedSchedule;
+      final asset = sampleBookingRooms.first;
+      final Booking booking = (
+        slot: (date: DateTime(2026, 12, 4), asset: asset.bookingKey, index: 0),
+        asset: asset,
+        section: null,
+        studentCount: 10,
+        status: BookingStatus.approved,
       );
+      var remoteCalls = 0;
+      final client = SupabaseClient(
+        'https://example.supabase.co',
+        'test-key',
+        httpClient: MockClient((request) async {
+          remoteCalls++;
+          return http.Response(
+            '{"intent":"schedule_tomorrow"}',
+            200,
+            headers: {'Content-Type': 'application/json'},
+          );
+        }),
+      );
+      addTearDown(client.dispose);
+      final repository = GeminiChatRepository(
+        client,
+        MockChatRepository(
+          loadSchedule: (question) async {
+            requestedSchedule = question;
+            return [booking];
+          },
+        ),
+      );
+
+      final reply = await repository.replyTo(
+        ChatMessage(
+          'Thế bữa sau thì sao?',
+          previousSchedule: const ChatReply(ChatReplyType.schedule, ''),
+        ),
+      );
+      expect(requestedSchedule, ScheduleQuestion.tomorrow);
+      expect(reply.type, ChatReplyType.schedule);
+      expect(reply.text, 'Bạn có một ca đăng ký ngày mai.');
+      final location = await repository.replyTo(
+        ChatMessage('Ca đó ở đâu?', previousSchedule: reply),
+      );
+      expect(location.text, contains(asset.name));
+      expect(location.text, contains(asset.detail));
+      expect(remoteCalls, 0);
+      for (final text in [
+        'vậy còn ngày mốt thì sao',
+        'ngày mốt cơ mà',
+        'còn ngày kia?',
+      ]) {
+        final followingDay = await repository.replyTo(
+          ChatMessage(text, previousSchedule: reply),
+        );
+        expect(requestedSchedule, ScheduleQuestion.dayAfterTomorrow);
+        expect(followingDay.text, 'Bạn có một ca đăng ký ngày mốt.');
+      }
+      expect(remoteCalls, 0);
+      final wrongHint = await repository.replyTo(
+        ChatMessage(
+          'Kiểm tra mình có ca đăng ký nào ngày mốt không?',
+          previousSchedule: reply,
+        ),
+      );
+      expect(remoteCalls, 0);
       expect(requestedSchedule, ScheduleQuestion.dayAfterTomorrow);
-      expect(followingDay.text, 'Bạn có một ca đăng ký ngày mốt.');
-    }
-    expect(remoteCalls, 1);
-    final wrongHint = await repository.replyTo(
-      ChatMessage(
-        'Kiểm tra mình có ca đăng ký nào ngày mốt không?',
-        previousSchedule: reply,
-      ),
-    );
-    expect(remoteCalls, 2);
-    expect(requestedSchedule, ScheduleQuestion.dayAfterTomorrow);
-    expect(wrongHint.text, 'Bạn có một ca đăng ký ngày mốt.');
-  });
+      expect(wrongHint.text, 'Bạn có một ca đăng ký ngày mốt.');
+    },
+  );
 
   test('keeps the local fallback and skips Gemini for suggestions', () async {
     var remoteCalls = 0;
@@ -662,11 +1246,16 @@ void main() {
     );
     expect(known.type, ChatReplyType.schedule);
     expect(remoteCalls, 0);
-    final fallback = await repository.replyTo(ChatMessage('Có gì cho mình?'));
+    final vague = await repository.replyTo(ChatMessage('Có gì cho mình?'));
+    expect(vague.type, ChatReplyType.unknown);
+    expect(remoteCalls, 0);
+    final fallback = await repository.replyTo(
+      ChatMessage('Chính sách học phí UTH năm tới thế nào?'),
+    );
     expect(fallback.type, ChatReplyType.error);
     expect(fallback.text, 'Mình chưa trả lời được lúc này.');
     expect(remoteCalls, 1);
-    await repository.replyTo(ChatMessage('Bạn có thể nói rõ hơn không?'));
+    await repository.replyTo(ChatMessage('Thông tin tuyển sinh của UTH?'));
     expect(remoteCalls, 1);
     final localSchedule = await repository.replyTo(ChatMessage('Lịch của tôi'));
     expect(localSchedule.type, ChatReplyType.schedule);

@@ -17,12 +17,16 @@ class UthCampusChatRepository implements ChatRepository {
   static final _assetQuestion = RegExp(
     r'phòng máy|phòng trống|còn trống|thiết bị|đặt phòng|đăng ký',
   );
+  static final ChatSource _campusSource = (
+    title: 'Thông tin tuyển sinh UTH – địa chỉ các cơ sở',
+    url: Uri.parse(
+      'https://tuyensinh.ut.edu.vn/wp-content/uploads/2024/07/THONG-TIN-TUYEN-SINH_UTH.pdf',
+    ),
+  );
 
   @override
   Future<ChatReply> replyTo(ChatMessage message) async {
-    if (message.image == null &&
-        message.room == null &&
-        message.roomSearch == null) {
+    if (message.image == null && message.room == null) {
       final text = message.text.toLowerCase();
       final campus = int.tryParse(
         _numberedCampus.firstMatch(text)?.group(1) ?? '',
@@ -34,18 +38,26 @@ class UthCampusChatRepository implements ChatRepository {
           (mentionsUth || message.previousTopic == ChatTopic.university) &&
           text.contains('hiệu trưởng') &&
           !text.contains('phó hiệu trưởng')) {
-        return const ChatReply(
+        return ChatReply(
           ChatReplyType.text,
           'Theo tin UTH đăng ngày 19/11/2026, Hiệu trưởng Trường Đại học '
           'Giao thông vận tải TP.HCM là PGS.TS. Nguyễn Xuân Phương.',
           topic: ChatTopic.university,
+          sources: [
+            (
+              title: 'Tin UTH ngày 19/11/2026',
+              url: Uri.parse(
+                'https://tuyensinh.ut.edu.vn/uth-dat-ten-giang-duong-vinh-danh-pgs-ts-dong-van-huong/',
+              ),
+            ),
+          ],
         );
       }
       if (RegExp(r'công nghệ thông tin|\bcntt\b').hasMatch(text) &&
           RegExp(
             r'chương\s*tr[iì]nh|đào tạo|chuyên ngành|học gì|môn nào|môn gì',
           ).hasMatch(text)) {
-        return const ChatReply(
+        return ChatReply(
           ChatReplyType.text,
           'Trong tuyển sinh đại học chính quy năm 2026, UTH công bố ngành '
           'Công nghệ thông tin có chương trình tiên tiến và chương trình '
@@ -53,20 +65,32 @@ class UthCampusChatRepository implements ChatRepository {
           'gồm Công nghệ thông tin, Khoa học dữ liệu và AI, Smart Logistics, '
           'Công nghệ ô tô số, Truyền thông số và Đổi mới sáng tạo.\n\n'
           'Nếu bạn muốn xem các môn học cụ thể, danh mục của Phòng Đào tạo '
-          'chia theo khóa và chương trình: '
-          'https://daotao.ut.edu.vn/danh-sach-nganh-chuyen-nganh-dao-tao/',
+          'chia theo khóa và chương trình.',
           topic: ChatTopic.university,
+          sources: [
+            (
+              title: 'Danh mục đào tạo UTH',
+              url: Uri.parse(
+                'https://daotao.ut.edu.vn/danh-sach-nganh-chuyen-nganh-dao-tao/',
+              ),
+            ),
+          ],
         );
       }
       if (!aboutApp &&
           RegExp(r'liên hệ|phòng đào tạo|hotline').hasMatch(text) &&
           RegExp(r'trường|\buth\b|tuyển sinh|phòng đào tạo').hasMatch(text)) {
-        return const ChatReply(
+        return ChatReply(
           ChatReplyType.text,
           'Theo trang liên hệ của UTH, bạn có thể gọi Tuyển sinh qua '
-          '028 3512 8986 hoặc Phòng Đào tạo qua 028 3899 2862.\n\n'
-          'Nguồn: https://erp.ut.edu.vn/contactus',
+          '028 3512 8986 hoặc Phòng Đào tạo qua 028 3899 2862.',
           topic: ChatTopic.university,
+          sources: [
+            (
+              title: 'Trang liên hệ UTH',
+              url: Uri.parse('https://erp.ut.edu.vn/contactus'),
+            ),
+          ],
         );
       }
       final askingCount =
@@ -84,12 +108,14 @@ class UthCampusChatRepository implements ChatRepository {
       }
       if (campus != null &&
           (text.contains('ở đâu') || text.contains('địa chỉ'))) {
+        final known = campus >= 1 && campus <= _campuses.length;
         return ChatReply(
           ChatReplyType.text,
-          campus >= 1 && campus <= _campuses.length
+          known
               ? 'Cơ sở $campus ở ${_campuses[campus - 1]}.'
               : 'Mình chưa có địa chỉ đã xác minh cho cơ sở $campus.',
           topic: ChatTopic.university,
+          sources: [if (known) _campusSource],
         );
       }
       if (askingCount ||
@@ -103,19 +129,24 @@ class UthCampusChatRepository implements ChatRepository {
               '${i + 1}. ${_campuses[i]}',
           ].join('\n'),
           topic: ChatTopic.university,
+          sources: [_campusSource],
         );
       }
       if (mentionsUth &&
           !aboutApp &&
           RegExp(r'giới thiệu|tổng quan|là trường gì|là gì').hasMatch(text)) {
-        return const ChatReply(
+        return ChatReply(
           ChatReplyType.text,
           'UTH là Trường Đại học Giao thông vận tải Thành phố Hồ Chí Minh. '
           'Trường đào tạo đa ngành, với các lĩnh vực thế mạnh như giao thông, '
-          'logistics và hạ tầng. Trụ sở chính ở số 2 Võ Oanh, TP.HCM.\n\n'
-          'Xem thêm tại trang tuyển sinh của trường: '
-          'https://tuyensinh.ut.edu.vn/gioi-thieu/',
+          'logistics và hạ tầng. Trụ sở chính ở số 2 Võ Oanh, TP.HCM.',
           topic: ChatTopic.university,
+          sources: [
+            (
+              title: 'Giới thiệu về UTH',
+              url: Uri.parse('https://tuyensinh.ut.edu.vn/gioi-thieu/'),
+            ),
+          ],
         );
       }
     }

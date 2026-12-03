@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -7,7 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uth_room_booking/features/ai_chat/controllers/chat_controller.dart';
 import 'package:uth_room_booking/features/ai_chat/data/gemini_chat_repository.dart';
 import 'package:uth_room_booking/features/ai_chat/data/mock_chat_repository.dart';
-import 'package:uth_room_booking/features/ai_chat/data/room_availability_chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/data/availability_chat_repository.dart';
 import 'package:uth_room_booking/features/ai_chat/models/chat_message.dart';
 import 'package:uth_room_booking/features/auth/models/user_role.dart';
 import 'package:uth_room_booking/features/booking/controllers/booking_controller.dart';
@@ -44,6 +42,69 @@ class _Store extends BookingStore {
 }
 
 void main() {
+  ({DateTime? date, RoomSearchShift? shift, int? people}) roomFields(
+    AvailabilitySearch? search,
+  ) => (date: search?.date, shift: search?.shift, people: search?.people);
+
+  test('tra thiết bị theo ca, loại thiết bị và lịch bận', () async {
+    final client = SupabaseClient('https://example.supabase.co', 'test-key');
+    addTearDown(client.dispose);
+    final now = BookingStore.campusNow;
+    final today = DateTime(now.year, now.month, now.day);
+    final tomorrow = DateTime(now.year, now.month, now.day + 1);
+    final store = _Store(client);
+    final bookings = BookingController(
+      today: today,
+      role: UserRole.student,
+      initialBookings: [],
+      store: store,
+    );
+    addTearDown(bookings.dispose);
+    BookingAsset device(String id, String name, SlotStatus status) => (
+      id: id,
+      name: name,
+      detail: 'H005',
+      capacity: 0,
+      slots: List.filled(4, status),
+    );
+    final headset = device('busy', 'Tai nghe Logitech H340', SlotStatus.free);
+    final keyboard = device(
+      'keyboard',
+      'Bàn phím A4Tech KR-83',
+      SlotStatus.free,
+    );
+    final broken = device('micro', 'Micro TOA DM-1100', SlotStatus.maintenance);
+    final repository = AvailabilityChatRepository(
+      MockChatRepository(loadSchedule: (_) async => []),
+      bookings,
+      () async => (
+        rooms: <BookingAsset>[],
+        equipment: [headset, keyboard, broken],
+        roomsUnavailableToTeachers: <String>{},
+      ),
+    );
+    final initial = await repository.replyTo(
+      ChatMessage('Mai ca 2 còn tai nghe không?'),
+    );
+    expect(initial.type, ChatReplyType.availability);
+    expect(initial.availableAssets.single.asset, headset);
+    expect(initial.availableAssets.single.slot, (
+      date: tomorrow,
+      asset: 'busy',
+      index: 1,
+    ));
+    final next = await repository.replyTo(
+      ChatMessage('Còn ca 3 thì sao?', previousRoomSearch: initial.roomSearch),
+    );
+    expect(next.roomSearch?.isEquipment, isTrue);
+    expect(next.roomSearch?.date, tomorrow);
+    expect(next.availableAssets, isEmpty);
+    final all = await repository.replyTo(
+      ChatMessage('Mai ca 3 còn thiết bị nào?'),
+    );
+    expect(all.availableAssets.single.asset, keyboard);
+  });
+
   test('tra đúng ngày, ca, sức chứa và quyền đặt phòng', () async {
     final now = BookingStore.campusNow;
     final today = DateTime(now.year, now.month, now.day);
@@ -52,33 +113,13 @@ void main() {
       today.month,
       today.day + DateTime.friday - today.weekday + 7,
     );
-    Map<String, dynamic>? sent;
-    List<Map<String, dynamic>>? conversationResponses;
     var remoteCalls = 0;
     final client = SupabaseClient(
       'https://example.supabase.co',
       'test-key',
       httpClient: MockClient((request) async {
         remoteCalls++;
-        sent = jsonDecode(request.body) as Map<String, dynamic>;
-        return http.Response(
-          jsonEncode(
-            conversationResponses?.removeAt(0) ??
-                {
-                  'intent': 'room_availability',
-                  if (sent?['afterRoomSearch'] == true) ...{
-                    'shift': 'ca4',
-                    'reusePrevious': true,
-                  } else ...{
-                    'date': friday.toIso8601String().split('T').first,
-                    'shift': 'ca3',
-                    'people': 15,
-                  },
-                },
-          ),
-          200,
-          headers: {'Content-Type': 'application/json'},
-        );
+        return http.Response('{}', 502, request: request);
       }),
     );
     addTearDown(client.dispose);
@@ -101,7 +142,7 @@ void main() {
       equipment: <BookingAsset>[],
       roomsUnavailableToTeachers: {'free'},
     );
-    RoomAvailabilityChatRepository repository(UserRole role) {
+    AvailabilityChatRepository repository(UserRole role) {
       final controller = BookingController(
         today: today,
         role: role,
@@ -109,7 +150,7 @@ void main() {
         store: store,
       );
       addTearDown(controller.dispose);
-      return RoomAvailabilityChatRepository(
+      return AvailabilityChatRepository(
         MockChatRepository(loadSchedule: (_) async => []),
         controller,
         () async => catalog,
@@ -131,7 +172,7 @@ void main() {
     } else {
       expect(store.requestedDay, december11);
       expect(
-        typedDate.availableRooms.every((entry) => entry.slot.index == 2),
+        typedDate.availableAssets.every((entry) => entry.slot.index == 2),
         isTrue,
       );
     }
@@ -142,12 +183,12 @@ void main() {
       ),
     );
     expect(store.requestedDay, DateTime(nextYear, 12, 11));
-    expect(dated.availableRooms.single.room, free);
+    expect(dated.availableAssets.single.asset, free);
     final reply = await student.replyTo(question);
     expect(store.requestedDay, friday);
-    expect(reply.type, ChatReplyType.availableRooms);
-    expect(reply.availableRooms.map((entry) => entry.slot.index), [3, 3]);
-    expect(reply.availableRooms.first.room, free);
+    expect(reply.type, ChatReplyType.availability);
+    expect(reply.availableAssets.map((entry) => entry.slot.index), [3, 3]);
+    expect(reply.availableAssets.first.asset, free);
     final clarified = await student.replyTo(
       ChatMessage('Nhóm mình 15 người ca 3 còn phòng nào?'),
     );
@@ -171,9 +212,9 @@ void main() {
         'ngày mốt mình có 15 bạn mình muốn đăng ký một phòng máy vào ca trưa bạn hãy sắp xếp cho mình',
       ),
     );
-    expect(typed.type, ChatReplyType.availableRooms);
-    expect(typed.availableRooms.single.slot.date, dayAfterTomorrow);
-    expect(typed.availableRooms.single.slot.index, 2);
+    expect(typed.type, ChatReplyType.availability);
+    expect(typed.availableAssets.single.slot.date, dayAfterTomorrow);
+    expect(typed.availableAssets.single.slot.index, 2);
     final demo = MockChatRepository(loadSchedule: (_) async => []);
     expect(
       (await demo.replyTo(ChatMessage('Có chưa?'))).type,
@@ -192,7 +233,7 @@ void main() {
     expect(morning.roomSearch?.date, initial.roomSearch?.date);
     expect(morning.roomSearch?.people, 15);
     expect(morning.text, 'Sáng mai có 4 lựa chọn cho nhóm 15 người.');
-    expect(morning.availableRooms.map((entry) => entry.slot.index), [
+    expect(morning.availableAssets.map((entry) => entry.slot.index), [
       0,
       0,
       1,
@@ -201,20 +242,20 @@ void main() {
     final noon = await student.replyTo(
       ChatMessage('ca trưa thì sao?', previousRoomSearch: morning.roomSearch),
     );
-    expect(noon.availableRooms.single.slot.index, 2);
+    expect(noon.availableAssets.single.slot.index, 2);
     final continued = await student.replyTo(
       ChatMessage('Thế ca 4 thì sao?', previousRoomSearch: reply.roomSearch),
     );
     expect(continued.roomSearch?.date, friday);
     expect(continued.roomSearch?.people, 15);
-    expect(continued.availableRooms.map((entry) => entry.slot.index), [3, 3]);
+    expect(continued.availableAssets.map((entry) => entry.slot.index), [3, 3]);
     final gemini = GeminiChatRepository(client, student);
     final extracted = await gemini.replyTo(
       ChatMessage(
         'Có lab nào vừa cho mười lăm bạn, buổi trưa thứ sáu tuần sau?',
       ),
     );
-    expect(extracted.availableRooms.single.slot.index, 2);
+    expect(extracted.availableAssets.single.slot.index, 2);
     expect(extracted.roomSearch?.date, friday);
     expect(extracted.roomSearch?.people, 15);
     final natural = await gemini.replyTo(
@@ -223,28 +264,11 @@ void main() {
         previousRoomSearch: reply.roomSearch,
       ),
     );
-    expect(natural.availableRooms.map((entry) => entry.slot.index), [3, 3]);
+    expect(natural.availableAssets.map((entry) => entry.slot.index), [3, 3]);
     expect(natural.roomSearch?.date, friday);
     expect(natural.roomSearch?.people, 15);
-    expect(remoteCalls, 2);
-    expect(
-      sent?.keys,
-      unorderedEquals(['message', 'afterSchedule', 'afterRoomSearch']),
-    );
-
+    expect(remoteCalls, 0);
     final tomorrow = DateTime(today.year, today.month, today.day + 1);
-    final todayIso = today.toIso8601String().split('T').first;
-    conversationResponses = [
-      {'intent': 'room_availability', 'date': todayIso},
-      {
-        'intent': 'room_availability',
-        'date': todayIso,
-        'shift': 'morning',
-        'people': 15,
-        'reusePrevious': false,
-      },
-      {'intent': 'room_availability', 'reusePrevious': true},
-    ];
     Future<ChatReply> ask(ChatController conversation, String text) async {
       conversation.send(text);
       while (conversation.isLoading) {
@@ -265,7 +289,7 @@ void main() {
       conversation,
       'Ca sáng nhóm mình có 15 người',
     );
-    expect(morningForGroup.roomSearch, (
+    expect(roomFields(morningForGroup.roomSearch), (
       date: tomorrow,
       shift: RoomSearchShift.morning,
       people: 15,
@@ -274,17 +298,15 @@ void main() {
       conversation,
       'Bạn hãy đổi sang ngày mốt thử xem',
     );
-    expect(movedToAnotherDay.roomSearch, (
+    expect(roomFields(movedToAnotherDay.roomSearch), (
       date: dayAfterTomorrow,
       shift: RoomSearchShift.morning,
       people: 15,
     ));
     expect(store.requestedDay, dayAfterTomorrow);
-    expect(conversationResponses, isEmpty);
 
-    final callsBeforeDirectLookup = remoteCalls;
     final directConversation = ChatController(
-      GeminiChatRepository(client, student, enableDirectRoomLookup: true),
+      GeminiChatRepository(client, student),
     );
     addTearDown(directConversation.dispose);
     final directClarification = await ask(
@@ -298,9 +320,9 @@ void main() {
     expect(unfinished.text, contains('ca sáng'));
     final directMorning = await ask(
       directConversation,
-      'mình muốn ca sáng nhóm mình có 20 người',
+      'minh muon ca sang nhom minh co hai muoi nguoi',
     );
-    expect(directMorning.roomSearch, (
+    expect(roomFields(directMorning.roomSearch), (
       date: tomorrow,
       shift: RoomSearchShift.morning,
       people: 20,
@@ -309,12 +331,12 @@ void main() {
       directConversation,
       'Bạn hãy đổi sang ngày mốt thử xem',
     );
-    expect(directReschedule.roomSearch, (
+    expect(roomFields(directReschedule.roomSearch), (
       date: dayAfterTomorrow,
       shift: RoomSearchShift.morning,
       people: 20,
     ));
-    expect(remoteCalls, callsBeforeDirectLookup);
+    expect(remoteCalls, 0);
 
     store.own = [
       (
@@ -329,10 +351,10 @@ void main() {
       ),
     ];
     final withBooking = await student.replyTo(question);
-    expect(withBooking.availableRooms, isEmpty);
+    expect(withBooking.availableAssets, isEmpty);
     final teacher = await repository(UserRole.teacher).replyTo(question);
-    expect(teacher.availableRooms.single.slot.asset, 'busy');
-    expect(teacher.availableRooms.single.slot.index, 3);
+    expect(teacher.availableAssets.single.slot.asset, 'busy');
+    expect(teacher.availableAssets.single.slot.index, 3);
     expect(store.requestedBookingsDay, friday);
     expect(store.historyCalls, 0);
     store.offline = true;

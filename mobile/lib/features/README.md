@@ -8,9 +8,13 @@ Lịch dùng ID Supabase để đối chiếu tài sản và ca bận. Lịch, t
 
 `BookingController` lọc danh mục theo vai trò và tính số tài sản còn trống theo ca. `ScheduleView` giữ lựa chọn ngày, ca và trạng thái làm mới.
 
-`ai_chat/` tách giao diện, mô hình tin nhắn, điều phối hội thoại và `ChatRepository`. Hội thoại hiện tại và lịch sử được giữ trong phiên đăng nhập. Tài khoản dùng Supabase mở trang Lịch hoặc form Báo cáo thật từ chat. Bản nháp sự cố chuyển mô tả và ảnh sang form để người dùng kiểm tra rồi gửi. Các thao tác mô phỏng chỉ dùng trong phiên demo.
+`ai_chat/` tách giao diện, mô hình tin nhắn, điều phối hội thoại và `ChatRepository`. Cuộc trò chuyện đang mở được giữ khi app xuống nền. Khi khởi động lại app, UTH AI mở một cuộc mới và các cuộc đã lưu nằm trong menu Lịch sử trò chuyện. `ChatHistoryStore` dùng bộ lưu trữ bảo mật để giữ thay đổi chờ gửi và tự thử đồng bộ lại theo khoảng chờ tăng dần khi app ở tiền cảnh. Lịch sử lưu văn bản, thẻ kết quả và ngữ cảnh để hỏi tiếp. Ảnh đính kèm nằm trong phiên hiện tại. Khi xóa tin, Supabase bỏ nội dung của lượt đó và giữ dấu xóa để bỏ qua các bản ghi đến muộn. Tài khoản dùng Supabase mở trang Lịch hoặc form Báo cáo thật từ chat. Bản nháp sự cố chuyển mô tả và ảnh sang form để người dùng kiểm tra rồi gửi. Các thao tác mô phỏng chỉ dùng trong phiên demo.
 
 Trong `ai_chat/widgets/`, `chat_avatar.dart` chứa robot, nút mở và hiệu ứng. `chat_welcome.dart` chứa màn chào và gợi ý theo vai trò. `chat_turn.dart` ghép bong bóng với thẻ kết quả. Thẻ bản nháp sự cố và form báo cáo mẫu nằm trong `chat_incident_draft_dialog.dart`. Hợp đồng `ChatRepository` nằm riêng với các triển khai trong `ai_chat/data/`.
+
+`ChatHistoryPrivacy` ẩn các mẫu thông tin nhạy cảm nhận diện được trước khi chuyển câu hỏi sang trợ lý hoặc ghi vào lịch sử. Supabase lọc lại khi nhận bản ghi từ app. Lịch sử mở với 20 cuộc gần nhất và 30 lượt gần nhất trong mỗi cuộc, tải trang kế tiếp theo thời điểm và ID khi người dùng chọn xem thêm.
+
+Trong Lịch sử trò chuyện, **Chọn tất cả → Xóa tất cả** xóa cả cuộc đang mở và các cuộc chưa tải của tài khoản sau khi xác nhận. Khi mất mạng, yêu cầu xóa được giữ để đồng bộ lại và dùng thời điểm xác nhận để giữ các cuộc mới tạo sau đó.
 
 Khi trợ lý đang soạn, nút Gửi đổi sang Dừng trả lời. Dừng sẽ hủy lượt đang chờ và yêu cầu mạng trên thiết bị, bỏ qua kết quả đến muộn, đồng thời giữ câu đang soạn trong ô nhập.
 
@@ -18,23 +22,23 @@ Khi trợ lý đang soạn, nút Gửi đổi sang Dừng trả lời. Dừng s�
 
 Ba vai trò dùng chung `ChatScreen`. Kỹ thuật viên nhận câu hỏi gợi ý về công việc và dùng `TechnicianChatRepository` để tra cứu danh sách theo quyền của tài khoản.
 
-`GeminiChatRepository` gọi Edge Function `classify-uth-chat` để hiểu câu hỏi tự nhập hoặc chuyển từ giọng nói. Câu tra phòng rõ ràng và lượt bổ sung ngày, ca hoặc số người có thể đi thẳng tới luồng tra phòng. Các gợi ý của giao diện và lượt có ảnh vẫn được xử lý tại chỗ. Khi Gemini tạm lỗi, app giãn lượt gọi mới và dùng luồng tra cứu hiện có nếu hiểu được câu hỏi, kể cả khi còn phải hỏi thêm ca hoặc ngày.
+`GeminiChatRepository` chỉ gọi Edge Function `classify-uth-chat` cho câu hỏi công khai về trường UTH. Trợ lý xử lý lịch trống, đơn cá nhân, báo cáo và công việc bằng các nguồn dữ liệu của app. Bộ đọc tiếng Việt dùng chung hỗ trợ câu có dấu, không dấu, ngày viết bằng chữ và cách nói số người thường gặp. Lượt hỏi tiếp chỉ thay các chi tiết người dùng nêu.
 
-Khi hỏi trạng thái đăng ký, app tra cứu đơn gần nhất theo loại tài nguyên được nhắc tới. Edge Function chặn các mẫu thông tin nhạy cảm thường gặp trước khi gọi Gemini và dùng `consume_uth_ai_request` để giới hạn 5 lượt gọi mỗi phút theo tài khoản trên tất cả tiến trình.
+Khi hỏi trạng thái đăng ký, app lấy đơn của tài khoản và đối chiếu tên hoặc mã phòng, thiết bị, kể cả với câu hỏi không dấu. Khi chỉ nêu tên phòng hoặc thiết bị, app ưu tiên đơn có ca sử dụng hôm nay, kể cả đơn bị từ chối. Nếu vẫn có nhiều đơn khớp, người dùng chọn ngày và ca ngay trong hội thoại. Khi câu hỏi chung không nêu tài nguyên, app xem đơn gần nhất. Edge Function chặn các mẫu thông tin nhạy cảm thường gặp trước khi gọi Gemini và dùng `consume_uth_ai_request` để giới hạn 5 lượt gọi mỗi phút theo tài khoản trên tất cả tiến trình.
 
 Câu hỏi nối tiếp về địa điểm dùng kết quả lịch ngay trước đó trong cuộc trò chuyện. App xử lý câu này tại chỗ, giữ chi tiết đăng ký trong app.
 
 Lịch cá nhân và tra phòng dùng chung bộ đọc ngày. Lịch theo thứ hoặc ngày/tháng/năm truy vấn ngày tương ứng theo giờ Việt Nam và lọc theo tài khoản tại Supabase. Luồng tìm phòng chỉ tải các đăng ký của chính người dùng trong ngày cần tra để kiểm tra trùng ca.
 
-Khi cần Gemini hiểu câu hỏi nối tiếp, app có thể gửi mã chủ đề công khai của lượt trước, ví dụ `university` hoặc `labHelp`. Lịch, báo cáo và công việc vẫn được tra theo quyền tài khoản và trình bày trong app.
+Khi gọi Gemini cho câu hỏi nối tiếp về trường, app chỉ gửi câu hỏi hiện tại và mã chủ đề công khai của lượt trước, ví dụ `university` hoặc `universityMajors`. Các câu hỏi mơ hồ về ứng dụng được hỏi lại tại chỗ.
 
 Với câu hỏi công khai cần tổng hợp, Edge Function tìm dữ kiện trong `supabase/functions/classify-uth-chat/uth-knowledge.ts` và cho Gemini soạn câu trả lời từ các mục tìm thấy. App hiển thị nguồn UTH qua nút **Xem nguồn**. Để bổ sung chủ đề công khai, cập nhật tài liệu trong kho và triển khai lại Edge Function.
 
 Supabase Cron đọc [danh mục Phòng Đào tạo UTH](https://daotao.ut.edu.vn/danh-sach-nganh-chuyen-nganh-dao-tao/) hằng ngày lúc 05:00 giờ Việt Nam và kiểm tra, lưu kết quả lúc 05:02. Tác vụ khóa 2026 giữ bản đọc thành công gần nhất nếu nguồn lỗi hoặc đổi cấu trúc. Edge Function có thể dùng bản dự phòng trong `uth-programs-2026.ts` khi chưa đọc được dữ liệu đã đồng bộ. Tổng ngành được tính từ danh mục, mỗi ngành chỉ tính một lần kể cả khi có nhiều chương trình.
 
-`LabHelpChatRepository` trả lời quy định theo vai trò và tra báo cáo đã gửi của tài khoản. Gemini có thể nhận diện chủ đề hướng dẫn hoặc tra cứu. App tạo câu trả lời từ quy định đã định nghĩa, dữ liệu cá nhân được phân quyền và nguồn công khai của UTH.
+`LabHelpChatRepository` giới thiệu UTH Lab theo vai trò, giữ chủ đề ứng dụng khi người dùng hỏi tiếp “tất cả”, trả lời quy định và tra báo cáo đã gửi của tài khoản. App xử lý trực tiếp phần giới thiệu rõ ràng. Gemini có thể nhận diện các chủ đề hướng dẫn hoặc tra cứu khác.
 
-`RoomAvailabilityChatRepository` tra phòng thật qua `BookingController` cho sinh viên và giảng viên. Khi câu hỏi chưa rõ, Gemini trả điều kiện ngày, ca và số người theo cấu trúc. Lượt bổ sung ca hoặc số người giữ ngày đã xác định nếu người dùng chưa nêu ngày khác. Gemini nhận câu hiện tại và cờ ngữ cảnh, còn kết quả tra cứu và các điều kiện của lượt trước được giữ trong app. Kết quả mở đúng ngày và ca trong Lịch để người dùng tự chọn và xác nhận đăng ký.
+`AvailabilityChatRepository` tra phòng máy và thiết bị qua `BookingController` cho sinh viên và giảng viên. Lượt hỏi tiếp giữ ngày, ca, số người hoặc thiết bị đang tìm. Gemini nhận câu hiện tại và cờ ngữ cảnh, còn dữ liệu lịch bận và các điều kiện của lượt trước được giữ trong app. Thẻ kết quả mở đúng tab, ngày và ca trong Lịch để người dùng tự xác nhận đăng ký.
 
 `UthCampusChatRepository` dùng chung câu trả lời cho câu hỏi về số lượng và danh sách cơ sở. Câu hỏi về một cơ sở cụ thể hiển thị riêng địa chỉ cơ sở đó. Danh mục đối chiếu ngày 29/11/2026 với [Thông tin tuyển sinh UTH 2024](https://tuyensinh.ut.edu.vn/wp-content/uploads/2024/07/THONG-TIN-TUYEN-SINH_UTH.pdf) và [trang liên hệ UTH](https://erp.ut.edu.vn/contactus).
 

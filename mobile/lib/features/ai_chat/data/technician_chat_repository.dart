@@ -1,6 +1,7 @@
 import '../../technician/models/task_filter.dart';
 import '../../technician/models/technician_task.dart';
 import '../models/chat_message.dart';
+import '../models/booking_asset_mention.dart';
 import 'chat_repository.dart';
 
 class TechnicianChatRepository implements ChatRepository {
@@ -16,15 +17,22 @@ class TechnicianChatRepository implements ChatRepository {
         'Bạn có thể mở mục Công việc để xem ảnh và chi tiết sự cố.',
       );
     }
-    final question = message.text.toLowerCase();
+    final question = normalizeBookingQuestion(message.text);
     final filter = switch (question) {
-      _ when question.contains('gấp') || question.contains('khẩn') =>
+      _ when RegExp(r'\b(?:gap|khan|uu tien)\b').hasMatch(question) =>
         TaskFilter.urgent,
-      _ when question.contains('chờ nhận') || question.contains('chưa nhận') =>
+      _
+          when RegExp(r'\b(?:cho nhan|chua nhan|can nhan|chua ai nhan)\b')
+              .hasMatch(question) =>
         TaskFilter.pending,
-      _ when question.contains('đang xử lý') || question.contains('đang sửa') =>
+      _
+          when RegExp(r'\b(?:dang xu ly|dang sua|dang lam|da nhan)\b')
+              .hasMatch(question) =>
         TaskFilter.active,
-      _ when question.contains('hoàn tất') || question.contains('hoàn thành') =>
+      _
+          when RegExp(
+            r'\b(?:hoan tat|hoan thanh|da xong|da sua xong|da xu ly)\b',
+          ).hasMatch(question) =>
         TaskFilter.completed,
       _ => null,
     };

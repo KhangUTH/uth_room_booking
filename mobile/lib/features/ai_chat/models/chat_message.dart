@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import '../../../core/text/vietnamese_text.dart';
 import '../../booking/models/booking.dart';
+import 'booking_asset_mention.dart';
 
 enum RoomSearchShift { all, morning, afternoon, ca1, ca2, ca3, ca4 }
 
@@ -15,7 +17,23 @@ enum ChatTopic {
 
 typedef ChatSource = ({String title, Uri url});
 
-typedef RoomSearch = ({DateTime? date, RoomSearchShift? shift, int? people});
+class AvailabilitySearch {
+  const AvailabilitySearch({
+    this.date,
+    this.shift,
+    this.people,
+    this.isEquipment = false,
+    this.assetName,
+  });
+
+  final DateTime? date;
+  final RoomSearchShift? shift;
+  final int? people;
+  final bool isEquipment;
+  final String? assetName;
+}
+
+typedef ChatAvailabilitySlot = ({BookingSlot slot, bool isEquipment});
 
 typedef ChatRoom = ({
   String name,
@@ -27,7 +45,7 @@ typedef ChatRoom = ({
 
 enum ChatReplyType {
   schedule,
-  availableRooms,
+  availability,
   rooms,
   booking,
   report,
@@ -44,11 +62,12 @@ class ChatReply {
     this.rooms = const [],
     this.bookings = const [],
     this.room,
-    this.availableRooms = const [],
+    this.availableAssets = const [],
     this.roomSearch,
     this.topic,
     this.sources = const [],
     this.retainsContext = false,
+    this.needsBookingSelection = false,
   });
 
   final ChatReplyType type;
@@ -56,33 +75,32 @@ class ChatReply {
   final List<ChatRoom> rooms;
   final List<Booking> bookings;
   final ChatRoom? room;
-  final List<({BookingSlot slot, BookingAsset room})> availableRooms;
-  final RoomSearch? roomSearch;
+  final List<({BookingSlot slot, BookingAsset asset})> availableAssets;
+  final AvailabilitySearch? roomSearch;
   final ChatTopic? topic;
   final List<ChatSource> sources;
   final bool retainsContext;
+  final bool needsBookingSelection;
 }
 
 class ChatMessage {
   ChatMessage(
     this.text, {
     this.image,
+    this.hadImage = false,
     this.room,
     this.previousSchedule,
     this.previousRoomSearch,
-    this.roomSearch,
-    this.reusePreviousRoomSearch = false,
     this.previousTopic,
     this.preferLocal = false,
   });
 
   final String text;
   final Uint8List? image;
+  final bool hadImage;
   final ChatRoom? room;
   final ChatReply? previousSchedule;
-  final RoomSearch? previousRoomSearch;
-  final RoomSearch? roomSearch;
-  final bool reusePreviousRoomSearch;
+  final AvailabilitySearch? previousRoomSearch;
   final ChatTopic? previousTopic;
   final bool preferLocal;
   final _cancellation = Completer<void>();
@@ -95,35 +113,84 @@ class ChatMessage {
   }
 
   bool get afterSchedule => previousSchedule != null;
+
+  bool get _keepsPriorContext =>
+      reply?.retainsContext == true ||
+      reply?.type == ChatReplyType.unknown ||
+      reply?.type == ChatReplyType.error;
+
+  AvailabilitySearch? get followUpRoomSearch =>
+      reply?.roomSearch ?? (_keepsPriorContext ? previousRoomSearch : null);
+
+  ChatTopic? get followUpTopic =>
+      reply?.topic ?? (_keepsPriorContext ? previousTopic : null);
+
+  ChatReply? get followUpSchedule => reply?.type == ChatReplyType.schedule
+      ? reply
+      : (_keepsPriorContext ? previousSchedule : null);
+
+  bool get answersBookingSelection =>
+      image == null &&
+      previousSchedule?.needsBookingSelection == true &&
+      RegExp(
+        r'^(?:(?:vay|the|con|minh chon|minh hoi|cai|don|vao)\s+)*'
+        r'(?:ca\s*[1-4](?:\s+(?:ngay\s+)?(?:mai|mot|kia|\d{1,2}/\d{1,2}(?:/\d{4})?))?'
+        r'|(?:ngay\s+)?(?:mai|mot|kia|hom nay|'
+        r'\d{1,2}(?:\s*/\s*|\s+thang\s+)\d{1,2}(?:(?:\s*/\s*|\s+nam\s+)\d{4})?'
+        r'|thu\s*(?:hai|ba|tu|nam|sau|bay|[2-7])|chu nhat)'
+        r'(?:\s+ca\s*[1-4])?)(?:\s+(?:nha|nhe|a|thi sao))?[?.! ]*$',
+      ).hasMatch(foldVietnamese(text.trim()));
+
+  bool get asksBookingStatus {
+    if (image != null) return false;
+    final question = normalizeBookingQuestion(text);
+    return RegExp(r'\b(?:trang thai|sao roi|ket qua|duyet|tu choi|bi huy)\b')
+            .hasMatch(question) &&
+        !RegExp(r'\b(?:bao cao|su co|huong dan|lam sao|the nao)\b')
+            .hasMatch(question) &&
+        (afterSchedule ||
+            equipmentKindIn(question) != null ||
+            RegExp(
+              r'\b(?:don|dang ky|dat phong|dat thiet bi|lich|admin duyet|phong [hi]\d{3})\b',
+            ).hasMatch(question));
+  }
+
   bool get asksPreviousScheduleLocation =>
       afterSchedule &&
       image == null &&
-      RegExp(r'^(?:(?:ca|lịch) (?:đó|này) )?ở đâu[?!. ]*$')
-          .hasMatch(text.trim().toLowerCase());
+      RegExp(r'^(?:(?:ca|lich) (?:do|nay) )?o dau[?!. ]*$')
+          .hasMatch(foldVietnamese(text.trim()));
   bool get asksPreviousScheduleDay =>
       afterSchedule &&
       image == null &&
       RegExp(
-        r'^(?:(?:vậy|thế|còn)\s+)*(?:hôm nay|(?:ngày\s+)?mai|ngày\s+(?:mốt|kia))'
-        r'(?:\s+(?:thì sao|cơ mà|nha|nhé|đi))?[?.!… ]*$',
-      ).hasMatch(text.trim().toLowerCase());
+        r'^(?:(?:vay|the|con)\s+)*(?:hom nay|(?:ngay\s+)?mai|ngay\s+(?:mot|kia)|bua sau)'
+        r'(?:\s+(?:thi sao|co ma|nha|nhe|di))?[?.!… ]*$',
+      ).hasMatch(foldVietnamese(text.trim()));
   bool get mentionsCalendarDate => RegExp(
-    r'thứ\s*(?:hai|ba|tư|năm|sáu|bảy|[2-7])|chủ nhật|\d{1,2}\s*(?:/|tháng\s+)\s*\d{1,2}',
-  ).hasMatch(text.toLowerCase());
+    r'thu\s*(?:hai|ba|tu|nam|sau|bay|[2-7])|chu nhat|\d{1,2}\s*(?:/|thang\s+)\s*\d{1,2}',
+  ).hasMatch(foldVietnamese(text));
+
+  bool get asksPersonalSchedule =>
+      image == null &&
+      RegExp(
+        r'\b(?:lich (?:(?:dang ky|dat phong) )?cua (?:minh|toi|em)|'
+        r'(?:minh|toi|em) (?:da )?(?:co|dat|dang ky) (?:lich|ca|dang ky)|'
+        r'(?:da dat|da dang ky) (?:ca|phong|thiet bi) nao|'
+        r'(?:hom nay|ngay mai|mai|ngay mot) co (?:lich|ca)|'
+        r'ca (?:dang ky )?(?:tiep theo|ke tiep|sap toi)|chung nao toi luot|'
+        r'lich sap toi|da dat gi)\b',
+      ).hasMatch(normalizeBookingQuestion(text));
 
   bool get asksExplicitScheduleDate {
-    if (image != null || !mentionsCalendarDate) {
+    if (image != null || !mentionsCalendarDate || asksBookingStatus) {
       return false;
     }
-    final question = text.toLowerCase();
+    final question = normalizeBookingQuestion(text);
     return !RegExp(
-          r'còn phòng|phòng nào|trống|tìm phòng|(?:muốn|cần) đặt phòng|báo cáo|sự cố|công việc',
+          r'con phong|phong nao|trong|tim phong|(?:muon|can) dat phong|bao cao|su co|cong viec',
         ).hasMatch(question) &&
-        ((afterSchedule && previousRoomSearch == null) ||
-            RegExp(
-              r'lịch (?:(?:đăng ký|đặt phòng) )?của (?:mình|tôi|em)|'
-              r'(?:mình|tôi|em)\s+có\s+(?:lịch|ca|đăng ký)',
-            ).hasMatch(question));
+        ((afterSchedule && previousRoomSearch == null) || asksPersonalSchedule);
   }
 
   ChatReply? reply;
