@@ -70,12 +70,17 @@ class IncidentReportStore {
     return rows.map(_decode).toList();
   }
 
-  Future<StoredIncidentReport?> reportById(String id) async {
+  Future<StoredIncidentReport?> reportById(String id) => _report('id', id);
+
+  Future<StoredIncidentReport?> reportByNumber(int number) =>
+      _report('report_number', number);
+
+  Future<StoredIncidentReport?> _report(String column, Object value) async {
     final row = await _client
         .from('incident_reports')
         .select(_fields)
         .eq('reporter_id', _userId)
-        .eq('id', id)
+        .eq(column, value)
         .maybeSingle()
         .timeout(_timeout);
     return row == null ? null : _decode(row);

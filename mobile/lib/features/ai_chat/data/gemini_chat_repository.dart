@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/booking_asset_mention.dart';
 import '../models/chat_message.dart';
 import 'chat_repository.dart';
+import 'uth_campus_chat_repository.dart';
 
 class GeminiChatRepository implements ChatRepository {
   GeminiChatRepository(this.client, this.local);
@@ -18,7 +19,7 @@ class GeminiChatRepository implements ChatRepository {
   static final _publicTerms = RegExp(
     r'\b(?:uth|dai hoc giao thong(?: van tai)?|truong minh|hieu truong|'
     r'ban giam hieu|tuyen sinh|xet tuyen|diem chuan|chuong trinh dao tao|'
-    r'nganh|chuyen nganh|phong dao tao|hoc phi|co so|lich thi|tin chi)\b',
+    r'nganh|chuyen nganh|phong dao tao|hoc phi|co so|lich thi|tin chi|giang duong)\b',
   );
   static final _appTerms = RegExp(
     r'\b(?:uth lab|bao cao|su co|ky thuat vien|cong viec|bao tri|'
@@ -28,6 +29,9 @@ class GeminiChatRepository implements ChatRepository {
   static final _publicFollowUp = RegExp(
     r'^(?:(?:the|vay) )?con\b|\b(?:liet ke|ke ten|danh sach|'
     r'chi tiet|tat ca|toan bo|cho minh biet them)\b',
+  );
+  static final _campusReference = RegExp(
+    r'\b(?:o do|co so do|dia diem do|cho do|noi do|o day|co so nay)\b',
   );
 
   bool _canAskUniversity(ChatMessage message) {
@@ -39,6 +43,7 @@ class GeminiChatRepository implements ChatRepository {
         message.answersBookingSelection ||
         message.asksPreviousScheduleLocation ||
         message.asksPreviousScheduleDay ||
+        message.asksPreviousScheduleShift ||
         message.asksExplicitScheduleDate ||
         message.asksPersonalSchedule) {
       return false;
@@ -47,7 +52,8 @@ class GeminiChatRepository implements ChatRepository {
     if (_appTerms.hasMatch(question)) return false;
     return _publicTerms.hasMatch(question) ||
         (_isUniversityTopic(message.previousTopic) &&
-            _publicFollowUp.hasMatch(question) &&
+            (_publicFollowUp.hasMatch(question) ||
+                _campusReference.hasMatch(question)) &&
             message.previousSchedule == null &&
             message.previousRoomSearch == null);
   }
@@ -55,6 +61,22 @@ class GeminiChatRepository implements ChatRepository {
   @override
   Future<ChatReply> replyTo(ChatMessage message) async {
     if (!_canAskUniversity(message)) return local.replyTo(message);
+    final explicitCampus = UthCampusChatRepository.campusNumberIn(message.text);
+    final previousCampus = message.previousCampusNumber;
+    final referencedCampus =
+        explicitCampus == null &&
+            _isUniversityTopic(message.previousTopic) &&
+            previousCampus != null &&
+            previousCampus >= 1 &&
+            previousCampus <= UthCampusChatRepository.campusNames.length &&
+            _campusReference.hasMatch(normalizeBookingQuestion(message.text))
+        ? previousCampus
+        : null;
+    final campus = explicitCampus ?? referencedCampus;
+    final queryText = referencedCampus == null
+        ? message.text
+        : '${message.text} (Cơ sở $referencedCampus, '
+              '${UthCampusChatRepository.campusNames[referencedCampus - 1]} của UTH)';
     if (_retryAfter case final retryAfter?
         when DateTime.now().isBefore(retryAfter)) {
       return _localAfterFailure(message, rateLimited: _rateLimited);
@@ -67,7 +89,7 @@ class GeminiChatRepository implements ChatRepository {
             'classify-uth-chat',
             abortSignal: message.whenCancelled,
             body: {
-              'message': message.text,
+              'message': queryText,
               'afterSchedule': false,
               if (_isUniversityTopic(message.previousTopic))
                 'previousTopic': message.previousTopic!.name,
@@ -103,6 +125,7 @@ class GeminiChatRepository implements ChatRepository {
         ChatReplyType.text,
         'Mình chưa tìm được thông tin này trong nguồn chính thức của UTH.',
         topic: answerTopic,
+        campusNumber: campus,
         sources: sources,
       );
     }
@@ -115,6 +138,7 @@ class GeminiChatRepository implements ChatRepository {
           ChatReplyType.text,
           wording.trim(),
           topic: answerTopic,
+          campusNumber: campus,
           sources: sources,
         );
       }
@@ -123,6 +147,7 @@ class GeminiChatRepository implements ChatRepository {
           ChatReplyType.text,
           wording.trim(),
           topic: answerTopic,
+          campusNumber: campus,
           retainsContext: true,
         );
       }
@@ -156,6 +181,7 @@ class GeminiChatRepository implements ChatRepository {
       ChatReplyType.text,
       'Mình chưa tìm được thông tin này trong nguồn chính thức của UTH.',
       topic: answerTopic,
+      campusNumber: campus,
     );
   }
 

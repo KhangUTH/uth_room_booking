@@ -180,6 +180,10 @@ class ChatController extends ChangeNotifier {
       previousRoomSearch: blocked ? null : anchor?.followUpRoomSearch,
       previousTopic: blocked ? null : anchor?.followUpTopic,
       previousSchedule: blocked ? null : anchor?.followUpSchedule,
+      previousReportNumbers: blocked
+          ? const []
+          : anchor?.followUpReportNumbers ?? const [],
+      previousCampusNumber: blocked ? null : anchor?.followUpCampusNumber,
     )..reply = blocked ? ChatHistoryPrivacy.reply : null;
     final turn = (
       id: newChatHistoryId(),

@@ -938,6 +938,179 @@ void main() {
     },
   );
 
+  test('uses the displayed report order after reopening history', () async {
+    Map<String, Object> row(int id, String status) => {
+      'id': 'report-$id',
+      'report_number': id,
+      'title': 'Báo cáo $id',
+      'created_at': '2026-12-01T09:00:00Z',
+      'status': status,
+    };
+    final requested = <String?>[];
+    final client = SupabaseClient(
+      'https://example.supabase.co',
+      'test-key',
+      httpClient: MockClient((request) async {
+        expect(request.url.queryParameters['reporter_id'], 'eq.owner');
+        final code = request.url.queryParameters['report_number'];
+        requested.add(code);
+        final result = switch (code) {
+          null => [row(49, 'open'), row(15, 'in_progress')],
+          'eq.49' => [row(49, 'resolved')],
+          _ => [],
+        };
+        return http.Response.bytes(
+          utf8.encode(jsonEncode(result)),
+          200,
+          request: request,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }),
+    );
+    addTearDown(client.dispose);
+    final repository = GeminiChatRepository(
+      client,
+      LabHelpChatRepository(
+        MockChatRepository(loadSchedule: (_) async => []),
+        UserRole.student,
+        incidents: IncidentReportStore(client, 'owner'),
+      ),
+    );
+    final reply = await repository.replyTo(
+      ChatMessage('Bao cao cua minh toi dau roi'),
+    );
+    final restored = ChatHistoryEntry.decode(
+      ChatHistoryEntry.encode(
+        ChatMessage('Bao cao cua minh toi dau roi')..reply = reply,
+      ),
+    );
+    expect(restored.followUpReportNumbers, [49, 15]);
+    final selection = await repository.replyTo(
+      ChatMessage(
+        'Cai dau tien thi sao',
+        previousReportNumbers: restored.followUpReportNumbers,
+      ),
+    );
+    expect(selection.text, contains('SC-0049'));
+    expect(selection.text, contains('Hoàn tất'));
+    expect(requested, [null, 'eq.49']);
+    final outOfRange = await repository.replyTo(
+      ChatMessage(
+        'Cái thứ 3',
+        previousReportNumbers: restored.followUpReportNumbers,
+      ),
+    );
+    expect(outOfRange.text, contains('từ 1 đến 2'));
+    expect(requested, [null, 'eq.49']);
+  });
+
+  test(
+    'filters the requested shift on the last personal schedule day',
+    () async {
+      final now = BookingStore.campusNow;
+      final tomorrow = DateTime(now.year, now.month, now.day + 1);
+      final asset = sampleBookingRooms.first;
+      final dayQueries = <DateTime>[];
+      Booking booking(int index) => (
+        slot: (date: tomorrow, asset: asset.bookingKey, index: index),
+        asset: asset,
+        section: null,
+        studentCount: 12,
+        status: BookingStatus.approved,
+      );
+      final repository = MockChatRepository(
+        loadSchedule: (_) async => [booking(0), booking(3)],
+        loadScheduleForDate: (date) async {
+          dayQueries.add(date);
+          return [booking(0), booking(3)];
+        },
+        demo: false,
+      );
+      final first = ChatMessage('Lich cua toi ngay mai co gi');
+      first.reply = await repository.replyTo(first);
+      final restored = ChatHistoryEntry.decode(ChatHistoryEntry.encode(first));
+      final followUp = await repository.replyTo(
+        ChatMessage(
+          'Con ca 4 thi sao',
+          previousSchedule: restored.followUpSchedule,
+        ),
+      );
+      expect(dayQueries, [tomorrow]);
+      expect(followUp.scheduleDay, tomorrow);
+      expect(followUp.bookings.single.slot.index, 3);
+      expect(followUp.text, contains('ca 4 ngày mai'));
+      final empty = await repository.replyTo(
+        ChatMessage('Còn ca 2?', previousSchedule: followUp),
+      );
+      expect(empty.scheduleDay, tomorrow);
+      expect(empty.text, contains('chưa có đăng ký nào ở ca 2 ngày mai'));
+    },
+  );
+
+  test(
+    'sends only the referenced public campus for an auditorium follow-up',
+    () async {
+      final requests = <Map<String, dynamic>>[];
+      final client = SupabaseClient(
+        'https://example.supabase.co',
+        'test-key',
+        httpClient: MockClient((request) async {
+          requests.add(
+            jsonDecode(utf8.decode(request.bodyBytes)) as Map<String, dynamic>,
+          );
+          return http.Response.bytes(
+            utf8.encode(
+              jsonEncode(
+                requests.length == 1
+                    ? {'intent': 'campus_3'}
+                    : {
+                        'intent': 'public_knowledge',
+                        'wording': 'Cơ sở Tô Ký có giảng đường Đồng Văn Hướng.',
+                        'sources': [
+                          {
+                            'title': 'Tin UTH',
+                            'url': 'https://tuyensinh.ut.edu.vn/',
+                          },
+                        ],
+                      },
+              ),
+            ),
+            200,
+            request: request,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }),
+      );
+      addTearDown(client.dispose);
+      final repository = GeminiChatRepository(
+        client,
+        UthCampusChatRepository(
+          MockChatRepository(loadSchedule: (_) async => []),
+        ),
+      );
+      final first = ChatMessage('Co so 3 o dau');
+      first.reply = await repository.replyTo(first);
+      final restored = ChatHistoryEntry.decode(ChatHistoryEntry.encode(first));
+      expect(restored.followUpCampusNumber, 3);
+      final followUp = await repository.replyTo(
+        ChatMessage(
+          'O do co giang duong nao duoc dat ten',
+          previousCampusNumber: restored.followUpCampusNumber,
+          previousTopic: restored.followUpTopic,
+          previousReportNumbers: const [49],
+        ),
+      );
+      expect(requests.last, {
+        'message':
+            'O do co giang duong nao duoc dat ten (Cơ sở 3, Tô Ký của UTH)',
+        'afterSchedule': false,
+        'previousTopic': 'university',
+      });
+      expect(followUp.text, contains('Đồng Văn Hướng'));
+      expect(followUp.sources, isNotEmpty);
+    },
+  );
+
   test(
     'queries technician work locally with accentless filters and follow-ups',
     () async {

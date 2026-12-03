@@ -2,6 +2,8 @@ import { useState } from "react";
 import { dataErrorMessage, entities, equipmentStatuses, facilityStatusLabel, profileCodeFields, profileHasFaculty, profileRoleLabels } from "../../lib/adminData.js";
 import DataDialog from "./DataDialog.jsx";
 
+const creatableProfileRoles = new Set(["student", "teacher", "technician"]);
+
 export default function RecordForm({ table, record, references, currentUserId, onSave, onClose }) {
   const [values, setValues] = useState(() => ({
     name: "", email: "", password: "", full_name: "", role: "", student_code: "", lecturer_code: "",
@@ -14,7 +16,9 @@ export default function RecordForm({ table, record, references, currentUserId, o
   const [fixedEquipment, setFixedEquipment] = useState(Boolean(record?.room_id));
   const isSelf = Boolean(record && record.id === currentUserId);
   const set = (name, value) => setValues((previous) => ({ ...previous, [name]: value }));
-  const roleOptions = [...new Set([...(references.roles ?? []), ...(record?.role ? [record.role] : [])])];
+  const roleOptions = record
+    ? [...new Set([...(references.roles ?? []), ...(record.role ? [record.role] : [])])]
+    : (references.roles ?? []).filter((role) => creatableProfileRoles.has(role));
   const referenceBlocked = table !== "rooms" && (references.loading || Boolean(references.error));
   const code = profileCodeFields[values.role];
   const statusChanged = table === "profiles" && record && !isSelf && (record.is_active === true) !== (values.is_active === true);

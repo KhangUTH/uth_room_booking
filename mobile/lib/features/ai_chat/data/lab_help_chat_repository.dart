@@ -69,49 +69,33 @@ class LabHelpChatRepository implements ChatRepository {
         topic: ChatTopic.labHelp,
       );
     }
-    if (role != UserRole.technician &&
-        RegExp(r'\b(?:bao cao|su co|sc ?\d+)\b').hasMatch(text) &&
+    final reportNumbers = message.previousReportNumbers;
+    final choice = reportNumbers.isEmpty ? null : _reportChoice(text);
+    final refersToOneReport =
+        reportNumbers.length == 1 &&
         RegExp(
-          r'\b(?:trang thai|tien do|sao roi|toi dau|ai nhan|xu ly chua|xong chua|da xong|hoan tat|cua minh|cua toi)\b|^sc ?\d+$',
-        ).hasMatch(text)) {
-      final store = incidents;
-      if (store == null) {
-        return const ChatReply(
-          ChatReplyType.text,
-          'Bạn có thể xem các sự cố đã gửi trong Báo cáo → Báo cáo của tôi.',
-        );
-      }
-      final code = int.tryParse(
-        RegExp(r'\bsc ?(\d+)\b').firstMatch(text)?.group(1) ?? '',
-      );
-      final rows = await store.history();
-      final matches = code == null
-          ? rows
-          : rows.where((row) => row.report.id == code).toList();
-      if (matches.isEmpty) {
-        return const ChatReply(
-          ChatReplyType.text,
-          'Mình chưa thấy báo cáo phù hợp trong tài khoản của bạn.',
-        );
-      }
-      if (matches.length > 1) {
+          r'^(?:(?:con|the|vay) )?(?:cai do|bao cao do|cai nay|bao cao nay)(?: (?:thi sao|sao roi|toi dau roi|xong chua|da xong chua))?$',
+        ).hasMatch(text);
+    if (role != UserRole.technician &&
+        (choice != null ||
+            refersToOneReport ||
+            (RegExp(r'\b(?:bao cao|su co|sc ?\d+)\b').hasMatch(text) &&
+                RegExp(
+                  r'\b(?:trang thai|tien do|sao roi|toi dau|ai nhan|xu ly chua|xong chua|da xong|hoan tat|cua minh|cua toi)\b|^sc ?\d+$',
+                ).hasMatch(text)))) {
+      if (choice != null && (choice < 1 || choice > reportNumbers.length)) {
         return ChatReply(
           ChatReplyType.text,
-          [
-            'Bạn muốn xem báo cáo nào? Gửi mình mã báo cáo nhé.',
-            for (final (index, row) in matches.take(5).indexed)
-              '${index + 1}. SC-${row.report.id.toString().padLeft(4, '0')} · ${row.report.title}',
-            if (matches.length > 5)
-              '\nXem các mã còn lại trong Báo cáo của tôi.',
-          ].join('\n'),
+          'Bạn chọn từ 1 đến ${reportNumbers.length} trong danh sách, hoặc gửi mã báo cáo nhé.',
+          reportNumbers: reportNumbers,
         );
       }
-      final row = matches.single;
-      return ChatReply(
-        ChatReplyType.text,
-        'Báo cáo SC-${row.report.id.toString().padLeft(4, '0')} · '
-        '${row.report.title}\n${row.status.label}.\n\n'
-        'Xem chi tiết trong Báo cáo → Báo cáo của tôi.',
+      return _reportStatus(
+        choice != null
+            ? reportNumbers[choice - 1]
+            : refersToOneReport
+            ? reportNumbers.single
+            : int.tryParse(RegExp(r'\bsc ?(\d+)\b').firstMatch(text)?[1] ?? ''),
       );
     }
 
@@ -183,6 +167,67 @@ class LabHelpChatRepository implements ChatRepository {
     return answer == null
         ? local.replyTo(message)
         : ChatReply(ChatReplyType.text, answer, topic: ChatTopic.labHelp);
+  }
+
+  static int? _reportChoice(String text) {
+    final match = RegExp(
+      r'^(?:(?:the|vay|con|xem|cho minh xem|minh chon) )*'
+      r'(?:(?:cai|muc|bao cao) )?(dau tien|thu nhat|thu hai|thu ba|thu tu|thu nam|'
+      r'(?:so |thu )?\d{1,2})(?: (?:thi sao|sao roi|toi dau roi|xong chua|nhe|di|a))?$',
+    ).firstMatch(text);
+    final value = match?[1];
+    return switch (value) {
+      'dau tien' || 'thu nhat' => 1,
+      'thu hai' => 2,
+      'thu ba' => 3,
+      'thu tu' => 4,
+      'thu nam' => 5,
+      final String word => int.tryParse(word.split(' ').last),
+      _ => null,
+    };
+  }
+
+  Future<ChatReply> _reportStatus(int? number) async {
+    final store = incidents;
+    if (store == null) {
+      return const ChatReply(
+        ChatReplyType.text,
+        'Bạn có thể xem các sự cố đã gửi trong Báo cáo → Báo cáo của tôi.',
+      );
+    }
+    final rows = number == null
+        ? await store.history()
+        : [?await store.reportByNumber(number)];
+    if (rows.isEmpty) {
+      return const ChatReply(
+        ChatReplyType.text,
+        'Mình chưa thấy báo cáo phù hợp trong tài khoản của bạn.',
+        retainsContext: true,
+      );
+    }
+    String reportCode(int value) => 'SC-${value.toString().padLeft(4, '0')}';
+    if (rows.length > 1) {
+      final visible = rows.take(5).toList();
+      return ChatReply(
+        ChatReplyType.text,
+        [
+          'Bạn muốn xem báo cáo nào? Bạn có thể nói số thứ tự hoặc mã báo cáo.',
+          for (final (index, row) in visible.indexed)
+            '${index + 1}. ${reportCode(row.report.id)} · ${row.report.title}',
+          if (rows.length > visible.length)
+            '\nXem các mã còn lại trong Báo cáo của tôi.',
+        ].join('\n'),
+        reportNumbers: visible.map((row) => row.report.id).toList(),
+      );
+    }
+    final row = rows.single;
+    return ChatReply(
+      ChatReplyType.text,
+      'Báo cáo ${reportCode(row.report.id)} · ${row.report.title}\n'
+      '${row.status.label}.\n\n'
+      'Xem chi tiết trong Báo cáo → Báo cáo của tôi.',
+      reportNumbers: [row.report.id],
+    );
   }
 
   ChatReply _overview({required bool detailed}) {

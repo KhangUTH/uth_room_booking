@@ -53,6 +53,7 @@ class AvailabilityChatRepository implements ChatRepository {
         (message.asksExplicitScheduleDate && !wantsEquipment) ||
         message.asksBookingStatus ||
         message.answersBookingSelection ||
+        message.asksPreviousScheduleShift ||
         message.asksPersonalSchedule) {
       return local.replyTo(message);
     }

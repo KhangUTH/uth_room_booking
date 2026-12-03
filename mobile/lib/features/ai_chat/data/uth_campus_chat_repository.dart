@@ -1,3 +1,4 @@
+import '../models/booking_asset_mention.dart';
 import '../models/chat_message.dart';
 import 'chat_repository.dart';
 
@@ -13,6 +14,25 @@ class UthCampusChatRepository implements ChatRepository {
     'Số 17A đường 3 Tháng 2, khu vực Vũng Tàu',
     'Khu vực Long Đức, Long Thành, Đồng Nai',
   ];
+  static const campusNames = [
+    'Võ Oanh',
+    'Trần Não',
+    'Tô Ký',
+    'Vũng Tàu',
+    'Long Đức',
+  ];
+
+  static int? campusNumberIn(String question) {
+    final text = ' ${normalizeBookingQuestion(question)} ';
+    final candidates = {
+      for (final match in RegExp(r'\b(?:co so|cs) ?([1-5])\b').allMatches(text))
+        int.parse(match[1]!),
+      for (final (i, name) in campusNames.indexed)
+        if (text.contains(' ${normalizeBookingQuestion(name)} ')) i + 1,
+    };
+    return candidates.length == 1 ? candidates.single : null;
+  }
+
   static final _numberedCampus = RegExp(r'\b(?:cơ sở|cs)\s*(\d+)\b');
   static final _assetQuestion = RegExp(
     r'phòng máy|phòng trống|còn trống|thiết bị|đặt phòng|đăng ký',
@@ -115,6 +135,7 @@ class UthCampusChatRepository implements ChatRepository {
               ? 'Cơ sở $campus ở ${_campuses[campus - 1]}.'
               : 'Mình chưa có địa chỉ đã xác minh cho cơ sở $campus.',
           topic: ChatTopic.university,
+          campusNumber: known ? campus : null,
           sources: [if (known) _campusSource],
         );
       }

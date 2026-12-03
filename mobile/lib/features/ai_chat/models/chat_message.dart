@@ -68,6 +68,9 @@ class ChatReply {
     this.sources = const [],
     this.retainsContext = false,
     this.needsBookingSelection = false,
+    this.scheduleDay,
+    this.reportNumbers = const [],
+    this.campusNumber,
   });
 
   final ChatReplyType type;
@@ -81,6 +84,9 @@ class ChatReply {
   final List<ChatSource> sources;
   final bool retainsContext;
   final bool needsBookingSelection;
+  final DateTime? scheduleDay;
+  final List<int> reportNumbers;
+  final int? campusNumber;
 }
 
 class ChatMessage {
@@ -92,6 +98,8 @@ class ChatMessage {
     this.previousSchedule,
     this.previousRoomSearch,
     this.previousTopic,
+    this.previousReportNumbers = const [],
+    this.previousCampusNumber,
     this.preferLocal = false,
   });
 
@@ -102,6 +110,8 @@ class ChatMessage {
   final ChatReply? previousSchedule;
   final AvailabilitySearch? previousRoomSearch;
   final ChatTopic? previousTopic;
+  final List<int> previousReportNumbers;
+  final int? previousCampusNumber;
   final bool preferLocal;
   final _cancellation = Completer<void>();
 
@@ -128,6 +138,32 @@ class ChatMessage {
   ChatReply? get followUpSchedule => reply?.type == ChatReplyType.schedule
       ? reply
       : (_keepsPriorContext ? previousSchedule : null);
+
+  List<int> get followUpReportNumbers {
+    final reports = reply?.reportNumbers ?? const <int>[];
+    return reports.isNotEmpty
+        ? reports
+        : (_keepsPriorContext ? previousReportNumbers : const []);
+  }
+
+  int? get followUpCampusNumber =>
+      reply?.campusNumber ?? (_keepsPriorContext ? previousCampusNumber : null);
+
+  int? get requestedScheduleShift {
+    final shift = RegExp(r'\bca\s*([1-4])\b')
+        .firstMatch(foldVietnamese(text))?[1];
+    return shift == null ? null : int.parse(shift) - 1;
+  }
+
+  bool get asksPreviousScheduleShift =>
+      image == null &&
+      previousSchedule != null &&
+      !previousSchedule!.needsBookingSelection &&
+      RegExp(
+        r'^(?:(?:vay|the|con|xem|doi sang|minh muon xem)\s+)*ca\s*[1-4]'
+        r'(?:\s+(?:ngay\s+)?(?:hom nay|mai|mot|kia|\d{1,2}/\d{1,2}(?:/\d{4})?))?'
+        r'(?:\s+(?:thi sao|nha|nhe|a|co gi))?[?.!… ]*$',
+      ).hasMatch(foldVietnamese(text.trim()));
 
   bool get answersBookingSelection =>
       image == null &&

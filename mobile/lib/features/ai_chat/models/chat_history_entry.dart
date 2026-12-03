@@ -39,6 +39,8 @@ abstract final class ChatHistoryEntry {
             'search': _searchJson(search),
           if (message.previousSchedule case final schedule?)
             'schedule': _replyJson(schedule, includeText: false),
+          'reports': message.previousReportNumbers,
+          'campus': message.previousCampusNumber,
         },
         if (message.reply case final reply?) 'reply': _replyJson(reply),
       });
@@ -66,6 +68,12 @@ abstract final class ChatHistoryEntry {
           null => previousTurn?.followUpSchedule,
           _ => null,
         },
+        previousReportNumbers: context?.containsKey('reports') == true
+            ? _reportNumbers(context!['reports'])
+            : (previousTurn?.followUpReportNumbers ?? const []),
+        previousCampusNumber: context?.containsKey('campus') == true
+            ? context!['campus'] as int?
+            : previousTurn?.followUpCampusNumber,
       )
       ..reply = switch (data['reply']) {
         final Map<String, dynamic> reply => _replyFromJson(reply),
@@ -82,6 +90,10 @@ abstract final class ChatHistoryEntry {
     if (reply.topic case final topic?) 'topic': topic.name,
     if (reply.retainsContext) 'retainsContext': true,
     if (reply.needsBookingSelection) 'needsBookingSelection': true,
+    if (reply.scheduleDay case final day?)
+      'day': day.toIso8601String().split('T').first,
+    if (reply.reportNumbers.isNotEmpty) 'reports': reply.reportNumbers,
+    'campus': ?reply.campusNumber,
     if (reply.sources.isNotEmpty)
       'sources': [
         for (final source in reply.sources)
@@ -113,6 +125,12 @@ abstract final class ChatHistoryEntry {
       topic: ChatTopic.values.asNameMap()[data['topic']],
       retainsContext: data['retainsContext'] == true,
       needsBookingSelection: data['needsBookingSelection'] == true,
+      scheduleDay: DateTime.tryParse(data['day'] as String? ?? ''),
+      reportNumbers: _reportNumbers(
+        data['reports'],
+        legacyText: data['text'] as String?,
+      ),
+      campusNumber: data['campus'] as int?,
       sources: [
         for (final source in _maps(data['sources']))
           if (Uri.tryParse(source['url'] as String) case final uri?
@@ -126,6 +144,19 @@ abstract final class ChatHistoryEntry {
       ],
       roomSearch: _searchFromJson(data['search']),
     );
+  }
+
+  static List<int> _reportNumbers(Object? value, {String? legacyText}) {
+    if (value is List) return value.whereType<int>().toList();
+    if (legacyText == null ||
+        !(legacyText.startsWith('Bạn muốn xem báo cáo nào?') ||
+            legacyText.startsWith('Báo cáo SC-'))) {
+      return const [];
+    }
+    return RegExp(r'\bSC-(\d+)\b')
+        .allMatches(legacyText)
+        .map((match) => int.parse(match[1]!))
+        .toList();
   }
 
   static Map<String, Object?> _searchJson(AvailabilitySearch search) => {

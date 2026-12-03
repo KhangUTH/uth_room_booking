@@ -76,8 +76,11 @@ project đã chạy [script duyệt lịch cũ](operations/admin/06-admin-bookin
 ## Backend web quản trị
 
 - [Edge Function tạo tài khoản](functions/admin-create-user/index.ts) nằm cùng
-  các Edge Function của mobile. Triển khai từ gốc repo khi bật chức năng
-  tạo tài khoản trong môi trường đích.
+  các Edge Function của mobile. Hàm yêu cầu JWT và phiên web quản trị còn
+  hiệu lực và chỉ cấp tài khoản sinh viên, giảng viên hoặc kỹ thuật viên.
+  Khi dựng môi trường khác, áp dụng migration của web admin trước,
+  sau đó triển khai `admin-create-user` từ gốc repo. Khóa Service Role chỉ
+  được đọc bên trong Edge Function.
 - [SQL vận hành web quản trị](operations/admin/) chứa script kiểm tra, SQL
   thiết lập thủ công, bản tham chiếu và rollback. Các file này nằm ngoài
   `migrations/`; chỉ chạy script phù hợp với schema hiện có.

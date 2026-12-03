@@ -26,11 +26,11 @@ Ba vai trò dùng chung `ChatScreen`. Kỹ thuật viên nhận câu hỏi gợi
 
 Khi hỏi trạng thái đăng ký, app lấy đơn của tài khoản và đối chiếu tên hoặc mã phòng, thiết bị, kể cả với câu hỏi không dấu. Khi chỉ nêu tên phòng hoặc thiết bị, app ưu tiên đơn có ca sử dụng hôm nay, kể cả đơn bị từ chối. Nếu vẫn có nhiều đơn khớp, người dùng chọn ngày và ca ngay trong hội thoại. Khi câu hỏi chung không nêu tài nguyên, app xem đơn gần nhất. Edge Function chặn các mẫu thông tin nhạy cảm thường gặp trước khi gọi Gemini và dùng `consume_uth_ai_request` để giới hạn 5 lượt gọi mỗi phút theo tài khoản trên tất cả tiến trình.
 
-Câu hỏi nối tiếp về địa điểm dùng kết quả lịch ngay trước đó trong cuộc trò chuyện. App xử lý câu này tại chỗ, giữ chi tiết đăng ký trong app.
+Câu hỏi nối tiếp về địa điểm hoặc ca sử dụng dùng kết quả lịch ngay trước đó. App ghi nhớ ngày đã tra, kể cả khi hôm đó chưa có đơn, và giới hạn kết quả theo ca được hỏi. Khi tra báo cáo theo số thứ tự, app đối chiếu đúng danh sách đã hiển thị rồi lấy trạng thái mới nhất theo mã báo cáo và tài khoản.
 
 Lịch cá nhân và tra phòng dùng chung bộ đọc ngày. Lịch theo thứ hoặc ngày/tháng/năm truy vấn ngày tương ứng theo giờ Việt Nam và lọc theo tài khoản tại Supabase. Luồng tìm phòng chỉ tải các đăng ký của chính người dùng trong ngày cần tra để kiểm tra trùng ca.
 
-Khi gọi Gemini cho câu hỏi nối tiếp về trường, app chỉ gửi câu hỏi hiện tại và mã chủ đề công khai của lượt trước, ví dụ `university` hoặc `universityMajors`. Các câu hỏi mơ hồ về ứng dụng được hỏi lại tại chỗ.
+Khi gọi Gemini cho câu hỏi nối tiếp về trường, app gửi câu hỏi hiện tại và mã chủ đề công khai của lượt trước, ví dụ `university` hoặc `universityMajors`. Khi câu hỏi dùng “ở đó”, app chỉ bổ sung tên cơ sở công khai nếu lượt trước đã xác định được cơ sở. Các câu hỏi mơ hồ về ứng dụng được hỏi lại tại chỗ.
 
 Với câu hỏi công khai cần tổng hợp, Edge Function tìm dữ kiện trong `supabase/functions/classify-uth-chat/uth-knowledge.ts` và cho Gemini soạn câu trả lời từ các mục tìm thấy. App hiển thị nguồn UTH qua nút **Xem nguồn**. Để bổ sung chủ đề công khai, cập nhật tài liệu trong kho và triển khai lại Edge Function.
 
