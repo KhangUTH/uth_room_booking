@@ -4,6 +4,8 @@ import 'package:integration_test/integration_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uth_room_booking/core/router/app_route.dart';
 import 'package:uth_room_booking/core/router/app_router.dart';
+import 'package:uth_room_booking/features/ai_chat/presentation/chat_screen.dart';
+import 'package:uth_room_booking/features/ai_chat/models/chat_message.dart';
 import 'package:uth_room_booking/features/auth/models/user_role.dart';
 import 'package:uth_room_booking/features/auth/presentation/login_page.dart';
 import 'package:uth_room_booking/features/auth/widgets/academic_login_form.dart';
@@ -70,7 +72,11 @@ void main() {
         );
       },
     );
-    await _exerciseRoles(tester, login, accounts);
+    try {
+      await _exerciseRoles(tester, login, accounts);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
   });
 
   testWidgets(
@@ -94,6 +100,69 @@ void main() {
         _supaUrl.isEmpty ||
         _supaKey.isEmpty ||
         _liveAccounts.any((a) => a.login.isEmpty || a.password.isEmpty),
+  );
+
+  final aiStudent = _liveAccounts.first;
+  testWidgets(
+    'Supabase và Gemini: hỏi, dừng, gửi lại và tra lịch theo ngày',
+    (tester) async {
+      final client = SupabaseClient(_supaUrl, _supaKey);
+      try {
+        await _mountLogin(tester, LoginPage(supabase: client), client);
+        await _signIn(tester, aiStudent);
+        await _tap(tester, find.byTooltip('Mở UTH AI'));
+        final chat = find.byType(ChatScreen);
+        final controller = tester.widget<ChatScreen>(chat).controller;
+        final input = find.descendant(
+          of: chat,
+          matching: find.byType(TextField),
+        );
+        final send = find.byTooltip('Gửi câu hỏi');
+        final stop = find.byTooltip('Dừng trả lời');
+        Future<void> sendQuestion(String text) async {
+          await tester.enterText(input, text);
+          await tester.pump();
+          await tester.tap(send);
+          await tester.pump();
+        }
+
+        const greeting = 'Chào UTH AI, bạn khỏe không?';
+        await sendQuestion(greeting);
+        expect(stop, findsOneWidget);
+        final pending = controller.messages.single;
+        await tester.tap(stop);
+        await tester.pump();
+        expect(pending.isCancelled, isTrue);
+        expect(controller.messages, isEmpty);
+
+        await sendQuestion(greeting);
+        await _waitFor(tester, send);
+        final liveReply = controller.messages.single.reply;
+        expect(liveReply?.type, ChatReplyType.text);
+        expect(liveReply?.text, isNotEmpty);
+
+        final now = BookingStore.campusNow;
+        final date = DateTime(now.year, now.month, now.day + 4);
+        final day = '${date.day}/${date.month}/${date.year}';
+        await sendQuestion('Lịch của mình ngày $day có gì?');
+        await _waitFor(tester, send);
+        final schedule = controller.messages.last.reply;
+        expect(schedule?.type, ChatReplyType.schedule);
+        expect(schedule?.text, contains(day));
+        expect(
+          schedule!.bookings.every((booking) => booking.slot.date == date),
+          isTrue,
+        );
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await client.dispose();
+      }
+    },
+    skip:
+        _supaUrl.isEmpty ||
+        _supaKey.isEmpty ||
+        aiStudent.login.isEmpty ||
+        aiStudent.password.isEmpty,
   );
 
   for (final (decision, fixtureId) in [
@@ -174,6 +243,27 @@ Future<void> _exerciseRoles(
     await _signIn(tester, account);
     final shell = tester.widget<MainShell>(find.byType(MainShell));
     expect(shell.role, account.role);
+
+    if (client == null && account.role == UserRole.student) {
+      await _tap(tester, find.byTooltip('Mở UTH AI'));
+      final chat = find.byType(ChatScreen);
+      await _waitFor(tester, chat);
+      final controller = tester.widget<ChatScreen>(chat).controller;
+      final date = DateTime.now().add(const Duration(days: 4));
+      final day = '${date.day}/${date.month}/${date.year}';
+      await tester.enterText(
+        find.descendant(of: chat, matching: find.byType(TextField)),
+        'Lịch của mình ngày $day có gì?',
+      );
+      await tester.pump();
+      await tester.tap(find.byTooltip('Gửi câu hỏi'));
+      await tester.pump();
+      await _waitFor(tester, find.byTooltip('Gửi câu hỏi'));
+      final schedule = controller.messages.single.reply;
+      expect(schedule?.type, ChatReplyType.schedule);
+      expect(schedule?.text, contains(day));
+      await _tap(tester, find.byTooltip('Back'));
+    }
 
     if (account.role == UserRole.technician) {
       expect(_tab('Lịch'), findsNothing);

@@ -31,24 +31,27 @@ class TechnicianChatRepository implements ChatRepository {
     if (filter == null) {
       return const ChatReply(
         ChatReplyType.unknown,
-        'Bạn có thể hỏi về việc chờ nhận, đang xử lý, đã hoàn tất hoặc việc gấp.',
+        'Bạn muốn xem việc gấp, chờ nhận, đang xử lý hay đã hoàn tất?',
       );
     }
 
     final jobs = (await loadJobs()).where(filter.matches).toList();
-    if (jobs.isEmpty) {
-      return ChatReply(
-        ChatReplyType.text,
-        'Hiện chưa có công việc thuộc nhóm ${filter.label.toLowerCase()}.',
-      );
-    }
+    final description = switch (filter) {
+      TaskFilter.urgent => 'việc cần xử lý gấp',
+      TaskFilter.pending => 'việc đang chờ nhận',
+      TaskFilter.active => 'việc đang xử lý',
+      TaskFilter.completed => 'việc đã hoàn tất',
+    };
     return ChatReply(
       ChatReplyType.text,
       [
-        'Có ${jobs.length} công việc thuộc nhóm ${filter.label.toLowerCase()}.',
-        for (final job in jobs.take(5))
-          '• ${job.title}${job.location.isEmpty ? '' : ' · ${job.location}'}',
-        if (jobs.length > 5) 'Mở tab Công việc để xem danh sách đầy đủ.',
+        if (jobs.isEmpty)
+          'Hiện chưa có $description.'
+        else
+          'Có ${jobs.length} $description.',
+        for (final (index, job) in jobs.take(5).indexed)
+          '${index + 1}. ${job.title}${job.location.isEmpty ? '' : ' · ${job.location}'}',
+        if (jobs.length > 5) '\nMở tab Công việc để xem tất cả.',
       ].join('\n'),
     );
   }

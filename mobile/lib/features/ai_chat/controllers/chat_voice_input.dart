@@ -1,112 +1,180 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
+import 'package:speech_to_text/speech_recognition_error.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
-class ChatVoiceInput extends ChangeNotifier {
-  ChatVoiceInput({required this.onText, required this.onError});
+typedef ChatVoiceResult = ({String text, bool shouldSend});
 
-  final ValueChanged<String> onText;
-  final ValueChanged<String> onError;
+class ChatVoiceInput {
+  ChatVoiceInput({
+    required this.onError,
+    required this.onListening,
+    required this.onTranscript,
+  });
+
+  final void Function(String) onError;
+  final void Function() onListening;
+  final void Function(String, bool) onTranscript;
   final _speech = SpeechToText();
-  bool _starting = false;
+  Future<bool>? _starting;
+  Completer<void>? _finalResult;
+  Timer? _readyTimer;
+  SpeechErrorListener? _errorListener;
+  String _words = '';
+  bool _shouldSend = false;
+  bool _released = false;
   bool _disposed = false;
-  bool _ownsListeners = false;
   int _request = 0;
 
-  bool get starting => _starting;
-  bool get listening => _speech.isListening;
+  void start() {
+    if (_starting != null || _disposed) return;
+    _released = false;
+    _words = '';
+    _shouldSend = false;
+    _finalResult = Completer<void>();
+    _starting = _listen(++_request);
+  }
 
-  Future<void> toggle(String draft) async {
-    if (_starting) return;
-    if (listening) {
-      try {
-        await _speech.stop();
-      } catch (_) {
-        if (!_disposed) onError('Không thể dừng nhập giọng nói.');
-      }
-      return;
-    }
-    final request = ++_request;
-    _starting = true;
-    notifyListeners();
+  Future<bool> _listen(int request) async {
+    bool canStart() => !_disposed && !_released && request == _request;
     try {
       final available = await _speech.initialize(
+        finalTimeout: Duration.zero,
         options: [SpeechToText.androidNoBluetooth],
       );
-      if (_disposed || request != _request) return;
+      if (!canStart()) return false;
       if (!available) {
-        onError(
-          'Hãy cấp quyền micro và nhận dạng giọng nói trong cài đặt thiết bị.',
-        );
-        return;
-      }
-      _speech.statusListener = (_) {
-        if (!_disposed) notifyListeners();
-      };
-      _speech.errorListener = (error) {
-        if (_disposed ||
-            request != _request ||
-            error.errorMsg == 'error_no_match') {
-          return;
+        final permitted = await _speech.hasPermission;
+        if (canStart()) {
+          onError(
+            permitted
+                ? 'Dịch vụ nhận dạng giọng nói trên thiết bị chưa sẵn sàng.'
+                : 'Hãy cấp quyền micro và nhận dạng giọng nói trong cài đặt.',
+          );
         }
-        onError(
-          'Không nhận được giọng nói. Bạn có thể thử lại hoặc nhập câu hỏi.',
-        );
+        return false;
+      }
+
+      final completed = _finalResult!;
+      var ready = false;
+      void notifyListening() {
+        if (ready || !canStart() || completed.isCompleted) return;
+        ready = true;
+        _readyTimer?.cancel();
+        onListening();
+      }
+
+      _speech.errorListener = _errorListener = (SpeechRecognitionError error) {
+        if (_disposed || request != _request || completed.isCompleted) return;
+        _readyTimer?.cancel();
+        completed.complete();
+        onTranscript(_words, true);
+        onError(switch (error.errorMsg) {
+          'error_no_match' || 'error_speech_timeout' =>
+            'Chưa nhận ra lời nói. Đợi micro sẵn sàng rồi nói lại nhé.',
+          'error_network' || 'error_network_timeout' || 'error_server' =>
+            'Dịch vụ nhận dạng chưa kết nối được. Kiểm tra mạng rồi thử lại.',
+          'error_language_not_supported' || 'error_language_unavailable' =>
+            'Thiết bị chưa sẵn sàng nhận dạng tiếng Việt.',
+          'error_permission' => 'Hãy cấp quyền micro trong cài đặt thiết bị.',
+          'error_audio_error' => 'Thiết bị chưa thu được âm thanh từ micro.',
+          _ => 'Dịch vụ nhận dạng vừa ngừng. Bạn thử lại nhé.',
+        });
       };
-      _ownsListeners = true;
-      final locales = await _speech.locales();
-      if (_disposed || request != _request) return;
-      final vietnamese = locales
-          .where((locale) => locale.localeId.toLowerCase().startsWith('vi'))
-          .firstOrNull;
-      final prefix = draft.trim();
       await _speech.listen(
         listenOptions: SpeechListenOptions(
-          localeId: vietnamese?.localeId ?? 'vi_VN',
-          listenFor: const Duration(seconds: 20),
-          pauseFor: const Duration(seconds: 3),
+          localeId: 'vi_VN',
+          listenMode: ListenMode.dictation,
+          listenFor: const Duration(seconds: 25),
+          pauseFor: const Duration(seconds: 5),
           partialResults: true,
         ),
+        onSoundLevelChange: (_) => notifyListening(),
         onResult: (result) {
-          if (_disposed ||
-              request != _request ||
-              result.recognizedWords.isEmpty) {
-            return;
+          if (_disposed || request != _request) return;
+          notifyListening();
+          final words = result.recognizedWords.trim();
+          if (words.isNotEmpty) _words = words;
+          if (result.finalResult && _finalResult?.isCompleted == false) {
+            _shouldSend = _released && words.isNotEmpty;
+            _finalResult!.complete();
           }
-          final text = prefix.isEmpty
-              ? result.recognizedWords
-              : '$prefix ${result.recognizedWords}';
-          onText(String.fromCharCodes(text.runes.take(500)));
+          onTranscript(_words, result.finalResult);
         },
       );
+      if (canStart() && !ready && !completed.isCompleted) {
+        _readyTimer = Timer(const Duration(milliseconds: 450), () {
+          if (_speech.isListening) notifyListening();
+        });
+      }
+      return !_disposed && request == _request;
     } catch (_) {
       if (!_disposed && request == _request) {
-        onError('Không thể mở micro. Bạn có thể tiếp tục nhập bằng bàn phím.');
+        onError('Không thể mở micro. Bạn thử lại nhé.');
       }
-    } finally {
+      return false;
+    }
+  }
+
+  Future<ChatVoiceResult?> finish() async {
+    final starting = _starting;
+    if (starting == null || _released) return null;
+    final request = _request;
+    _released = true;
+    try {
+      if (!await starting || _disposed || request != _request) return null;
+      if (_finalResult?.isCompleted == false) {
+        await Future<void>.delayed(const Duration(milliseconds: 180));
+        if (_disposed || request != _request) return null;
+      }
+      await _speech.stop();
+      await _finalResult?.future.timeout(
+        const Duration(milliseconds: 2300),
+        onTimeout: () {},
+      );
+      return !_disposed && request == _request && _words.isNotEmpty
+          ? (text: _words, shouldSend: _shouldSend)
+          : null;
+    } catch (_) {
       if (!_disposed && request == _request) {
-        _starting = false;
-        notifyListeners();
+        onError('Không thể lưu lời nói. Bạn thử lại nhé.');
+      }
+      return null;
+    } finally {
+      if (request == _request) {
+        _clearCallbacks();
+        _starting = null;
       }
     }
   }
 
-  void cancel() {
+  Future<void> cancel() async {
+    _released = true;
     _request++;
-    _starting = false;
-    if (_ownsListeners && _speech.isListening) unawaited(_speech.cancel());
-    if (!_disposed) notifyListeners();
+    _clearCallbacks();
+    if (_finalResult?.isCompleted == false) _finalResult!.complete();
+    final starting = _starting;
+    try {
+      await starting;
+      if (starting != null) await _speech.cancel();
+    } catch (_) {
+      // The platform may already have ended the session.
+    } finally {
+      if (identical(_starting, starting)) _starting = null;
+    }
   }
 
-  @override
-  void dispose() {
-    _disposed = true;
-    cancel();
-    if (_ownsListeners) {
-      _speech.statusListener = null;
+  void _clearCallbacks() {
+    _readyTimer?.cancel();
+    _readyTimer = null;
+    if (identical(_speech.errorListener, _errorListener)) {
       _speech.errorListener = null;
     }
-    super.dispose();
+    _errorListener = null;
+  }
+
+  void dispose() {
+    _disposed = true;
+    unawaited(cancel());
   }
 }

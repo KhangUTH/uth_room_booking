@@ -76,8 +76,12 @@ mobile/
 │   │   │   │   └── chat_voice_input.dart  —  Xin quyền micro và chuyển lời nói tiếng Việt thành nội dung nhập.
 │   │   │   ├── data/
 │   │   │   │   ├── chat_repository.dart  —  Định nghĩa giao diện nguồn phản hồi cho bộ điều phối chat.
+│   │   │   │   ├── gemini_chat_repository.dart  —  Dùng Gemini để nhận diện câu hỏi tự do rồi tra dữ liệu qua nguồn hiện có.
+│   │   │   │   ├── lab_help_chat_repository.dart  —  Hướng dẫn theo vai trò và tra tiến độ báo cáo của tài khoản.
 │   │   │   │   ├── mock_chat_repository.dart  —  Trả phản hồi mẫu cho đặt phòng, thiết bị và sự cố, đồng thời tra lịch cá nhân.
-│   │   │   │   └── technician_chat_repository.dart  —  Lọc công việc kỹ thuật theo trạng thái hoặc mức gấp để trả lời.
+│   │   │   │   ├── room_availability_chat_repository.dart  —  Đọc câu hỏi tìm phòng thật theo ngày, ca và số người.
+│   │   │   │   ├── technician_chat_repository.dart  —  Lọc công việc kỹ thuật theo trạng thái hoặc mức gấp để trả lời.
+│   │   │   │   └── uth_campus_chat_repository.dart  —  Trả lời về các cơ sở UTH từ thông tin công khai có dẫn nguồn.
 │   │   │   ├── models/
 │   │   │   │   └── chat_message.dart  —  Định nghĩa tin nhắn, kiểu phản hồi và thông tin phòng trong chat.
 │   │   │   ├── presentation/
@@ -89,6 +93,7 @@ mobile/
 │   │   │       ├── chat_history_sheet.dart  —  Hiển thị cuộc đang mở và danh sách cuộc trò chuyện trong phiên.
 │   │   │       ├── chat_incident_draft_dialog.dart  —  Cho sửa, kiểm tra và xác nhận bản nháp báo cáo mẫu.
 │   │   │       ├── chat_input_bar.dart  —  Dựng ô nhập, nút đính kèm, micro và nút gửi.
+│   │   │       ├── chat_voice_sheet.dart  —  Bảng nhập giọng nói bằng thao tác giữ và thả.
 │   │   │       ├── chat_reply_cards.dart  —  Chọn thẻ phù hợp với phản hồi và chuyển thao tác về chat.
 │   │   │       ├── chat_room_card.dart  —  Hiển thị phòng, ca, số máy trống và nút đặt trong chat.
 │   │   │       ├── chat_turn.dart  —  Ghép câu hỏi, phản hồi, thẻ kết quả và nút sao chép của một lượt chat.

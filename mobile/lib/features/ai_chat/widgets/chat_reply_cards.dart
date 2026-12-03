@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../../../theme/app_colors.dart';
+import '../../booking/models/booking.dart';
 import '../../booking/widgets/booking_history_card.dart';
 import '../controllers/chat_controller.dart';
 import '../models/chat_message.dart';
+import 'chat_incident_draft_dialog.dart';
 import 'chat_room_card.dart';
 
 class ChatReplyCards extends StatelessWidget {
@@ -13,22 +15,46 @@ class ChatReplyCards extends StatelessWidget {
     required this.controller,
     required this.onSend,
     required this.onOpenSchedule,
+    required this.onOpenRoomSlot,
+    required this.onOpenRooms,
     required this.onOpenReports,
     required this.onEditIncident,
+    required this.live,
   });
 
   final ChatMessage message;
   final ChatController controller;
   final void Function(String, {ChatRoom? room}) onSend;
   final VoidCallback onOpenSchedule;
+  final ValueChanged<BookingSlot> onOpenRoomSlot;
+  final VoidCallback onOpenRooms;
   final VoidCallback onOpenReports;
   final VoidCallback onEditIncident;
+  final bool live;
 
   @override
   Widget build(BuildContext context) {
     final reply = message.reply!;
     final colors = Theme.of(context).colorScheme;
     return switch (reply.type) {
+      ChatReplyType.availableRooms => Column(
+        spacing: 8,
+        children: [
+          for (final (:slot, :room) in reply.availableRooms)
+            ChatAvailableRoomCard(
+              room: room,
+              slot: slot,
+              onOpen: () => onOpenRoomSlot(slot),
+            ),
+        ],
+      ),
+      ChatReplyType.rooms || ChatReplyType.booking when live => Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: TextButton(
+          onPressed: onOpenRooms,
+          child: const Text('Mở lịch phòng máy'),
+        ),
+      ),
       ChatReplyType.rooms => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 10,
@@ -107,37 +133,18 @@ class ChatReplyCards extends StatelessWidget {
             Icons.assignment_turned_in_outlined,
             color: colors.primary,
           ),
-          title: const Text('Hư lỗ cắm'),
-          subtitle: const Text('Kỹ thuật viên đã hoàn tất công việc'),
+          title: Text(live ? 'Mở Báo cáo' : 'Hư lỗ cắm'),
+          subtitle: live
+              ? null
+              : const Text('Kỹ thuật viên đã hoàn tất công việc'),
           trailing: const Icon(Icons.chevron_right),
           onTap: onOpenReports,
         ),
       ),
-      ChatReplyType.incident => _card(
-        context,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 6,
-          children: [
-            Text(
-              message.confirmed
-                  ? 'Đã gửi báo cáo mẫu'
-                  : 'Bản nháp báo cáo sự cố',
-              style: Theme.of(context).textTheme.titleSmall,
-            ),
-            if (!message.confirmed && message.text.isNotEmpty)
-              Text(message.text),
-            if (!message.confirmed)
-              FilledButton(
-                onPressed: onEditIncident,
-                child: const Text('Kiểm tra báo cáo'),
-              ),
-            TextButton(
-              onPressed: onOpenReports,
-              child: const Text('Mở trang Báo cáo'),
-            ),
-          ],
-        ),
+      ChatReplyType.incident => ChatIncidentDraftCard(
+        message: message,
+        onReview: onEditIncident,
+        onOpenReports: onOpenReports,
       ),
       ChatReplyType.schedule => Column(
         spacing: 8,

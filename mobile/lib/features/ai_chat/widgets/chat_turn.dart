@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../theme/app_colors.dart';
+import '../../booking/models/booking.dart';
 import '../controllers/chat_controller.dart';
 import '../models/chat_message.dart';
 import 'chat_avatar.dart';
@@ -9,27 +11,37 @@ import 'chat_bubble.dart';
 import 'chat_reply_cards.dart';
 import 'chat_welcome.dart';
 
+enum _MessageAction { copy, delete }
+
 class ChatTurn extends StatelessWidget {
   const ChatTurn({
     super.key,
     required this.message,
     required this.latest,
     required this.isTechnician,
+    required this.live,
     required this.controller,
     required this.onSend,
     required this.onOpenSchedule,
+    required this.onOpenRoomSlot,
+    required this.onOpenRooms,
     required this.onOpenReports,
     required this.onEditIncident,
+    required this.onFollowUp,
   });
 
   final ChatMessage message;
   final bool latest;
   final bool isTechnician;
+  final bool live;
   final ChatController controller;
   final void Function(String, {ChatRoom? room}) onSend;
   final VoidCallback onOpenSchedule;
+  final ValueChanged<BookingSlot> onOpenRoomSlot;
+  final VoidCallback onOpenRooms;
   final VoidCallback onOpenReports;
   final ValueChanged<ChatMessage> onEditIncident;
+  final ValueChanged<ChatMessage> onFollowUp;
 
   @override
   Widget build(BuildContext context) {
@@ -42,6 +54,8 @@ class ChatTurn extends StatelessWidget {
         children: [
           ChatBubble(
             user: true,
+            onLongPressStart: (details) =>
+                _showMessageMenu(context, details.globalPosition),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -59,7 +73,7 @@ class ChatTurn extends StatelessWidget {
           if (reply == null)
             const ChatTypingIndicator()
           else ...[
-            if (reply.type == ChatReplyType.rooms)
+            if (reply.type == ChatReplyType.rooms && !live)
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 spacing: 6,
@@ -87,49 +101,209 @@ class ChatTurn extends StatelessWidget {
                 ],
               )
             else
-              ChatBubble(child: Text(reply.text)),
-            Padding(
-              padding: const EdgeInsetsDirectional.only(start: 32),
-              child: ChatReplyCards(
-                message: message,
-                controller: controller,
-                onSend: onSend,
-                onOpenSchedule: onOpenSchedule,
-                onOpenReports: onOpenReports,
-                onEditIncident: () => onEditIncident(message),
+              ChatBubble(child: ChatReplyText(reply.text)),
+            if (reply.type != ChatReplyType.text &&
+                reply.type != ChatReplyType.unknown)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: 32),
+                child: ChatReplyCards(
+                  message: message,
+                  controller: controller,
+                  onSend: onSend,
+                  onOpenSchedule: onOpenSchedule,
+                  onOpenRoomSlot: onOpenRoomSlot,
+                  onOpenRooms: onOpenRooms,
+                  live: live,
+                  onOpenReports: onOpenReports,
+                  onEditIncident: () => onEditIncident(message),
+                ),
               ),
-            ),
-            if (reply.type == ChatReplyType.unknown)
-              Wrap(
-                spacing: 6,
-                children: [
-                  for (final (_, question) in chatSuggestions(
-                    isTechnician: isTechnician,
-                  ).take(3))
-                    ActionChip(
-                      label: Text(question),
-                      onPressed: () => onSend(question),
-                    ),
-                ],
+            if (reply.type != ChatReplyType.error)
+              _replyActions(context, reply),
+            if (latest &&
+                reply.type == ChatReplyType.unknown &&
+                reply.roomSearch == null)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: 32),
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final (icon, question) in chatSuggestions(
+                      isTechnician: isTechnician,
+                    ).take(3))
+                      ActionChip(
+                        avatar: Icon(
+                          icon,
+                          size: 16,
+                          color: AppColors.chatPrimary,
+                        ),
+                        label: Text(
+                          question,
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        backgroundColor: Colors.white,
+                        side: BorderSide(
+                          color: AppColors.chatPrimary.withValues(alpha: .25),
+                        ),
+                        shape: const StadiumBorder(),
+                        onPressed: () => onSend(question),
+                      ),
+                  ],
+                ),
               ),
-            if (latest && reply.type != ChatReplyType.error)
-              _copyButton(reply.text),
           ],
         ],
       ),
     );
   }
 
-  Widget _copyButton(String text) => Padding(
-    padding: const EdgeInsetsDirectional.only(start: 26),
-    child: Align(
-      alignment: AlignmentDirectional.centerStart,
-      child: IconButton(
-        tooltip: 'Sao chép câu trả lời',
-        iconSize: 16,
-        icon: const Icon(Icons.copy_outlined),
-        onPressed: () => Clipboard.setData(ClipboardData(text: text)),
+  Future<void> _showMessageMenu(BuildContext context, Offset position) async {
+    final overlay =
+        Navigator.of(context).overlay!.context.findRenderObject()! as RenderBox;
+    final anchor = overlay.globalToLocal(position);
+    final action = await showMenu<_MessageAction>(
+      context: context,
+      position: RelativeRect.fromSize(anchor & Size.zero, overlay.size),
+      color: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      elevation: 6,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: AppColors.chatBorder),
       ),
+      items: [
+        if (message.text.isNotEmpty)
+          _messageMenuItem(
+            _MessageAction.copy,
+            Icons.copy_outlined,
+            'Sao chép',
+            AppColors.chatPrimary,
+          ),
+        _messageMenuItem(
+          _MessageAction.delete,
+          Icons.delete_outline_rounded,
+          'Xóa tin nhắn',
+          Theme.of(context).colorScheme.error,
+        ),
+      ],
+    );
+    if (!context.mounted) return;
+    switch (action) {
+      case _MessageAction.copy:
+        await Clipboard.setData(ClipboardData(text: message.text));
+      case _MessageAction.delete:
+        controller.removeMessage(message);
+      case null:
+        break;
+    }
+  }
+
+  PopupMenuItem<_MessageAction> _messageMenuItem(
+    _MessageAction action,
+    IconData icon,
+    String label,
+    Color color,
+  ) => PopupMenuItem(
+    value: action,
+    child: Row(
+      spacing: 10,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(7),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: .09),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Icon(icon, size: 17, color: color),
+        ),
+        Text(label, style: TextStyle(color: color)),
+      ],
     ),
   );
+
+  Widget _replyActions(BuildContext context, ChatReply reply) => Row(
+    mainAxisAlignment: MainAxisAlignment.end,
+    children: [
+      if (reply.sources.isNotEmpty)
+        TextButton.icon(
+          onPressed: () => _showSources(context, reply.sources),
+          icon: const Icon(Icons.link_rounded, size: 17),
+          label: const Text('Xem nguồn'),
+        ),
+      IconButton(
+        tooltip: 'Hỏi tiếp câu này',
+        iconSize: 18,
+        visualDensity: VisualDensity.compact,
+        color: AppColors.chatPrimary,
+        icon: const Icon(Icons.reply_rounded),
+        onPressed: () => onFollowUp(message),
+      ),
+      if (latest)
+        IconButton(
+          tooltip: 'Sao chép câu trả lời',
+          iconSize: 16,
+          visualDensity: VisualDensity.compact,
+          color: AppColors.chatPrimary,
+          icon: const Icon(Icons.copy_outlined),
+          onPressed: () => Clipboard.setData(ClipboardData(text: reply.text)),
+        ),
+    ],
+  );
+
+  Future<void> _showSources(
+    BuildContext context,
+    List<ChatSource> sources,
+  ) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          children: [
+            Text('Nguồn UTH', style: Theme.of(context).textTheme.titleMedium),
+            for (final source in sources) ...[
+              const Divider(),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(source.title),
+                subtitle: Text(
+                  source.url.toString(),
+                  style: const TextStyle(color: AppColors.chatPrimary),
+                ),
+                trailing: const Icon(
+                  Icons.open_in_new_rounded,
+                  color: AppColors.chatPrimary,
+                ),
+                onTap: () => _openSource(context, source.url),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openSource(BuildContext context, Uri url) async {
+    try {
+      if (await launchUrl(url, mode: LaunchMode.externalApplication)) return;
+    } on PlatformException {
+      // The device may not have a browser available for this link.
+    }
+    if (!context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        content: const Text('Không thể mở liên kết nguồn.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Đóng'),
+          ),
+        ],
+      ),
+    );
+  }
 }

@@ -1,8 +1,7 @@
-import 'dart:async';
-
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
+import '../../../core/realtime/foreground_realtime_refresh.dart';
 import '../../../shared/widgets/pill_tabs.dart';
 import '../../auth/models/user_role.dart';
 import '../../booking/data/asset_catalog.dart';
@@ -27,6 +26,8 @@ class IncidentReportView extends StatefulWidget {
     this.store,
     this.loadCourses,
     this.active = true,
+    this.draft,
+    this.onDraftSubmitted,
   });
 
   factory IncidentReportView.fromCatalog({
@@ -39,6 +40,8 @@ class IncidentReportView extends StatefulWidget {
     IncidentReportStore? store,
     Future<List<CourseSection>> Function()? loadCourses,
     bool active = true,
+    IncidentReportDraft? draft,
+    VoidCallback? onDraftSubmitted,
   }) => IncidentReportView(
     name: name,
     id: id,
@@ -48,6 +51,8 @@ class IncidentReportView extends StatefulWidget {
     store: store,
     loadCourses: loadCourses,
     active: active,
+    draft: draft,
+    onDraftSubmitted: onDraftSubmitted,
     rooms: catalog?.rooms
         .where(
           (room) =>
@@ -79,6 +84,8 @@ class IncidentReportView extends StatefulWidget {
   final IncidentReportStore? store;
   final Future<List<CourseSection>> Function()? loadCourses;
   final bool active;
+  final IncidentReportDraft? draft;
+  final VoidCallback? onDraftSubmitted;
 
   @override
   State<IncidentReportView> createState() => _IncidentReportViewState();
@@ -90,28 +97,23 @@ class _IncidentReportViewState extends State<IncidentReportView> {
       widget.store == null && widget.queue.reportsFor(_owner).isNotEmpty;
   final _reports = <int, StoredIncidentReport>{};
   ({String id, List<Object?> fields})? _submission;
+  bool _submittingReport = false;
   String? _historyMessage;
   bool _loadingHistory = false;
   int _historyRequest = 0;
-  Timer? _historyTimer;
+  ForegroundRealtimeRefresh? _historyRealtime;
   final _openReport = ValueNotifier<StoredIncidentReport?>(null);
 
-  void _syncHistoryTimer() {
-    _historyTimer?.cancel();
-    _historyTimer = null;
-    if (!widget.active || !_showHistory || widget.store == null) return;
-    _historyTimer = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
-          _loadingHistory) {
-        return;
-      }
-      unawaited(_refreshHistory(silent: true));
-    });
+  void _watchHistory() {
+    _historyRealtime?.dispose();
+    _historyRealtime = widget.active && _showHistory
+        ? widget.store?.watchChanges(() => _refreshHistory(silent: true))
+        : null;
   }
 
   @override
   void dispose() {
-    _historyTimer?.cancel();
+    _historyRealtime?.dispose();
     _openReport.dispose();
     super.dispose();
   }
@@ -119,8 +121,12 @@ class _IncidentReportViewState extends State<IncidentReportView> {
   @override
   void didUpdateWidget(covariant IncidentReportView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(widget.draft, oldWidget.draft) && widget.draft != null) {
+      _showHistory = false;
+      _watchHistory();
+    }
     if (widget.active != oldWidget.active || widget.store != oldWidget.store) {
-      _syncHistoryTimer();
+      _watchHistory();
       if (widget.active && _showHistory) _refreshHistory();
     }
   }
@@ -186,6 +192,8 @@ class _IncidentReportViewState extends State<IncidentReportView> {
   ) async {
     final store = widget.store;
     if (store != null) {
+      if (_submittingReport) return false;
+      final draft = widget.draft;
       final fields = <Object?>[
         report.type,
         report.assetId ?? report.asset,
@@ -201,6 +209,7 @@ class _IncidentReportViewState extends State<IncidentReportView> {
           : store.newSubmissionId();
       _submission = (id: id, fields: fields);
       final StoredIncidentReport saved;
+      _submittingReport = true;
       try {
         saved = await store.submit(
           id,
@@ -211,15 +220,20 @@ class _IncidentReportViewState extends State<IncidentReportView> {
         rethrow;
       } catch (_) {
         return false;
+      } finally {
+        _submittingReport = false;
       }
       if (!mounted) return true;
       setState(() {
         _submission = null;
         _remember(saved);
-        _showHistory = true;
+        if (identical(draft, widget.draft)) _showHistory = true;
       });
-      _syncHistoryTimer();
-      if (widget.active) _showReport(saved.report);
+      if (draft != null && identical(draft, widget.draft)) {
+        widget.onDraftSubmitted?.call();
+      }
+      _watchHistory();
+      if (widget.active && _showHistory) _showReport(saved.report);
       _refreshHistory();
       return true;
     }
@@ -243,7 +257,7 @@ class _IncidentReportViewState extends State<IncidentReportView> {
             if (_showHistory == showHistory) return;
             FocusScope.of(context).unfocus();
             setState(() => _showHistory = showHistory);
-            _syncHistoryTimer();
+            _watchHistory();
             if (showHistory) _refreshHistory();
           },
         ),
@@ -253,6 +267,8 @@ class _IncidentReportViewState extends State<IncidentReportView> {
           index: _showHistory ? 1 : 0,
           children: [
             IncidentReportForm(
+              key: ObjectKey(widget.draft),
+              draft: widget.draft,
               loadCourses: widget.loadCourses,
               avatar: widget.avatar,
               name: widget.name,

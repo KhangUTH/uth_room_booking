@@ -4,9 +4,11 @@ import 'package:flutter/material.dart';
 
 import 'package:uth_room_booking/theme/app_colors.dart';
 
+import '../../../core/realtime/foreground_realtime_refresh.dart';
 import '../../auth/models/user_role.dart';
 import '../controllers/booking_controller.dart';
 import '../data/asset_catalog.dart';
+import '../data/booking_store.dart';
 import '../data/sample_booking_data.dart';
 import '../models/booking.dart';
 import '../widgets/booking_asset_list.dart';
@@ -30,7 +32,8 @@ class ScheduleView extends StatefulWidget {
   });
 
   final BookingController bookings;
-  final ({BookingCategory category, int sequence})? categoryRequest;
+  final ({BookingCategory category, int sequence, BookingSlot? slot})?
+  categoryRequest;
   final AssetCatalog? catalog;
   final Future<AssetCatalog?> Function()? refreshCatalog;
   final bool active;
@@ -42,16 +45,17 @@ class ScheduleView extends StatefulWidget {
 
 class _ScheduleViewState extends State<ScheduleView> {
   BookingController get _bookings => widget.bookings;
-  DateTime get _today => _bookings.today;
+  DateTime get _today => _bookings.store == null
+      ? _bookings.today
+      : DateUtils.dateOnly(BookingStore.campusNow);
 
   bool get _isMine => _category == BookingCategory.mine;
-  late DateTime _date = _today;
+  late DateTime _date = widget.categoryRequest?.slot?.date ?? _today;
   late BookingCategory _category =
       widget.categoryRequest?.category ?? BookingCategory.rooms;
   bool _showAllBookingDates = false;
-  int _slotIndex = 0;
+  late int _slotIndex = widget.categoryRequest?.slot?.index ?? 0;
   bool _busy = false;
-  bool _refreshing = false;
   bool _saving = false;
   bool _historyFailed = false;
   bool _slotsFailed = false;
@@ -63,13 +67,13 @@ class _ScheduleViewState extends State<ScheduleView> {
       (_isMine ? _bookings.hasHistory : _slotsDay == _date);
   ({String message, bool failed})? _feedback;
   Timer? _feedbackTimer;
-  Timer? _refreshTimer;
+  ForegroundRealtimeRefresh? _realtime;
   bool _checkingNotice = false;
 
   @override
   void initState() {
     super.initState();
-    _updateRefreshTimer();
+    _watchChanges();
     if (widget.active && _bookings.store != null) _refresh();
     if (widget.active) _scheduleUsageNotice();
   }
@@ -99,21 +103,21 @@ class _ScheduleViewState extends State<ScheduleView> {
   @override
   void dispose() {
     _feedbackTimer?.cancel();
-    _refreshTimer?.cancel();
+    _realtime?.dispose();
     super.dispose();
   }
 
-  void _updateRefreshTimer() {
-    _refreshTimer?.cancel();
-    if (!widget.active || _bookings.store == null) return;
-    _refreshTimer = Timer.periodic(const Duration(seconds: 8), (_) {
-      if (!_refreshing &&
-          !_saving &&
-          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
-          ModalRoute.isCurrentOf(context) == true) {
-        unawaited(_refresh(silent: _hasVisibleData));
-      }
-    });
+  void _watchChanges() {
+    _realtime?.dispose();
+    _realtime = widget.active
+        ? _bookings.store?.watchChanges(
+            () async {
+              if (!_saving) await _refresh(silent: _hasVisibleData);
+            },
+            isVisible: () =>
+                !_saving && ModalRoute.isCurrentOf(context) == true,
+          )
+        : null;
   }
 
   Future<void> _refresh({
@@ -123,7 +127,6 @@ class _ScheduleViewState extends State<ScheduleView> {
     final store = _bookings.store;
     if (store == null || widget.catalog == null) return;
     final request = ++_request;
-    _refreshing = true;
     final day = _date;
     setState(() {
       _busy = !silent;
@@ -161,7 +164,6 @@ class _ScheduleViewState extends State<ScheduleView> {
       ),
     ]);
     if (mounted && request == _request) {
-      _refreshing = false;
       if (_busy) setState(() => _busy = false);
     }
   }
@@ -171,7 +173,7 @@ class _ScheduleViewState extends State<ScheduleView> {
     super.didUpdateWidget(oldWidget);
     if (widget.active != oldWidget.active ||
         widget.bookings != oldWidget.bookings) {
-      _updateRefreshTimer();
+      _watchChanges();
     }
     if (widget.active && !oldWidget.active) _scheduleUsageNotice();
     final request = widget.categoryRequest;
@@ -179,10 +181,15 @@ class _ScheduleViewState extends State<ScheduleView> {
         request != null && request != oldWidget.categoryRequest;
     if (changedCategory) {
       _category = request.category;
+      if (request.slot case final slot?) {
+        _date = slot.date;
+        _slotIndex = slot.index;
+        _showAllBookingDates = false;
+      }
       _clearFeedback();
     }
     if (widget.active &&
-        !oldWidget.active &&
+        (!oldWidget.active || (changedCategory && request.slot != null)) &&
         _bookings.store != null &&
         !_saving) {
       _refresh();
@@ -320,7 +327,7 @@ class _ScheduleViewState extends State<ScheduleView> {
               BookingCalendar(
                 date: _date,
                 today: _today,
-                hasSchedule: _bookings.hasSchedule,
+                hasApprovedSchedule: _bookings.hasApprovedSchedule,
                 onDateChanged: _chooseDate,
               ),
               const SizedBox(height: 12),

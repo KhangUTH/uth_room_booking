@@ -191,8 +191,14 @@ void main() {
         ),
       ),
     ];
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pump(const Duration(seconds: 8));
+    for (final state in [AppLifecycleState.paused, AppLifecycleState.resumed]) {
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        SystemChannels.lifecycle.name,
+        const StringCodec().encodeMessage(state.toString()),
+        (_) {},
+      );
+    }
+    await tester.pump(const Duration(milliseconds: 200));
     await tester.pumpAndSettle();
     expect(find.text('Đã duyệt'), findsOneWidget);
     expect(store.calls, 3);

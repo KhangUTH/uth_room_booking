@@ -125,13 +125,36 @@ class BookingController extends ChangeNotifier {
 
   Booking bookingAt(int index) => _bookings[index].booking;
 
+  Future<Booking?> findBookingForSlot(BookingSlot slot) async {
+    final rows = store == null ? _bookings : await store!.history();
+    return rows.reversed
+        .where((entry) => entry.booking.slot == slot)
+        .firstOrNull
+        ?.booking;
+  }
+
   Future<List<Booking>> answerScheduleQuestion(
-    ScheduleQuestion question,
-  ) async {
+    ScheduleQuestion question, {
+    DateTime? date,
+  }) async {
     final source = store;
-    final rows = source == null ? _bookings : await source.history();
+    if (question.isLatest) {
+      final rows = source == null ? _bookings : await source.history();
+      final latest = rows.reversed.where((entry) {
+        final booking = entry.booking;
+        if (booking.slot.index < 0 ||
+            booking.slot.index >= bookingStartTimes.length) {
+          return false;
+        }
+        return switch (question) {
+          ScheduleQuestion.latestRoom => booking.asset.capacity > 0,
+          ScheduleQuestion.latestEquipment => booking.asset.capacity == 0,
+          _ => true,
+        };
+      }).firstOrNull;
+      return [if (latest != null) latest.booking];
+    }
     final now = source == null ? DateTime.now() : BookingStore.campusNow;
-    final day = DateTime(now.year, now.month, now.day);
     final campusClock = DateTime(
       now.year,
       now.month,
@@ -140,9 +163,17 @@ class BookingController extends ChangeNotifier {
       now.minute,
       now.second,
     );
-    final target = question == ScheduleQuestion.tomorrow
-        ? DateTime(now.year, now.month, now.day + 1)
-        : day;
+    final offset = switch (question) {
+      ScheduleQuestion.tomorrow => 1,
+      ScheduleQuestion.dayAfterTomorrow => 2,
+      _ => 0,
+    };
+    final target = date ?? DateTime(now.year, now.month, now.day + offset);
+    final rows = source == null
+        ? _bookings
+        : question == ScheduleQuestion.next
+        ? await source.upcomingBookings()
+        : await source.bookingsOn(target);
     final results = <Booking>[];
     for (final entry in rows) {
       final booking = entry.booking;
@@ -220,12 +251,11 @@ class BookingController extends ChangeNotifier {
     return indices..addAll(cancelled);
   }
 
-  bool hasSchedule(DateTime day) =>
-      day == today ||
-      _bookings.any(
-        (entry) =>
-            entry.booking.slot.date == day && entry.booking.status.holdsSlot,
-      );
+  bool hasApprovedSchedule(DateTime day) => _bookings.any(
+    (entry) =>
+        entry.booking.slot.date == day &&
+        entry.booking.status == BookingStatus.approved,
+  );
 
   SlotStatus statusFor(DateTime date, BookingAsset asset, int index) {
     final slot = (date: date, asset: asset.bookingKey, index: index);
@@ -245,15 +275,57 @@ class BookingController extends ChangeNotifier {
         : SlotStatus.free;
   }
 
-  bool hasStudentRoomBooking(DateTime date, int index) =>
+  bool hasStudentRoomBooking(
+    DateTime date,
+    int index, {
+    Iterable<Booking>? bookings,
+  }) =>
       role == UserRole.student &&
-      _bookings.any((entry) {
-        final booking = entry.booking;
+      (bookings ?? _bookings.map((entry) => entry.booking)).any((booking) {
         return booking.asset.capacity > 0 &&
             booking.status.holdsSlot &&
             booking.slot.date == date &&
             booking.slot.index == index;
       });
+
+  Future<List<({BookingSlot slot, BookingAsset room})>> findAvailableRooms({
+    required Future<AssetCatalog> catalog,
+    required DateTime date,
+    required Iterable<int> shifts,
+    required int people,
+  }) async {
+    final source = store!;
+    final (assets, occupied, history) = await (
+      catalog,
+      source.busySlots(date),
+      source.bookingsOn(date),
+    ).wait;
+    final own = history.map((entry) => entry.booking);
+    final rooms = assetsFor(assets, isRoom: true);
+    return [
+      for (final index in shifts)
+        if (!hasStarted(date, index) &&
+            !hasStudentRoomBooking(date, index, bookings: own))
+          for (final room in rooms)
+            if (room.capacity >= people &&
+                room.slots[index] == SlotStatus.free &&
+                !occupied.contains((
+                  date: date,
+                  asset: room.bookingKey,
+                  index: index,
+                )) &&
+                !own.any(
+                  (booking) =>
+                      booking.status.holdsSlot &&
+                      booking.slot ==
+                          (date: date, asset: room.bookingKey, index: index),
+                ))
+              (
+                slot: (date: date, asset: room.bookingKey, index: index),
+                room: room,
+              ),
+    ];
+  }
 
   bool register(
     BookingSlot slot,

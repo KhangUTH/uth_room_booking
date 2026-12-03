@@ -1,5 +1,6 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/realtime/foreground_realtime_refresh.dart';
 import '../../incident_report/data/incident_report_store.dart';
 import '../models/technician_task.dart';
 
@@ -8,6 +9,17 @@ class TechnicianIncidentStore {
 
   final SupabaseClient _client;
   static const _timeout = Duration(seconds: 15);
+
+  ForegroundRealtimeRefresh watchChanges(
+    Future<void> Function() refresh, {
+    required bool Function() isVisible,
+  }) => ForegroundRealtimeRefresh(
+    _client,
+    'uth-mobile-technician',
+    refresh: refresh,
+    pollWhen: isVisible,
+    fallbackInterval: const Duration(seconds: 5),
+  )..start();
 
   Future<List<TechnicianTask>> jobs() async {
     final rows = await _client

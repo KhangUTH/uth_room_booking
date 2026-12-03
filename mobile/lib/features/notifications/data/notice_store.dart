@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/platform/app_permissions.dart';
+import '../../../core/realtime/foreground_realtime_refresh.dart';
 import '../models/app_notice.dart';
 
 class NoticeStore extends ChangeNotifier {
@@ -24,7 +25,7 @@ class NoticeStore extends ChangeNotifier {
   final _incidentReportIds = <int, String>{};
   final _proposalIds = <int, String>{};
   List<AppNotice> notices = [];
-  Timer? _timer;
+  ForegroundRealtimeRefresh? _realtime;
   Future<void>? _refreshing;
   bool _disposed = false;
   bool loading = true;
@@ -33,18 +34,19 @@ class NoticeStore extends ChangeNotifier {
   bool _pushEnabled = false;
   int? _latestNoticeId;
   List<Map<String, dynamic>>? _lastRows;
-  final _pollBackoff = Stopwatch();
 
   void start() {
     _restoringPush = _restorePush();
     unawaited(refresh());
-    _timer = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
-          (!_pollBackoff.isRunning ||
-              _pollBackoff.elapsed >= const Duration(seconds: 15))) {
-        unawaited(refresh());
-      }
-    });
+    _realtime ??= ForegroundRealtimeRefresh(
+      _client,
+      'uth-mobile-notices:${_client.auth.currentUser?.id}',
+      fallbackInterval: const Duration(seconds: 15),
+      refresh: () async {
+        await _refreshing;
+        if (!_disposed) await refresh();
+      },
+    )..start();
   }
 
   Future<void> _restorePush() async {
@@ -122,9 +124,6 @@ class NoticeStore extends ChangeNotifier {
           .order('id', ascending: false)
           .timeout(const Duration(seconds: 10));
       if (_disposed || revision != _revision) return;
-      _pollBackoff
-        ..stop()
-        ..reset();
       loadFailed = false;
       final previousRows = _lastRows;
       if (previousRows != null &&
@@ -187,9 +186,6 @@ class NoticeStore extends ChangeNotifier {
     } catch (_) {
       if (_disposed || revision != _revision) return;
       loadFailed = true;
-      _pollBackoff
-        ..reset()
-        ..start();
     } finally {
       if (!_disposed) {
         loading = false;
@@ -256,7 +252,7 @@ class NoticeStore extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    _timer?.cancel();
+    _realtime?.dispose();
     super.dispose();
   }
 }

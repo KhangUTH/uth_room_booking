@@ -40,16 +40,54 @@ class ChatController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void send(String text, {Uint8List? image, ChatRoom? room}) {
+  void send(
+    String text, {
+    Uint8List? image,
+    ChatRoom? room,
+    ChatMessage? replyTo,
+    bool preferLocal = false,
+  }) {
     final message = text.trim();
-    if (message.isEmpty && image == null) return;
-    final entry = ChatMessage(message, image: image, room: room);
+    if (isLoading || (message.isEmpty && image == null)) return;
+    final anchor = replyTo != null && _messages.contains(replyTo)
+        ? replyTo
+        : _messages.reversed.where((entry) => entry.reply != null).firstOrNull;
+    final previous = anchor?.reply;
+    final keepsContext =
+        previous?.retainsContext == true ||
+        previous?.type == ChatReplyType.unknown ||
+        previous?.type == ChatReplyType.error;
+    final entry = ChatMessage(
+      message,
+      image: image,
+      room: room,
+      preferLocal: preferLocal,
+      previousRoomSearch:
+          previous?.roomSearch ??
+          (keepsContext ? anchor?.previousRoomSearch : null),
+      previousTopic:
+          previous?.topic ?? (keepsContext ? anchor?.previousTopic : null),
+      previousSchedule: previous?.type == ChatReplyType.schedule
+          ? previous
+          : (keepsContext ? anchor?.previousSchedule : null),
+    );
     _messages.add(entry);
     unawaited(_load(entry));
   }
 
   void retry(ChatMessage message) {
-    if (message.reply?.type == ChatReplyType.error) unawaited(_load(message));
+    if (!isLoading &&
+        _messages.contains(message) &&
+        message.reply?.type == ChatReplyType.error) {
+      unawaited(_load(message));
+    }
+  }
+
+  void stop() {
+    final pending = _messages
+        .where((message) => message.reply == null)
+        .firstOrNull;
+    if (pending != null) removeMessage(pending);
   }
 
   Future<void> _load(ChatMessage message) async {
@@ -61,10 +99,11 @@ class ChatController extends ChangeNotifier {
     } catch (_) {
       reply = const ChatReply(
         ChatReplyType.error,
-        'Không kết nối được. Kiểm tra mạng rồi thử lại.',
+        'Mình chưa tải được câu trả lời.',
       );
     }
     if (_disposed ||
+        message.isCancelled ||
         (!_messages.contains(message) &&
             !_history.any((conversation) => conversation.contains(message)))) {
       return;
@@ -74,8 +113,21 @@ class ChatController extends ChangeNotifier {
   }
 
   void clear() {
+    _cancelPending(_messages);
     _messages.clear();
     notifyListeners();
+  }
+
+  void removeMessage(ChatMessage message) {
+    if (_disposed || !_messages.remove(message)) return;
+    if (message.reply == null) message.cancel();
+    notifyListeners();
+  }
+
+  void _cancelPending(List<ChatMessage> messages) {
+    for (final message in messages) {
+      if (message.reply == null) message.cancel();
+    }
   }
 
   void confirm(ChatMessage message) {
@@ -98,6 +150,10 @@ class ChatController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _cancelPending(_messages);
+    for (final conversation in _history) {
+      _cancelPending(conversation);
+    }
     super.dispose();
   }
 }

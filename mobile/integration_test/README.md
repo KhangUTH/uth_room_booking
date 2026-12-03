@@ -35,6 +35,13 @@ Khi thiếu biến, bài Supabase sẽ được bỏ qua. Chỉ dùng tài kho�
 giá trị `dart-define` được nhúng vào bản build kiểm thử. Bài này kiểm tra
 đăng nhập và mở tab, chưa tạo hoặc hủy đơn, gửi báo cáo, gửi OTP hay push.
 
+Bộ kiểm thử cũng có ca UTH AI chỉ đọc dữ liệu. Khi có URL, khóa công khai và
+tài khoản sinh viên kiểm thử, ca này mở chat thật, dừng một lượt gọi, gửi lại
+để nhận câu trả lời qua Gemini và tra lịch theo ngày cụ thể. Project thử
+nghiệm cần triển khai `classify-uth-chat`, cấu hình khóa Gemini và có dữ liệu
+đăng nhập hợp lệ. Thao tác giữ micro và chất lượng nhận dạng tiếng Việt được
+kiểm tra thủ công trên thiết bị bằng câu “Lịch của mình thứ Sáu tuần sau có gì?”.
+
 ### Tự động kiểm tra duyệt và từ chối lịch
 
 Trên project thử nghiệm, chuẩn bị hai đơn **Chờ duyệt** thuộc sinh viên kiểm thử, với ca tương lai và tài sản đang hoạt động. Nên dùng tài khoản có ít đơn để hai thẻ dễ xuất hiện trong danh sách. Thêm vào file JSON thử nghiệm:

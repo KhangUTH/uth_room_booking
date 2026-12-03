@@ -41,6 +41,7 @@ class IncidentReportForm extends StatefulWidget {
     this.rooms,
     this.equipment,
     this.loadCourses,
+    this.draft,
   });
 
   final String name;
@@ -52,13 +53,15 @@ class IncidentReportForm extends StatefulWidget {
   final Iterable<IncidentAssetOption>? rooms;
   final Iterable<IncidentAssetOption>? equipment;
   final Future<List<CourseSection>> Function()? loadCourses;
+  final IncidentReportDraft? draft;
 
   @override
   State<IncidentReportForm> createState() => _IncidentReportFormState();
 }
 
 class _IncidentReportFormState extends State<IncidentReportForm> {
-  Uint8List? _photo;
+  late Uint8List? _photo = widget.draft?.photo;
+  late String? _draftDescription = widget.draft?.description;
   bool _pickingPhotos = false;
   bool _submitting = false;
   bool _uploadingPhoto = false;
@@ -193,6 +196,7 @@ class _IncidentReportFormState extends State<IncidentReportForm> {
       _course = '';
       _needsTeachingSupport = false;
       _photo = null;
+      _draftDescription = null;
     });
   }
 
@@ -343,6 +347,7 @@ class _IncidentReportFormState extends State<IncidentReportForm> {
               TextFormField(
                 minLines: 3,
                 maxLines: 5,
+                initialValue: _draftDescription,
                 autovalidateMode: AutovalidateMode.onUserInteractionIfError,
                 onSaved: (value) => _description = value!.trim(),
                 decoration: _input(

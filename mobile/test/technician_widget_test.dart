@@ -38,6 +38,8 @@ void main() {
 
     await tester.tap(find.text('Mình đang xử lý những việc nào?'));
     await tester.pumpAndSettle();
+    expect(find.textContaining('việc đang xử lý.'), findsOneWidget);
+    expect(find.text('1'), findsOneWidget);
     expect(find.textContaining('Máy chiếu - H301'), findsOneWidget);
   });
 

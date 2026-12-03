@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/realtime/foreground_realtime_refresh.dart';
 import '../../../shared/images/encode_jpeg_photo.dart';
 import '../models/incident_report.dart';
 
@@ -24,6 +25,15 @@ class IncidentReportStore {
 
   final SupabaseClient _client;
   final String _userId;
+
+  ForegroundRealtimeRefresh watchChanges(Future<void> Function() refresh) =>
+      ForegroundRealtimeRefresh(
+        _client,
+        'uth-mobile-incidents:$_userId',
+        refresh: refresh,
+        fallbackInterval: const Duration(seconds: 5),
+      )..start();
+
   final Future<http.Response> Function(
     Uri, {
     Map<String, String>? headers,

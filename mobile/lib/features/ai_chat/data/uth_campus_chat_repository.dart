@@ -1,0 +1,124 @@
+import '../models/chat_message.dart';
+import 'chat_repository.dart';
+
+class UthCampusChatRepository implements ChatRepository {
+  const UthCampusChatRepository(this.local);
+
+  final ChatRepository local;
+
+  static const _campuses = [
+    'Số 2 Võ Oanh, TP.HCM (trụ sở chính)',
+    'Số 10 đường số 12, khu vực Trần Não, TP.HCM',
+    'Số 70 đường Tô Ký, TP.HCM',
+    'Số 17A đường 3 Tháng 2, khu vực Vũng Tàu',
+    'Khu vực Long Đức, Long Thành, Đồng Nai',
+  ];
+  static final _numberedCampus = RegExp(r'\b(?:cơ sở|cs)\s*(\d+)\b');
+  static final _assetQuestion = RegExp(
+    r'phòng máy|phòng trống|còn trống|thiết bị|đặt phòng|đăng ký',
+  );
+
+  @override
+  Future<ChatReply> replyTo(ChatMessage message) async {
+    if (message.image == null &&
+        message.room == null &&
+        message.roomSearch == null) {
+      final text = message.text.toLowerCase();
+      final campus = int.tryParse(
+        _numberedCampus.firstMatch(text)?.group(1) ?? '',
+      );
+      final aboutApp = text.contains('uth lab');
+      final mentionsUth = RegExp(r'\buth\b|đại học (?:giao thông vận tải|gtvt)')
+          .hasMatch(text);
+      if (!aboutApp &&
+          (mentionsUth || message.previousTopic == ChatTopic.university) &&
+          text.contains('hiệu trưởng') &&
+          !text.contains('phó hiệu trưởng')) {
+        return const ChatReply(
+          ChatReplyType.text,
+          'Theo tin UTH đăng ngày 19/11/2026, Hiệu trưởng Trường Đại học '
+          'Giao thông vận tải TP.HCM là PGS.TS. Nguyễn Xuân Phương.',
+          topic: ChatTopic.university,
+        );
+      }
+      if (RegExp(r'công nghệ thông tin|\bcntt\b').hasMatch(text) &&
+          RegExp(
+            r'chương\s*tr[iì]nh|đào tạo|chuyên ngành|học gì|môn nào|môn gì',
+          ).hasMatch(text)) {
+        return const ChatReply(
+          ChatReplyType.text,
+          'Trong tuyển sinh đại học chính quy năm 2026, UTH công bố ngành '
+          'Công nghệ thông tin có chương trình tiên tiến và chương trình '
+          'hoàn toàn bằng tiếng Anh. Các hướng trong chương trình tiên tiến '
+          'gồm Công nghệ thông tin, Khoa học dữ liệu và AI, Smart Logistics, '
+          'Công nghệ ô tô số, Truyền thông số và Đổi mới sáng tạo.\n\n'
+          'Nếu bạn muốn xem các môn học cụ thể, danh mục của Phòng Đào tạo '
+          'chia theo khóa và chương trình: '
+          'https://daotao.ut.edu.vn/danh-sach-nganh-chuyen-nganh-dao-tao/',
+          topic: ChatTopic.university,
+        );
+      }
+      if (!aboutApp &&
+          RegExp(r'liên hệ|phòng đào tạo|hotline').hasMatch(text) &&
+          RegExp(r'trường|\buth\b|tuyển sinh|phòng đào tạo').hasMatch(text)) {
+        return const ChatReply(
+          ChatReplyType.text,
+          'Theo trang liên hệ của UTH, bạn có thể gọi Tuyển sinh qua '
+          '028 3512 8986 hoặc Phòng Đào tạo qua 028 3899 2862.\n\n'
+          'Nguồn: https://erp.ut.edu.vn/contactus',
+          topic: ChatTopic.university,
+        );
+      }
+      final askingCount =
+          text.contains('cơ sở') &&
+          !text.contains('cơ sở dữ liệu') &&
+          (text.contains('bao nhiêu') || text.contains('mấy cơ sở'));
+
+      if ((campus != null && campus != 3 && _assetQuestion.hasMatch(text)) ||
+          (aboutApp && askingCount)) {
+        return const ChatReply(
+          ChatReplyType.text,
+          'UTH Lab hiện hỗ trợ đăng ký sử dụng phòng máy và thiết bị tại cơ sở 3.',
+          topic: ChatTopic.labHelp,
+        );
+      }
+      if (campus != null &&
+          (text.contains('ở đâu') || text.contains('địa chỉ'))) {
+        return ChatReply(
+          ChatReplyType.text,
+          campus >= 1 && campus <= _campuses.length
+              ? 'Cơ sở $campus ở ${_campuses[campus - 1]}.'
+              : 'Mình chưa có địa chỉ đã xác minh cho cơ sở $campus.',
+          topic: ChatTopic.university,
+        );
+      }
+      if (askingCount ||
+          text.contains('các cơ sở của trường') ||
+          text.contains('các cơ sở của uth')) {
+        return ChatReply(
+          ChatReplyType.text,
+          [
+            'UTH có ${_campuses.length} cơ sở:',
+            for (var i = 0; i < _campuses.length; i++)
+              '${i + 1}. ${_campuses[i]}',
+          ].join('\n'),
+          topic: ChatTopic.university,
+        );
+      }
+      if (mentionsUth &&
+          !aboutApp &&
+          RegExp(r'giới thiệu|tổng quan|là trường gì|là gì').hasMatch(text)) {
+        return const ChatReply(
+          ChatReplyType.text,
+          'UTH là Trường Đại học Giao thông vận tải Thành phố Hồ Chí Minh. '
+          'Trường đào tạo đa ngành, với các lĩnh vực thế mạnh như giao thông, '
+          'logistics và hạ tầng. Trụ sở chính ở số 2 Võ Oanh, TP.HCM.\n\n'
+          'Xem thêm tại trang tuyển sinh của trường: '
+          'https://tuyensinh.ut.edu.vn/gioi-thieu/',
+          topic: ChatTopic.university,
+        );
+      }
+    }
+    return local.replyTo(message);
+  }
+}

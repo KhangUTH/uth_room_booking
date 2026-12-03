@@ -4,16 +4,18 @@ import 'package:flutter/material.dart';
 
 import '../../../theme/app_colors.dart';
 import '../../incident_report/widgets/incident_photo_picker.dart';
+import '../../incident_report/models/incident_report.dart';
 import '../controllers/chat_controller.dart';
 import '../models/chat_message.dart';
 import '../widgets/chat_header.dart';
 import '../widgets/chat_history_sheet.dart';
 import '../widgets/chat_input_bar.dart';
+import '../../booking/models/booking.dart';
 import '../widgets/chat_incident_draft_dialog.dart';
 import '../widgets/chat_turn.dart';
 import '../widgets/chat_welcome.dart';
 
-enum ChatDestination { schedule, reports }
+enum ChatDestination { schedule, rooms, reports }
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({
@@ -21,11 +23,13 @@ class ChatScreen extends StatefulWidget {
     required this.name,
     required this.controller,
     required this.isTechnician,
+    this.live = false,
   });
 
   final String name;
   final ChatController controller;
   final bool isTechnician;
+  final bool live;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -33,25 +37,37 @@ class ChatScreen extends StatefulWidget {
 
 class _ChatScreenState extends State<ChatScreen> {
   final _input = TextEditingController();
+  final _inputFocus = FocusNode();
   final _scroll = ScrollController();
   Uint8List? _image;
+  ChatMessage? _replyTo;
   ChatController get _chat => widget.controller;
 
   @override
   void dispose() {
     _input.dispose();
+    _inputFocus.dispose();
     _scroll.dispose();
     super.dispose();
   }
 
   void _send(String text, {bool attachImage = false, ChatRoom? room}) {
     final photo = attachImage ? _image : null;
-    if (text.trim().isEmpty && photo == null) return;
+    if (_chat.isLoading || (text.trim().isEmpty && photo == null)) return;
     FocusManager.instance.primaryFocus?.unfocus();
-    _chat.send(text, image: photo, room: room);
+    _chat.send(
+      text,
+      image: photo,
+      room: room,
+      replyTo: attachImage ? _replyTo : null,
+      preferLocal: !attachImage,
+    );
     if (attachImage) {
       _input.clear();
-      setState(() => _image = null);
+      setState(() {
+        _image = null;
+        _replyTo = null;
+      });
     }
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
@@ -114,11 +130,22 @@ class _ChatScreenState extends State<ChatScreen> {
   void _resetDraft() {
     FocusManager.instance.primaryFocus?.unfocus();
     _input.clear();
-    setState(() => _image = null);
+    setState(() {
+      _image = null;
+      _replyTo = null;
+    });
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
   Future<void> _editIncident(ChatMessage message) async {
+    if (widget.live) {
+      final IncidentReportDraft draft = (
+        description: message.text,
+        photo: message.image,
+      );
+      Navigator.pop(context, draft);
+      return;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (_) => ChatIncidentDraftDialog(message: message),
@@ -170,17 +197,28 @@ class _ChatScreenState extends State<ChatScreen> {
                                   message: message,
                                   latest: index == 0,
                                   isTechnician: widget.isTechnician,
+                                  live: widget.live,
                                   controller: _chat,
                                   onSend: _send,
                                   onOpenSchedule: () => Navigator.pop(
                                     context,
                                     ChatDestination.schedule,
                                   ),
+                                  onOpenRoomSlot: (BookingSlot slot) =>
+                                      Navigator.pop(context, slot),
+                                  onOpenRooms: () => Navigator.pop(
+                                    context,
+                                    ChatDestination.rooms,
+                                  ),
                                   onOpenReports: () => Navigator.pop(
                                     context,
                                     ChatDestination.reports,
                                   ),
                                   onEditIncident: _editIncident,
+                                  onFollowUp: (message) {
+                                    setState(() => _replyTo = message);
+                                    _inputFocus.requestFocus();
+                                  },
                                 );
                               },
                             ),
@@ -188,10 +226,16 @@ class _ChatScreenState extends State<ChatScreen> {
                     ChatInputBar(
                       key: ObjectKey(_chat.conversationKey),
                       input: _input,
+                      focusNode: _inputFocus,
+                      replyPreview: messages.contains(_replyTo)
+                          ? _replyTo?.reply?.text
+                          : null,
+                      onClearReply: () => setState(() => _replyTo = null),
                       image: _image,
                       onPickPhoto: _pickPhoto,
                       onRemovePhoto: () => setState(() => _image = null),
                       onSend: (text) => _send(text, attachImage: true),
+                      onStop: _chat.isLoading ? _chat.stop : null,
                     ),
                   ],
                 ),

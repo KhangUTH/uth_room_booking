@@ -1,0 +1,154 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_input_bar.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_voice_sheet.dart';
+
+void main() {
+  testWidgets('gửi kết quả cuối khi thả và giữ lời bị cắt trong ô nhập', (
+    tester,
+  ) async {
+    const channel = MethodChannel('plugin.csdcorp.com/speech_to_text');
+    final calls = <String>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      return switch (call.method) {
+        'initialize' || 'listen' => true,
+        _ => null,
+      };
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final input = TextEditingController();
+    addTearDown(input.dispose);
+    final sent = <String>[];
+    Future<void> platformEvent(String method, Object arguments) async {
+      await messenger.handlePlatformMessage(
+        channel.name,
+        const StandardMethodCodec().encodeMethodCall(
+          MethodCall(method, arguments),
+        ),
+        (_) {},
+      );
+      await tester.pump();
+    }
+
+    Future<void> recognize(String words, {required bool isFinal}) async {
+      await messenger.handlePlatformMessage(
+        channel.name,
+        const StandardMethodCodec().encodeMethodCall(
+          MethodCall(
+            'textRecognition',
+            jsonEncode({
+              'resultType': isFinal ? 2 : 0,
+              'alternates': [
+                {'recognizedWords': words, 'confidence': .9},
+              ],
+            }),
+          ),
+        ),
+        (_) {},
+      );
+      await tester.pump();
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          bottomNavigationBar: ChatInputBar(
+            input: input,
+            image: null,
+            onPickPhoto: () {},
+            onRemovePhoto: () {},
+            onSend: sent.add,
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byTooltip('Nhập bằng giọng nói'));
+    await tester.pumpAndSettle();
+    expect(find.text('Giữ để nói'), findsOneWidget);
+    expect(
+      tester.getSize(find.byType(ChatVoiceSheet)).width,
+      tester.view.physicalSize.width / tester.view.devicePixelRatio,
+    );
+    final screenHeight =
+        tester.view.physicalSize.height / tester.view.devicePixelRatio;
+    expect(
+      tester.getSize(find.byType(ChatVoiceSheet)).height,
+      lessThan(screenHeight / 2),
+    );
+    expect(tester.getBottomLeft(find.byType(ChatVoiceSheet)).dy, screenHeight);
+    expect(find.byTooltip('Đóng bảng micro'), findsOneWidget);
+    expect(calls, isEmpty);
+
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byIcon(Icons.mic_rounded)),
+    );
+    await tester.pump();
+    expect(calls, contains('listen'));
+    expect(calls, isNot(contains('locales')));
+    expect(find.text('Đang mở micro…'), findsOneWidget);
+    await platformEvent('notifyStatus', 'listening');
+    await platformEvent('soundLevelChange', 1.0);
+    expect(find.text('Đang nghe · Thả để gửi'), findsOneWidget);
+    await recognize('Mai mình có', isFinal: false);
+    expect(find.text('Mai mình có'), findsOneWidget);
+    expect(sent, isEmpty);
+
+    await gesture.up();
+    await tester.pump();
+    expect(calls, isNot(contains('stop')));
+    await tester.pump(const Duration(milliseconds: 180));
+    expect(calls, contains('stop'));
+    expect(sent, isEmpty);
+    await recognize('Mai mình có ca nào không?', isFinal: true);
+    await tester.pumpAndSettle();
+    expect(sent, ['Mai mình có ca nào không?']);
+    expect(find.text('Giữ để nói'), findsNothing);
+
+    for (final earlyFinal in [true, false]) {
+      input.text = 'Ngày mai';
+      await tester.tap(find.byTooltip('Nhập bằng giọng nói'));
+      await tester.pumpAndSettle();
+      final hold = await tester.startGesture(
+        tester.getCenter(find.byIcon(Icons.mic_rounded)),
+      );
+      await tester.pump();
+      await recognize('mình muốn', isFinal: earlyFinal);
+      if (earlyFinal) {
+        expect(find.text('Đã ngừng nghe · Thả để xem lại'), findsOneWidget);
+      }
+      await hold.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 180));
+      await tester.pump(const Duration(milliseconds: 2300));
+      await tester.pumpAndSettle();
+      expect(sent, ['Mai mình có ca nào không?']);
+      expect(input.text, 'Ngày mai mình muốn');
+    }
+
+    await tester.tap(find.byTooltip('Nhập bằng giọng nói'));
+    await tester.pumpAndSettle();
+    final failed = await tester.startGesture(
+      tester.getCenter(find.byIcon(Icons.mic_rounded)),
+    );
+    await tester.pump();
+    await platformEvent(
+      'notifyError',
+      jsonEncode({'errorMsg': 'error_network', 'permanent': false}),
+    );
+    expect(find.text('Đã ngừng nghe · Thả để thử lại'), findsOneWidget);
+    await failed.up();
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Dịch vụ nhận dạng chưa kết nối được. Kiểm tra mạng rồi thử lại.',
+      ),
+      findsOneWidget,
+    );
+    expect(sent, ['Mai mình có ca nào không?']);
+  });
+}

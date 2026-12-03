@@ -4,45 +4,59 @@ import 'package:flutter/material.dart';
 
 import '../../../theme/app_colors.dart';
 import '../controllers/chat_voice_input.dart';
+import 'chat_voice_sheet.dart';
 
-class ChatInputBar extends StatefulWidget {
+class ChatInputBar extends StatelessWidget {
   const ChatInputBar({
     super.key,
     required this.input,
+    this.focusNode,
+    this.replyPreview,
+    this.onClearReply,
     required this.image,
     required this.onPickPhoto,
     required this.onRemovePhoto,
     required this.onSend,
+    this.onStop,
   });
 
   final TextEditingController input;
+  final FocusNode? focusNode;
+  final String? replyPreview;
+  final VoidCallback? onClearReply;
   final Uint8List? image;
   final VoidCallback onPickPhoto;
   final VoidCallback onRemovePhoto;
   final ValueChanged<String> onSend;
+  final VoidCallback? onStop;
 
-  @override
-  State<ChatInputBar> createState() => _ChatInputBarState();
-}
-
-class _ChatInputBarState extends State<ChatInputBar> {
-  late final _voice = ChatVoiceInput(
-    onText: (text) {
-      widget.input.value = TextEditingValue(
-        text: text,
-        selection: TextSelection.collapsed(offset: text.length),
-      );
-    },
-    onError: (message) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
-    },
-  );
-
-  @override
-  void dispose() {
-    _voice.dispose();
-    super.dispose();
+  Future<void> _showVoice(BuildContext context) async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final result = await showModalBottomSheet<ChatVoiceResult>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      enableDrag: false,
+      constraints: const BoxConstraints(maxWidth: double.infinity),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      backgroundColor: Colors.white,
+      builder: (_) => const ChatVoiceSheet(),
+    );
+    if (!context.mounted || result == null) return;
+    final draft = input.text.trim();
+    final text = draft.isEmpty ? result.text : '$draft ${result.text}';
+    final message = String.fromCharCodes(text.runes.take(500));
+    if (result.shouldSend) {
+      onSend(message);
+      return;
+    }
+    input.value = TextEditingValue(
+      text: message,
+      selection: TextSelection.collapsed(offset: message.length),
+    );
+    focusNode?.requestFocus();
   }
 
   @override
@@ -64,18 +78,53 @@ class _ChatInputBarState extends State<ChatInputBar> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (widget.image case final photo?)
+            if (replyPreview case final preview?)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Material(
+                  color: AppColors.chatTint,
+                  borderRadius: BorderRadius.circular(12),
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.only(start: 12),
+                    child: Row(
+                      spacing: 8,
+                      children: [
+                        const Icon(
+                          Icons.reply_rounded,
+                          size: 18,
+                          color: AppColors.chatPrimary,
+                        ),
+                        Expanded(
+                          child: Text(
+                            preview,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Bỏ câu đang trả lời',
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                          onPressed: onClearReply,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            if (image case final photo?)
               InputChip(
                 label: const Text('Ảnh đính kèm'),
                 avatar: Image.memory(photo, width: 24, fit: BoxFit.cover),
-                onDeleted: widget.onRemovePhoto,
+                onDeleted: onRemovePhoto,
               ),
             Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Expanded(
                   child: TextField(
-                    controller: widget.input,
+                    controller: input,
+                    focusNode: focusNode,
                     minLines: 1,
                     maxLines: 4,
                     maxLength: 500,
@@ -98,39 +147,26 @@ class _ChatInputBarState extends State<ChatInputBar> {
                       ),
                       prefixIcon: IconButton(
                         tooltip: 'Thêm ảnh',
-                        onPressed: widget.onPickPhoto,
+                        onPressed: onPickPhoto,
                         icon: const Icon(Icons.add_rounded, size: 19),
                         color: AppColors.chatPrimary,
                       ),
-                      suffixIcon: ListenableBuilder(
-                        listenable: _voice,
-                        builder: (context, _) => IconButton(
-                          tooltip: _voice.listening
-                              ? 'Dừng nhập giọng nói'
-                              : 'Nhập bằng giọng nói',
-                          color: AppColors.chatPrimary,
-                          onPressed: _voice.starting
-                              ? null
-                              : () {
-                                  FocusManager.instance.primaryFocus?.unfocus();
-                                  _voice.toggle(widget.input.text);
-                                },
-                          icon: Icon(
-                            _voice.listening
-                                ? Icons.stop_circle_outlined
-                                : Icons.mic_none_rounded,
-                            size: 20,
-                          ),
-                        ),
+                      suffixIcon: IconButton(
+                        tooltip: 'Nhập bằng giọng nói',
+                        color: AppColors.chatPrimary,
+                        onPressed: onStop == null
+                            ? () => _showVoice(context)
+                            : null,
+                        icon: const Icon(Icons.mic_none_rounded, size: 20),
                       ),
                     ),
                   ),
                 ),
                 const SizedBox(width: 8),
                 ValueListenableBuilder(
-                  valueListenable: widget.input,
+                  valueListenable: input,
                   builder: (context, value, _) => IconButton.filled(
-                    tooltip: 'Gửi câu hỏi',
+                    tooltip: onStop == null ? 'Gửi câu hỏi' : 'Dừng trả lời',
                     style: IconButton.styleFrom(
                       minimumSize: const Size.square(44),
                       shape: const CircleBorder(),
@@ -139,13 +175,21 @@ class _ChatInputBarState extends State<ChatInputBar> {
                       disabledBackgroundColor: AppColors.chatPrimary,
                       disabledForegroundColor: Colors.white,
                     ),
-                    onPressed: value.text.trim().isEmpty && widget.image == null
-                        ? null
-                        : () {
-                            _voice.cancel();
-                            widget.onSend(value.text);
-                          },
-                    icon: const Icon(Icons.arrow_upward_rounded, size: 20),
+                    onPressed:
+                        onStop ??
+                        (value.text.trim().isEmpty && image == null
+                            ? null
+                            : () => onSend(value.text)),
+                    icon: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 160),
+                      child: Icon(
+                        onStop == null
+                            ? Icons.arrow_upward_rounded
+                            : Icons.stop_rounded,
+                        key: ValueKey(onStop != null),
+                        size: 20,
+                      ),
+                    ),
                   ),
                 ),
               ],

@@ -108,7 +108,7 @@ export default function AuthProvider({ children }) {
     let active = true;
     let request;
     async function check() {
-      if (request) return;
+      if (request || document.visibilityState !== "visible" || !navigator.onLine) return;
       request = new AbortController();
       const timeout = setTimeout(() => request.abort(), 8000);
       try {
@@ -123,11 +123,13 @@ export default function AuthProvider({ children }) {
     }
     const timer = setInterval(check, 4000);
     document.addEventListener("visibilitychange", check);
+    window.addEventListener("online", check);
     return () => {
       active = false;
       request?.abort();
       clearInterval(timer);
       document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("online", check);
     };
   }, [accessToken, isAdmin]);
 

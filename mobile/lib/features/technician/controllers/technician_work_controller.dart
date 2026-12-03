@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../../core/realtime/foreground_realtime_refresh.dart';
 import '../data/demo_incident_queue.dart';
 import '../data/technician_incident_store.dart';
 import '../models/technician_task.dart';
@@ -17,7 +18,7 @@ class TechnicianWorkController extends ChangeNotifier {
   bool _loading = false;
   bool _loadFailed = false;
   bool _refreshing = false;
-  Timer? _timer;
+  ForegroundRealtimeRefresh? _realtime;
   int _revision = 0;
 
   bool get loading => _loading;
@@ -28,12 +29,10 @@ class TechnicianWorkController extends ChangeNotifier {
   void start({required bool Function() isWorkVisible}) {
     if (store == null) return;
     unawaited(refresh());
-    _timer = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
-          isWorkVisible()) {
-        unawaited(refresh(silent: true));
-      }
-    });
+    _realtime ??= store?.watchChanges(() {
+      _revision++;
+      return refresh(silent: true);
+    }, isVisible: isWorkVisible);
   }
 
   Future<void> refresh({bool silent = false}) async {
@@ -74,7 +73,7 @@ class TechnicianWorkController extends ChangeNotifier {
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _realtime?.dispose();
     _disposed = true;
     super.dispose();
   }

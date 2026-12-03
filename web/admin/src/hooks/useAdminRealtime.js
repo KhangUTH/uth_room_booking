@@ -10,15 +10,31 @@ export default function useAdminRealtime() {
         if (!supabase) return;
         let active = true;
         let connected = false;
-        const refresh = (source) => setRevisions((current) => ({
-            ...current,
-            [source]: (current[source] ?? 0) + 1,
-        }));
+        let refreshTimer;
+        const pending = new Set();
+        function refresh(source) {
+            if (!active) return;
+            pending.add(source);
+            if (refreshTimer !== undefined || document.visibilityState !== "visible") return;
+            refreshTimer = setTimeout(() => {
+                refreshTimer = undefined;
+                if (!active || document.visibilityState !== "visible") return;
+                const sources = pending.has("all") ? ["all"] : [...pending];
+                pending.clear();
+                setRevisions((current) => {
+                    const next = { ...current };
+                    for (const key of sources) next[key] = (next[key] ?? 0) + 1;
+                    return next;
+                });
+            }, 180);
+        }
+        const refreshWhenVisible = () => {
+            if (document.visibilityState === "visible") refresh("all");
+        };
         let channel;
         const subscribeTimer = setTimeout(() => {
             channel = supabase.channel("uth-admin-bookings", { config: { private: true } })
                 .on("broadcast", { event: "booking_changed" }, () => {
-                    if (!active) return;
                     refresh("bookings");
                 })
                 .on("broadcast", { event: "admin_data_changed" }, ({ payload }) => {
@@ -31,12 +47,17 @@ export default function useAdminRealtime() {
                 });
         }, 0);
         const fallback = setInterval(() => {
-            if (!connected && document.visibilityState === "visible") refresh("all");
+            if (!connected && navigator.onLine) refreshWhenVisible();
         }, 15000);
+        document.addEventListener("visibilitychange", refreshWhenVisible);
+        window.addEventListener("online", refreshWhenVisible);
         return () => {
             active = false;
             clearTimeout(subscribeTimer);
+            clearTimeout(refreshTimer);
             clearInterval(fallback);
+            document.removeEventListener("visibilitychange", refreshWhenVisible);
+            window.removeEventListener("online", refreshWhenVisible);
             if (channel) void supabase.removeChannel(channel);
         };
     }, []);

@@ -14,13 +14,18 @@ import '../../features/booking/data/sample_booking_data.dart';
 import '../../features/booking/models/booking.dart';
 import '../../features/booking/presentation/schedule_view.dart';
 import '../../features/ai_chat/controllers/chat_controller.dart';
+import '../../features/ai_chat/data/chat_repository.dart';
+import '../../features/ai_chat/data/lab_help_chat_repository.dart';
 import '../../features/ai_chat/data/mock_chat_repository.dart';
+import '../../features/ai_chat/data/room_availability_chat_repository.dart';
 import '../../features/ai_chat/data/technician_chat_repository.dart';
+import '../../features/ai_chat/data/uth_campus_chat_repository.dart';
 import '../../features/ai_chat/presentation/chat_screen.dart';
 import '../../features/ai_chat/widgets/chat_avatar.dart';
 import '../../features/home/presentation/home_dashboard.dart';
 import '../../features/incident_report/presentation/incident_report_view.dart';
 import '../../features/incident_report/data/incident_report_store.dart';
+import '../../features/incident_report/models/incident_report.dart';
 import '../../features/notifications/data/notice_store.dart';
 import '../../features/notifications/data/sample_notices.dart';
 import '../../features/notifications/models/app_notice.dart';
@@ -85,6 +90,7 @@ class MainShell extends StatefulWidget {
   final NoticeStore? noticeStore;
   final TechnicianIncidentStore? technicianIncidentStore;
   final MaintenanceProposalController? maintenanceController;
+  final ChatRepository Function(ChatRepository)? connectChat;
 
   const MainShell({
     super.key,
@@ -103,6 +109,7 @@ class MainShell extends StatefulWidget {
     this.noticeStore,
     this.technicianIncidentStore,
     this.maintenanceController,
+    this.connectChat,
   });
 
   @override
@@ -111,7 +118,8 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> {
   _ShellTab _selectedTab = _ShellTab.home;
-  ({BookingCategory category, int sequence})? _bookingCategoryRequest;
+  ({BookingCategory category, int sequence, BookingSlot? slot})?
+  _bookingCategoryRequest;
   final _readNotices = <int>{};
   final _savedNotices = <int>{};
   ChatController? _chat;
@@ -254,7 +262,11 @@ class _MainShellState extends State<MainShell> {
     if (mounted && store == null) setState(() {});
   }
 
-  void _selectTab(_ShellTab tab, {BookingCategory? bookingCategory}) {
+  void _selectTab(
+    _ShellTab tab, {
+    BookingCategory? bookingCategory,
+    BookingSlot? slot,
+  }) {
     if (tab == _ShellTab.work) _workController.refresh();
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
@@ -263,6 +275,7 @@ class _MainShellState extends State<MainShell> {
         _bookingCategoryRequest = (
           category: bookingCategory,
           sequence: (_bookingCategoryRequest?.sequence ?? 0) + 1,
+          slot: slot,
         );
       }
       _showTechnicianAssets = false;
@@ -375,6 +388,9 @@ class _MainShellState extends State<MainShell> {
                       queue: _incidentQueue,
                       store: widget.incidentStore,
                       loadCourses: widget.bookingStore?.courses,
+                      draft: _reportDraft,
+                      onDraftSubmitted: () =>
+                          setState(() => _reportDraft = null),
                       active: _selectedTab == _ShellTab.reports,
                     ),
                   ),
@@ -470,28 +486,67 @@ class _MainShellState extends State<MainShell> {
     ]);
   }
 
+  IncidentReportDraft? _reportDraft;
+
   Future<void> _openChat() async {
-    final controller = _chat ??= ChatController(
-      _isTechnician
-          ? TechnicianChatRepository(
-              loadJobs:
-                  widget.technicianIncidentStore?.jobs ??
-                  () async => _workController.jobs,
-            )
-          : MockChatRepository(loadSchedule: _bookings.answerScheduleQuestion),
-    );
-    final destination = await Navigator.of(context).push<ChatDestination>(
+    final controller = _chat ??= _createChatController();
+    final destination = await Navigator.of(context).push<Object>(
       MaterialPageRoute(
         builder: (_) => ChatScreen(
           name: widget.name,
           controller: controller,
           isTechnician: _isTechnician,
+          live: widget.connectChat != null,
         ),
       ),
     );
     if (!mounted) return;
+    if (destination case final BookingSlot slot) {
+      _selectTab(
+        _ShellTab.schedule,
+        bookingCategory: BookingCategory.rooms,
+        slot: slot,
+      );
+    }
     if (destination == ChatDestination.schedule) _openMySchedule();
+    if (destination == ChatDestination.rooms) {
+      _selectTab(_ShellTab.schedule, bookingCategory: BookingCategory.rooms);
+    }
+    if (destination case final IncidentReportDraft draft) {
+      _reportDraft = draft;
+      _selectTab(_ShellTab.reports);
+    }
     if (destination == ChatDestination.reports) _selectTab(_ShellTab.reports);
+  }
+
+  ChatController _createChatController() {
+    final local = _isTechnician
+        ? TechnicianChatRepository(
+            loadJobs:
+                widget.technicianIncidentStore?.jobs ??
+                () async => _workController.jobs,
+          )
+        : MockChatRepository(
+            loadSchedule: _bookings.answerScheduleQuestion,
+            loadBookingForSlot: _bookings.findBookingForSlot,
+            loadScheduleForDate: (date) => _bookings.answerScheduleQuestion(
+              ScheduleQuestion.today,
+              date: date,
+            ),
+            demo: widget.connectChat == null,
+          );
+    final catalogLoader = widget.loadCatalog;
+    final withCampus = UthCampusChatRepository(
+      !_isTechnician && _bookings.store != null && catalogLoader != null
+          ? RoomAvailabilityChatRepository(local, _bookings, catalogLoader)
+          : local,
+    );
+    final withHelp = LabHelpChatRepository(
+      withCampus,
+      widget.role,
+      incidents: widget.incidentStore,
+    );
+    return ChatController(widget.connectChat?.call(withHelp) ?? withHelp);
   }
 
   void _openMySchedule() =>

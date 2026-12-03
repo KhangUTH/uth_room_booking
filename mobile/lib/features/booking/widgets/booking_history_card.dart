@@ -135,7 +135,8 @@ class BookingHistoryCard extends StatelessWidget {
             children: [
               _bookingMeta(
                 Icons.calendar_today_outlined,
-                MaterialLocalizations.of(context).formatCompactDate(slot.date),
+                '${slot.date.day.toString().padLeft(2, '0')}/'
+                '${slot.date.month.toString().padLeft(2, '0')}/${slot.date.year}',
               ),
               _bookingMeta(
                 Icons.schedule,

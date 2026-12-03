@@ -1,0 +1,137 @@
+import '../../auth/models/user_role.dart';
+import '../../booking/controllers/booking_controller.dart';
+import '../../incident_report/data/incident_report_store.dart';
+import '../models/chat_message.dart';
+import 'chat_repository.dart';
+
+class LabHelpChatRepository implements ChatRepository {
+  const LabHelpChatRepository(this.local, this.role, {this.incidents});
+
+  final ChatRepository local;
+  final UserRole role;
+  final IncidentReportStore? incidents;
+
+  @override
+  Future<ChatReply> replyTo(ChatMessage message) async {
+    if (message.image != null ||
+        message.room != null ||
+        message.roomSearch != null) {
+      return local.replyTo(message);
+    }
+    final text = message.text.toLowerCase();
+    if (role != UserRole.technician &&
+        RegExp(r'báo cáo|sự cố|#?sc-\d+').hasMatch(text) &&
+        RegExp(
+          r'trạng thái|tiến độ|sao rồi|ai nhận|xử lý chưa|đã xong|^#?sc-\d+[?.! ]*$',
+        ).hasMatch(text)) {
+      final store = incidents;
+      if (store == null) {
+        return const ChatReply(
+          ChatReplyType.text,
+          'Bạn có thể xem các sự cố đã gửi trong Báo cáo → Báo cáo của tôi.',
+        );
+      }
+      final code = int.tryParse(
+        RegExp(r'\bsc-(\d+)').firstMatch(text)?.group(1) ?? '',
+      );
+      final rows = await store.history();
+      final matches = code == null
+          ? rows
+          : rows.where((row) => row.report.id == code).toList();
+      if (matches.isEmpty) {
+        return const ChatReply(
+          ChatReplyType.text,
+          'Mình chưa thấy báo cáo phù hợp trong tài khoản của bạn.',
+        );
+      }
+      if (matches.length > 1) {
+        return ChatReply(
+          ChatReplyType.text,
+          [
+            'Bạn muốn xem báo cáo nào? Gửi mình mã báo cáo nhé.',
+            for (final (index, row) in matches.take(5).indexed)
+              '${index + 1}. SC-${row.report.id.toString().padLeft(4, '0')} · ${row.report.title}',
+            if (matches.length > 5)
+              '\nXem các mã còn lại trong Báo cáo của tôi.',
+          ].join('\n'),
+        );
+      }
+      final row = matches.single;
+      return ChatReply(
+        ChatReplyType.text,
+        'Báo cáo SC-${row.report.id.toString().padLeft(4, '0')} · '
+        '${row.report.title}\n${row.status.label}.\n\n'
+        'Xem chi tiết trong Báo cáo → Báo cáo của tôi.',
+      );
+    }
+
+    final asksHelp = RegExp(
+      r'hướng dẫn|làm sao|thế nào|ở đâu|bao nhiêu người|tối thiểu|cần mấy|vì sao|tại sao',
+    ).hasMatch(text);
+    if (!asksHelp) return local.replyTo(message);
+    final answer = switch (text) {
+      _ when text.contains('thông báo') =>
+        'Để nhận thông báo khi app ở nền trên Android:\n'
+            '1. Vào Cá nhân và bật Nhận thông báo.\n'
+            '2. Cho phép thông báo trong cài đặt điện thoại.\n\n'
+            'Trong app, bạn vẫn xem cập nhật qua biểu tượng chuông.',
+      _
+          when RegExp(r'hủy|huỷ').hasMatch(text) &&
+              text.contains('đăng ký') &&
+              role != UserRole.technician =>
+        'Bạn có thể hủy đăng ký đang chờ duyệt.\n'
+            '1. Vào Lịch → Của tôi và mở đăng ký.\n'
+            '2. Chọn Hủy đăng ký rồi xác nhận.',
+      _
+          when RegExp(r'báo cáo|báo sự cố').hasMatch(text) &&
+              role != UserRole.technician =>
+        'Bạn có thể gửi sự cố ngay trong tab Báo cáo.\n'
+            '1. Chọn phòng hoặc thiết bị gặp sự cố.\n'
+            '2. Mô tả sự cố và đính kèm một ảnh nếu có.\n'
+            '3. Gửi báo cáo.\n\n'
+            'Theo dõi tiến độ trong Báo cáo của tôi.',
+      _ when text.contains('bảo trì') && role == UserRole.technician =>
+        'Bạn gửi đề xuất từ Trang chủ → Đề xuất bảo trì.\n'
+            '1. Chọn phòng hoặc thiết bị.\n'
+            '2. Ghi lý do và gửi để quản trị viên xem xét.',
+      _
+          when RegExp(r'công việc|nhận việc').hasMatch(text) &&
+              role == UserRole.technician =>
+        'Bạn xử lý sự cố trong tab Công việc.\n'
+            '1. Mở một sự cố chờ nhận và chọn Nhận việc.\n'
+            '2. Khi xử lý xong, mở lại công việc và chọn Hoàn tất.',
+      _
+          when text.contains('thiết bị') &&
+              text.contains('đăng ký') &&
+              role != UserRole.technician =>
+        'Bạn đăng ký sử dụng ở Lịch → Thiết bị.\n'
+            '1. Chọn ngày, ca và thiết bị còn trống.\n'
+            '2. Xác nhận đăng ký.\n\n'
+            'Theo dõi kết quả duyệt ở Lịch → Của tôi.',
+      _
+          when role == UserRole.student &&
+              text.contains('phòng') &&
+              RegExp(r'bao nhiêu người|tối thiểu|cần mấy người')
+                  .hasMatch(text) =>
+        'Nhóm sinh viên cần ít nhất ${BookingController.minimumStudentCount} người để đăng ký phòng máy.',
+      _
+          when RegExp(r'đặt phòng|đăng ký phòng').hasMatch(text) &&
+              role == UserRole.student =>
+        'Bạn đăng ký ở Lịch → Phòng máy.\n'
+            '1. Chọn ngày, ca và phòng còn trống.\n'
+            '2. Chọn số người và xác nhận. Nhóm cần ít nhất ${BookingController.minimumStudentCount} người.\n\n'
+            'Nếu gặp lỗi, cho mình biết ngày, ca và thông báo bạn thấy nhé.',
+      _
+          when RegExp(r'đặt phòng|đăng ký phòng').hasMatch(text) &&
+              role == UserRole.teacher =>
+        'Bạn đăng ký buổi thực hành ở Lịch → Phòng máy.\n'
+            '1. Chọn ngày, ca và phòng còn trống.\n'
+            '2. Chọn lớp học phần và xác nhận.\n\n'
+            'Nếu gặp lỗi, cho mình biết phòng, ca và thông báo bạn thấy nhé.',
+      _ => null,
+    };
+    return answer == null
+        ? local.replyTo(message)
+        : ChatReply(ChatReplyType.text, answer, topic: ChatTopic.labHelp);
+  }
+}

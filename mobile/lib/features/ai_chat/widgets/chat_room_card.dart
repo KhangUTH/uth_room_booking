@@ -1,7 +1,97 @@
 import 'package:flutter/material.dart';
 
 import '../../../theme/app_colors.dart';
+import '../../booking/models/booking.dart';
 import '../models/chat_message.dart';
+
+class ChatAvailableRoomCard extends StatelessWidget {
+  const ChatAvailableRoomCard({
+    super.key,
+    required this.room,
+    required this.slot,
+    required this.onOpen,
+  });
+
+  final BookingAsset room;
+  final BookingSlot slot;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context).textTheme;
+    return Material(
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: AppColors.chatBorder),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onOpen,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 10,
+            children: [
+              Row(
+                spacing: 10,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppColors.chatTint,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(
+                      Icons.desktop_windows_outlined,
+                      size: 20,
+                      color: AppColors.chatPrimary,
+                    ),
+                  ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(room.name, style: theme.titleSmall),
+                        Text(
+                          room.detail,
+                          style: theme.bodySmall?.copyWith(
+                            color: AppColors.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const Divider(height: 1, color: AppColors.chatBorder),
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  Text(
+                    'Ca ${slot.index + 1} · ${bookingStartTimes[slot.index]} – ${bookingEndTimes[slot.index]}',
+                    style: theme.bodySmall?.copyWith(
+                      color: AppColors.chatPrimary,
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: onOpen,
+                    icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+                    label: const Text('Mở ca trong Lịch'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class ChatRoomCard extends StatelessWidget {
   const ChatRoomCard({

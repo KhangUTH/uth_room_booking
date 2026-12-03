@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:uth_room_booking/core/router/app_route.dart';
 import 'package:flutter/material.dart';
 
+import '../widgets/splash_greeting.dart';
 import '../widgets/splash_ring_painters.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -52,83 +53,105 @@ class _SplashScreenState extends State<SplashScreen>
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: Colors.white,
-    body: Stack(
-      fit: StackFit.expand,
-      children: [
-        const Align(
-          alignment: Alignment.topCenter,
-          child: Image(
-            image: AssetImage('assets/images/splash/splash_top.jpg'),
-            width: 720,
-            fit: BoxFit.contain,
-          ),
-        ),
-        const Align(
-          alignment: Alignment.bottomCenter,
-          child: Image(
-            image: AssetImage('assets/images/splash/splash_bottom.jpg'),
-            width: 720,
-            fit: BoxFit.contain,
-          ),
-        ),
-        SafeArea(
-          child: LayoutBuilder(
-            builder: (_, constraints) {
-              final width = constraints.maxWidth;
-              final height = constraints.maxHeight;
-              if (width >= 600 && width > height) {
-                final ringSize = math.min(
-                  340.0,
-                  math.min(width * .38, height * .68),
-                );
-                return Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 880),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        _logoRings(ringSize),
-                        SizedBox(width: math.min(width * .06, 48.0)),
-                        Flexible(
-                          child: Image.asset(
-                            'assets/images/splash/splash_school.jpg',
-                            width: 400,
-                            height: height * .62,
-                            fit: BoxFit.contain,
+    body: LayoutBuilder(
+      builder: (context, viewport) {
+        const bottomArtRatio = 360 / 148;
+        final bottomArtHeight = math.min(
+          math.min(viewport.maxWidth, 720.0) / bottomArtRatio,
+          viewport.maxHeight * .29,
+        );
+        final bottomClearance =
+            math.max(
+              0.0,
+              bottomArtHeight - MediaQuery.paddingOf(context).bottom,
+            ) +
+            math.min(12.0, viewport.maxHeight * .022);
+
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            const Align(
+              alignment: Alignment.topCenter,
+              child: Image(
+                image: AssetImage('assets/images/splash/splash_top.jpg'),
+                width: 720,
+                fit: BoxFit.contain,
+              ),
+            ),
+            Align(
+              alignment: Alignment.bottomCenter,
+              child: Image(
+                image: const AssetImage(
+                  'assets/images/splash/splash_bottom.jpg',
+                ),
+                width: bottomArtHeight * bottomArtRatio,
+                height: bottomArtHeight,
+                fit: BoxFit.contain,
+              ),
+            ),
+            SafeArea(
+              child: LayoutBuilder(
+                builder: (_, constraints) {
+                  final width = constraints.maxWidth;
+                  final height = constraints.maxHeight;
+                  if (width > height) {
+                    final contentHeight = math.max(
+                      0.0,
+                      height - bottomClearance,
+                    );
+                    final ringSize = math.min(
+                      340.0,
+                      math.min(width * .38, contentHeight * .68),
+                    );
+                    return Padding(
+                      padding: EdgeInsets.only(bottom: bottomClearance),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 880),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              _logoRings(ringSize),
+                              SizedBox(width: math.min(width * .06, 48.0)),
+                              Flexible(
+                                child: SplashGreeting(
+                                  width: 400,
+                                  height: contentHeight * .62,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                      ],
-                    ),
-                  ),
-                );
-              }
-
-              final ringSize = math.min(
-                360.0,
-                math.min(width * .82, height * .46),
-              );
-              return Column(
-                children: [
-                  SizedBox(height: height * .10),
-                  _logoRings(ringSize),
-                  SizedBox(height: height * .03),
-                  Expanded(
-                    child: Padding(
-                      padding: EdgeInsets.only(bottom: height * .08),
-                      child: Image.asset(
-                        'assets/images/splash/splash_school.jpg',
-                        width: math.min(460.0, width * .90),
-                        fit: BoxFit.contain,
-                        alignment: Alignment.bottomCenter,
                       ),
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-        ),
-      ],
+                    );
+                  }
+
+                  final ringSize = math.min(
+                    360.0,
+                    math.min(width * .82, height * .46),
+                  );
+                  return Column(
+                    children: [
+                      SizedBox(height: height * .10),
+                      _logoRings(ringSize),
+                      SizedBox(height: height * .03),
+                      Expanded(
+                        child: Padding(
+                          padding: EdgeInsets.only(bottom: bottomClearance),
+                          child: SplashGreeting(
+                            width: math.min(460.0, width * .90),
+                            alignment: Alignment.bottomCenter,
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ],
+        );
+      },
     ),
   );
 

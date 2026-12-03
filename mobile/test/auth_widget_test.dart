@@ -17,6 +17,7 @@ import 'package:uth_room_booking/features/auth/models/user_role.dart';
 import 'package:uth_room_booking/features/auth/presentation/login_page.dart';
 import 'package:uth_room_booking/features/auth/widgets/technician_login_sheet.dart';
 import 'package:uth_room_booking/features/splash/presentation/splash_screen.dart';
+import 'package:uth_room_booking/features/splash/widgets/splash_greeting.dart';
 import 'package:uth_room_booking/features/technician/data/demo_incident_queue.dart';
 import 'package:uth_room_booking/features/technician/widgets/technician_task_card.dart';
 import 'package:uth_room_booking/main.dart';
@@ -175,6 +176,9 @@ void main() {
         'https://example.com',
         'test-key',
         authOptions: const AuthClientOptions(autoRefreshToken: false),
+        realtimeClientOptions: const RealtimeClientOptions(
+          disconnectOnEmptyChannelsAfter: Duration.zero,
+        ),
         httpClient: MockClient(
           (request) async => request.url.path.endsWith('/logout')
               ? http.Response('', 204)
@@ -210,6 +214,7 @@ void main() {
     expect(find.byType(LoginPage), findsOneWidget);
     expect(navigator.canPop(), isFalse);
     await unmountApp(tester);
+    await tester.pump(const Duration(seconds: 7));
   });
 
   testWidgets('không đóng bảng kỹ thuật viên khi đang xác thực', (
@@ -354,6 +359,7 @@ void main() {
       );
       for (final size in const [
         Size(320, 568),
+        Size(390, 844),
         Size(568, 320),
         Size(800, 1280),
         Size(1280, 800),
@@ -361,7 +367,13 @@ void main() {
         await tester.binding.setSurfaceSize(size);
         await tester.pumpWidget(screen);
         final logo = tester.getRect(artwork('logo.jpg'));
-        final school = tester.getRect(artwork('splash_school.jpg'));
+        final bottomArt = tester.getRect(artwork('splash_bottom.jpg'));
+        final school = tester.getRect(
+          find.descendant(
+            of: find.byType(SplashGreeting),
+            matching: find.byType(CustomPaint),
+          ),
+        );
         final bounds = Offset.zero & size;
         for (final rect in [logo, school]) {
           expect(rect.left, greaterThanOrEqualTo(bounds.left));
@@ -370,6 +382,7 @@ void main() {
           expect(rect.bottom, lessThanOrEqualTo(bounds.bottom));
         }
         expect(logo.overlaps(school), isFalse);
+        expect(school.bottom, lessThan(bottomArt.top));
         expect(tester.takeException(), isNull);
       }
       await unmountApp(tester);

@@ -1,11 +1,23 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/realtime/foreground_realtime_refresh.dart';
 import '../models/booking.dart';
 
 class BookingStore {
   BookingStore(this._client);
 
   final SupabaseClient _client;
+
+  ForegroundRealtimeRefresh watchChanges(
+    Future<void> Function() refresh, {
+    required bool Function() isVisible,
+  }) => ForegroundRealtimeRefresh(
+    _client,
+    'uth-mobile-bookings',
+    refresh: refresh,
+    pollWhen: isVisible,
+    fallbackInterval: const Duration(seconds: 8),
+  )..start();
 
   static DateTime get campusNow =>
       DateTime.now().toUtc().add(const Duration(hours: 7));
@@ -41,11 +53,43 @@ class BookingStore {
   }
 
   Future<List<({String id, Booking booking})>> history() async {
+    final owner = _client.auth.currentUser?.id;
+    if (owner == null) return [];
     final rows = await _client
         .from('bookings')
         .select(_bookingFields)
+        .eq('user_id', owner)
         .order('created_at')
         .order('id')
+        .timeout(const Duration(seconds: 10));
+    return [for (final row in rows) _decode(row)];
+  }
+
+  Future<List<({String id, Booking booking})>> bookingsOn(DateTime day) async {
+    final owner = _client.auth.currentUser?.id;
+    if (owner == null) return [];
+    final nextDay = DateTime(day.year, day.month, day.day + 1);
+    final rows = await _client
+        .from('bookings')
+        .select(_bookingFields)
+        .eq('user_id', owner)
+        .gte('start_time', _timestamp(day, '00:00'))
+        .lt('start_time', _timestamp(nextDay, '00:00'))
+        .order('start_time')
+        .timeout(const Duration(seconds: 10));
+    return [for (final row in rows) _decode(row)];
+  }
+
+  Future<List<({String id, Booking booking})>> upcomingBookings() async {
+    final owner = _client.auth.currentUser?.id;
+    if (owner == null) return [];
+    final rows = await _client
+        .from('bookings')
+        .select(_bookingFields)
+        .eq('user_id', owner)
+        .gt('start_time', DateTime.now().toUtc().toIso8601String())
+        .inFilter('status', ['pending', 'approved'])
+        .order('start_time')
         .timeout(const Duration(seconds: 10));
     return [for (final row in rows) _decode(row)];
   }

@@ -62,6 +62,49 @@ class _RetryReportStore extends IncidentReportStore {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets('UTH AI mở form báo cáo thật và điền mô tả', (tester) async {
+    await useMobileScreen(tester);
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    final client = (await tester.runAsync(
+      () async => SupabaseClient(
+        'https://example.supabase.co',
+        'test-key',
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+      ),
+    ))!;
+    addTearDown(() => tester.runAsync(client.dispose));
+    final store = _RetryReportStore(client);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MainShell(
+          name: 'Người báo cáo',
+          id: 'Test01',
+          role: UserRole.student,
+          connectChat: (local) => local,
+          incidentStore: store,
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.byTooltip('Mở UTH AI'));
+    await tester.pumpAndSettle();
+    const problem = 'Máy số 2 bị hư';
+    await tester.enterText(find.byType(TextField), problem);
+    await tester.pump();
+    await tester.tap(find.byTooltip('Gửi câu hỏi'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.ensureVisible(find.text('Kiểm tra báo cáo'));
+    await tester.tap(find.text('Kiểm tra báo cáo'));
+    await tester.pumpAndSettle();
+
+    expect(find.text(problem), findsOneWidget);
+    expect(find.text('Gửi báo cáo mẫu'), findsNothing);
+    expect(store.attempts, isEmpty);
+  });
+
   for (final role in [UserRole.student, UserRole.teacher]) {
     testWidgets('lọc phòng máy trong báo cáo của ${role.name}', (tester) async {
       await useMobileScreen(tester);
