@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:speech_to_text/speech_recognition_error.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
+import '../models/booking_asset_mention.dart';
+
 typedef ChatVoiceResult = ({String text, bool shouldSend});
 
 class ChatVoiceInput {
@@ -25,6 +27,42 @@ class ChatVoiceInput {
   bool _released = false;
   bool _disposed = false;
   int _request = 0;
+
+  static final _misheardNoon = RegExp(
+    r'(?<![\p{L}\p{N}])((?:ca|buổi|buoi)\s+)(chưa|chua)(?![\p{L}\p{N}])',
+    caseSensitive: false,
+    unicode: true,
+  );
+  static final _noonContinuation = RegExp(
+    r'^(?:$|(?:nay|mai|ngay|thu|chu nhat|thi sao|thi the nao|con phong|'
+    r'con thiet bi|co phong|co thiet bi|cho nhom|ban hay)\b)',
+  );
+  static final _shiftLead = RegExp(
+    r'(?:^| )(?:con|vay|(?:ngay |hom )?(?:mai|nay|mot|kia)|'
+    r'cho (?:minh|toi|em) xem|(?:muon|can)(?: xem| dat| chon)?)$',
+  );
+  static final _bookingRequest = RegExp(
+    r'\b(?:muon|can|xin) (?:dat|dang ky|chon|xem)\b',
+  );
+  static final _shiftLocation = RegExp(r'\b(?:vao|phong may|thiet bi)$');
+
+  static String _correctNoon(String transcript) => transcript.replaceAllMapped(
+    _misheardNoon,
+    (match) {
+      final before = normalizeBookingQuestion(
+        transcript.substring(0, match.start),
+      );
+      final after = normalizeBookingQuestion(transcript.substring(match.end));
+      final namesShift =
+          before.isEmpty ||
+          _shiftLead.hasMatch(before) ||
+          (_shiftLocation.hasMatch(before) && _bookingRequest.hasMatch(before));
+      if (!namesShift || !_noonContinuation.hasMatch(after)) return match[0]!;
+      final word = match[2]!;
+      final corrected = word[0] == 'C' ? 'Trưa' : 'trưa';
+      return '${match[1]}$corrected';
+    },
+  );
 
   void start() {
     if (_starting != null || _disposed) return;
@@ -94,7 +132,9 @@ class ChatVoiceInput {
           if (_disposed || request != _request) return;
           notifyListening();
           final words = result.recognizedWords.trim();
-          if (words.isNotEmpty) _words = words;
+          if (words.isNotEmpty) {
+            _words = result.finalResult ? _correctNoon(words) : words;
+          }
           if (result.finalResult && _finalResult?.isCompleted == false) {
             _shouldSend = _released && words.isNotEmpty;
             _finalResult!.complete();

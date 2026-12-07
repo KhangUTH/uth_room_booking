@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Slidebar from "../components/Slidebar/Slidebar.jsx";
 import TopBar from "../components/TopBar/TopBar.jsx";
 import { Outlet } from "react-router-dom";
@@ -18,7 +19,9 @@ function MainLayoutAdmin({ children }) {
             <main className="main-content">
 
                 <TopBar bookingRevision={`${revisions.all ?? 0}:${revisions.bookings ?? 0}`} />
-                {children ?? <Outlet context={revisions} />}
+                <Suspense fallback={<p className="content" role="status">Đang mở trang…</p>}>
+                    {children ?? <Outlet context={revisions} />}
+                </Suspense>
                 
             </main>
         </div>

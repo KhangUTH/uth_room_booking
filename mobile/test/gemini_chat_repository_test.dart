@@ -198,12 +198,12 @@ void main() {
       expect(saved, isEmpty);
       expect(await const FlutterSecureStorage().readAll(), isNotEmpty);
       expect(first.currentTitle, 'Đơn H509 hôm nay');
-      first.dispose();
+      first.close();
 
       online = true;
       final reopenedStore = ChatHistoryStore(client, 'chat-user');
       final reopened = ChatController(repository, historyStore: reopenedStore);
-      addTearDown(reopened.dispose);
+      addTearDown(reopened.close);
       expect(reopened.messages, isEmpty);
       expect(await reopenedStore.flush(), isTrue);
       expect((await reopenedStore.history()).items, hasLength(1));
@@ -546,7 +546,7 @@ void main() {
     ].join('\n');
     final repository = _PendingRepository();
     final controller = ChatController(repository);
-    addTearDown(controller.dispose);
+    addTearDown(controller.close);
     controller.send('UTH có những ngành nào?');
     await tester.pumpWidget(
       MaterialApp(
@@ -599,7 +599,7 @@ void main() {
       );
       final repository = _PendingRepository();
       final controller = ChatController(repository);
-      addTearDown(controller.dispose);
+      addTearDown(controller.close);
       controller.send('UTH có bao nhiêu ngành?');
       repository.reply.complete(
         ChatReply(
@@ -648,7 +648,7 @@ void main() {
   ) async {
     final repository = _PendingRepository();
     final controller = ChatController(repository);
-    addTearDown(controller.dispose);
+    addTearDown(controller.close);
     await tester.pumpWidget(
       MaterialApp(
         home: ChatScreen(
@@ -714,7 +714,7 @@ void main() {
   test('keeps room context after an intermediate clarification', () async {
     final repository = _ContextRepository();
     final controller = ChatController(repository);
-    addTearDown(controller.dispose);
+    addTearDown(controller.close);
     for (final text in ['Tìm phòng cho 15 người', 'Ca gì ấy?', 'Vậy ca trưa']) {
       controller.send(text);
       await Future<void>.delayed(Duration.zero);
@@ -839,7 +839,7 @@ void main() {
         MockChatRepository(loadSchedule: (_) async => []),
       ),
     );
-    addTearDown(controller.dispose);
+    addTearDown(controller.close);
 
     Future<void> sendAndWait(String text) async {
       controller.send(text);
@@ -1181,6 +1181,79 @@ void main() {
     expect(limited.text, contains('hỏi khá nhanh'));
   });
 
+  test('backs off when Gemini limits public lookups', () async {
+    var requests = 0;
+    final client = SupabaseClient(
+      'https://example.supabase.co',
+      'test-key',
+      httpClient: MockClient((_) async {
+        requests++;
+        return http.Response(
+          '{"upstream":true,"retryAfterSeconds":120}',
+          429,
+          headers: {'Content-Type': 'application/json'},
+        );
+      }),
+    );
+    addTearDown(client.dispose);
+    final repository = GeminiChatRepository(
+      client,
+      MockChatRepository(loadSchedule: (_) async => []),
+    );
+    for (var i = 0; i < 2; i++) {
+      final reply = await repository.replyTo(
+        ChatMessage('Hiệu trưởng UTH là ai?'),
+      );
+      expect(reply.type, ChatReplyType.error);
+      expect(reply.text, contains('giới hạn lượt tra cứu'));
+    }
+    expect(requests, 1);
+  });
+
+  test(
+    'keeps the requested catalog year after reopening a conversation',
+    () async {
+      final client = SupabaseClient(
+        'https://example.supabase.co',
+        'test-key',
+        httpClient: MockClient((request) async {
+          final body = jsonDecode(request.body) as Map;
+          expect(body['previousCatalogYear'], 2027);
+          expect(body['previousTopic'], 'universityMajors');
+          return http.Response(
+            '{"intent":"public_insufficient","topic":"universityMajors","catalogYear":2028}',
+            200,
+            headers: {'Content-Type': 'application/json'},
+          );
+        }),
+      );
+      addTearDown(client.dispose);
+      final previous = ChatMessage('UTH có bao nhiêu ngành khóa 2027?')
+        ..reply = const ChatReply(
+          ChatReplyType.text,
+          'Danh mục khóa 2027.',
+          topic: ChatTopic.universityMajors,
+          catalogYear: 2027,
+        );
+      final restored = ChatHistoryEntry.decode(
+        ChatHistoryEntry.encode(previous),
+      );
+      final repository = GeminiChatRepository(
+        client,
+        MockChatRepository(loadSchedule: (_) async => []),
+      );
+      final reply = await repository.replyTo(
+        ChatMessage(
+          'Khóa 2028 thì sao?',
+          previousTopic: restored.followUpTopic,
+          previousCatalogYear: restored.followUpCatalogYear,
+        ),
+      );
+      expect(reply.text, contains('khóa 2028'));
+      expect(reply.catalogYear, 2028);
+    },
+  );
+
   test('routes a Gemini campus intent to the public UTH catalog', () async {
     final client = SupabaseClient(
       'https://example.supabase.co',
@@ -1210,6 +1283,86 @@ void main() {
     expect(reply.type, ChatReplyType.text);
     expect(reply.text, startsWith('UTH có 5 cơ sở:'));
     expect(reply.text.split('\n'), hasLength(6));
+  });
+
+  test('routes equipment mentioned in a UTH curriculum question', () async {
+    final questions = <String>[];
+    final client = SupabaseClient(
+      'https://example.supabase.co',
+      'test-key',
+      httpClient: MockClient((request) async {
+        questions.add(jsonDecode(request.body)['message'] as String);
+        return http.Response(
+          '{"intent":"university_it_programs"}',
+          200,
+          headers: {'Content-Type': 'application/json'},
+        );
+      }),
+    );
+    addTearDown(client.dispose);
+    final repository = GeminiChatRepository(
+      client,
+      LabHelpChatRepository(
+        UthCampusChatRepository(
+          MockChatRepository(loadSchedule: (_) async => []),
+        ),
+        UserRole.student,
+      ),
+    );
+    final help = await repository.replyTo(
+      ChatMessage('Đăng ký sử dụng thiết bị thế nào?'),
+    );
+    expect(help.text, contains('Thiết bị'));
+    expect(questions, isEmpty);
+
+    for (final question in [
+      'Ngành CNTT ở UTH có học về thiết bị IoT không?',
+      'Nganh CNTT o UTH co hoc ve thiet bi IoT khong?',
+    ]) {
+      final reply = await repository.replyTo(ChatMessage(question));
+      expect(questions.last, question);
+      expect(reply.text, contains('chưa xác minh được thông tin môn học'));
+      expect(reply.sources.single.url.host, 'daotao.ut.edu.vn');
+    }
+  });
+
+  test('keeps the requested IT cohort in the public fallback', () async {
+    var status = 200;
+    var requests = 0;
+    final client = SupabaseClient(
+      'https://example.supabase.co',
+      'test-key',
+      httpClient: MockClient((_) async {
+        requests++;
+        return http.Response(
+          status == 200 ? '{"intent":"university_it_programs"}' : '{}',
+          status,
+          headers: {'Content-Type': 'application/json'},
+        );
+      }),
+    );
+    addTearDown(client.dispose);
+    final repository = GeminiChatRepository(
+      client,
+      UthCampusChatRepository(
+        MockChatRepository(loadSchedule: (_) async => []),
+      ),
+    );
+    final current = await repository.replyTo(
+      ChatMessage('Chương trình đào tạo ngành CNTT khóa 2026 của UTH?'),
+    );
+    expect(current.text, contains('chương trình tiên tiến'));
+
+    for (final responseStatus in [200, 503]) {
+      status = responseStatus;
+      final reply = await repository.replyTo(
+        ChatMessage('Ngành CNTT khóa 2025 học môn gì?'),
+      );
+      expect(reply.text, contains('chương trình CNTT khóa 2025'));
+      expect(reply.text, isNot(contains('2026')));
+      expect(reply.sources.single.url.host, 'daotao.ut.edu.vn');
+    }
+    expect(requests, 3);
   });
 
   test('keeps UTH Lab introductions and short follow-ups on the app', () async {

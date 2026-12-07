@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../auth/models/user_role.dart';
 import '../../notifications/data/notice_store.dart';
 import '../data/profile_contact_store.dart';
+import '../controllers/profile_cubit.dart';
 import '../widgets/edit_profile_dialog.dart';
 import '../widgets/profile_sections.dart';
 import 'profile_support_page.dart';
@@ -38,91 +39,31 @@ class ProfileView extends StatefulWidget {
 }
 
 class _ProfileViewState extends State<ProfileView> {
-  bool _notifications = false;
-  bool _savingNotificationPreference = true;
-  String _email = '';
-  String _phone = '';
-  bool _phoneLoaded = false;
-  bool _updatingProfile = false;
+  late final _profile = ProfileCubit(
+    contactStore: widget.contactStore,
+    noticeStore: NoticeStore.supportsPush ? widget.noticeStore : null,
+    preferenceKey: NoticeStore.pushKey(widget.role.name, widget.id),
+  );
 
   @override
   void initState() {
     super.initState();
-    _loadNotificationPreference();
-    if (widget.contactStore != null) _loadPhone();
+    _profile.loadPushPreference();
+    if (widget.contactStore != null) _profile.loadPhone();
   }
 
-  String get _notificationPreferenceKey =>
-      NoticeStore.pushKey(widget.role.name, widget.id);
-
-  bool get _canSetPush =>
-      NoticeStore.supportsPush && widget.noticeStore != null;
-
-  bool get _canChangePush => _canSetPush && !_savingNotificationPreference;
-
-  Future<void> _loadNotificationPreference() async {
-    if (!_canSetPush) return;
-    try {
-      final enabled = await SharedPreferencesAsync().getBool(
-        _notificationPreferenceKey,
-      );
-      if (mounted) setState(() => _notifications = enabled ?? false);
-    } catch (_) {
-      // Leave notifications disabled when there is no readable preference.
-    } finally {
-      if (mounted) setState(() => _savingNotificationPreference = false);
-    }
+  @override
+  void dispose() {
+    _profile.close();
+    super.dispose();
   }
+
+  bool get _canChangePush =>
+      _profile.noticeStore != null && !_profile.state.push.saving;
 
   Future<void> _setNotificationPreference(bool enabled) async {
-    if (!_canChangePush || enabled == _notifications) return;
-    final previous = _notifications;
-    setState(() {
-      _notifications = enabled;
-      _savingNotificationPreference = true;
-    });
-    var applied = false;
-    try {
-      applied = await widget.noticeStore?.setPushEnabled(enabled) == true;
-      if (!applied) {
-        if (mounted) {
-          _showProfileError('Hãy cấp quyền thông báo trong cài đặt thiết bị.');
-        }
-        return;
-      }
-      await SharedPreferencesAsync().setBool(
-        _notificationPreferenceKey,
-        enabled,
-      );
-    } catch (_) {
-      if (mounted) _showProfileError('Không lưu được tùy chọn thông báo.');
-    } finally {
-      if (mounted) {
-        setState(() {
-          if (!applied) _notifications = previous;
-          _savingNotificationPreference = false;
-        });
-      }
-    }
-  }
-
-  Future<bool> _loadPhone() async {
-    final store = widget.contactStore;
-    if (store == null) return true;
-    setState(() => _updatingProfile = true);
-    try {
-      final phone = await store.loadPhone();
-      if (!mounted) return false;
-      setState(() {
-        _phone = phone;
-        _phoneLoaded = true;
-      });
-      return true;
-    } catch (_) {
-      return false;
-    } finally {
-      if (mounted) setState(() => _updatingProfile = false);
-    }
+    final error = await _profile.setPushPreference(enabled);
+    if (mounted && error != null) _showProfileError(error);
   }
 
   void _showProfileError(String message) {
@@ -137,7 +78,7 @@ class _ProfileViewState extends State<ProfileView> {
   };
 
   Future<void> _editProfile() async {
-    if (!_phoneLoaded && !await _loadPhone()) {
+    if (!_profile.state.contact.loaded && !await _profile.loadPhone()) {
       if (mounted) {
         _showProfileError('Không tải được số điện thoại. Vui lòng thử lại.');
       }
@@ -147,16 +88,13 @@ class _ProfileViewState extends State<ProfileView> {
     final store = widget.contactStore;
     final changes = await showEditProfileDialog(
       context,
-      initialEmail: widget.accountEmail ?? _email,
-      initialPhone: _phone,
+      initialEmail: widget.accountEmail ?? _profile.state.contact.email,
+      initialPhone: _profile.state.contact.phone,
       emailReadOnly: widget.accountEmail != null,
       onSavePhone: store?.savePhone,
     );
     if (changes == null || !mounted) return;
-    setState(() {
-      _email = changes.email;
-      _phone = changes.phone;
-    });
+    _profile.updateContact(changes.email, changes.phone);
   }
 
   Future<void> _confirmLogout() async {
@@ -192,14 +130,19 @@ class _ProfileViewState extends State<ProfileView> {
   }
 
   @override
-  Widget build(BuildContext context) => ListView(
+  Widget build(BuildContext context) => BlocBuilder<ProfileCubit, ProfileState>(
+    bloc: _profile,
+    builder: (_, _) => _buildProfile(),
+  );
+
+  Widget _buildProfile() => ListView(
     padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
     children: [
       Row(
         children: [
           const Expanded(child: ProfileSectionTitle('Thông tin cá nhân')),
           TextButton.icon(
-            onPressed: _updatingProfile ? null : _editProfile,
+            onPressed: _profile.state.contact.loading ? null : _editProfile,
             icon: const Icon(Icons.edit_outlined, size: 15),
             label: const Text('Chỉnh sửa'),
             style: TextButton.styleFrom(foregroundColor: AppColors.primary),
@@ -211,8 +154,16 @@ class _ProfileViewState extends State<ProfileView> {
           _info(Icons.badge_outlined, _idLabel, widget.id),
           if (widget.role != UserRole.technician)
             _info(Icons.apartment_outlined, 'Khoa', widget.faculty ?? ''),
-          _info(Icons.mail_outline, 'Email', widget.accountEmail ?? _email),
-          _info(Icons.phone_outlined, 'Số điện thoại', _phone),
+          _info(
+            Icons.mail_outline,
+            'Email',
+            widget.accountEmail ?? _profile.state.contact.email,
+          ),
+          _info(
+            Icons.phone_outlined,
+            'Số điện thoại',
+            _profile.state.contact.phone,
+          ),
         ],
       ),
       const SizedBox(height: 16),
@@ -224,13 +175,13 @@ class _ProfileViewState extends State<ProfileView> {
             icon: Icons.notifications_none,
             title: 'Nhận thông báo',
             trailing: Switch(
-              value: _notifications,
+              value: _profile.state.push.enabled,
               activeThumbColor: Colors.white,
               activeTrackColor: AppColors.primary,
               onChanged: _canChangePush ? _setNotificationPreference : null,
             ),
             onTap: _canChangePush
-                ? () => _setNotificationPreference(!_notifications)
+                ? () => _setNotificationPreference(!_profile.state.push.enabled)
                 : null,
           ),
           ProfileRow(

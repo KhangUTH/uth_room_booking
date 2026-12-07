@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createClient } from '@supabase/supabase-js';
+import { createAdminRefreshQueue } from '../src/lib/adminRefreshQueue.js';
 import { dataErrorMessage, deleteRecord, listRecords, loadReferences, recordPayload, saveRecord, searchFilter } from '../src/lib/adminData.js';
 import { validateCreateUser } from '../../../supabase/functions/admin-create-user/validation.js';
 import { countBookingsSince, listMaintenanceProposals, loadOverviewCounts, loadRecentActivity } from '../src/pages/Admin/AdminOperations/operationsData.js';
@@ -18,6 +19,42 @@ function fixture(respond) {
   });
   return { client, requests };
 }
+
+test('booking decisions and Realtime share a single refresh window', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const refreshes = [];
+  const queue = createAdminRefreshQueue((sources) => refreshes.push(sources), () => true);
+
+  queue.request('bookings'); // Confirmation of the admin decision.
+  t.mock.timers.tick(120);
+  queue.request('bookings'); // Broadcast for the same change.
+  t.mock.timers.tick(180);
+  assert.deepEqual(refreshes, [['bookings']]);
+
+  queue.request('bookings'); // A later decision, with no Broadcast.
+  t.mock.timers.tick(180);
+  assert.deepEqual(refreshes, [['bookings'], ['bookings']]);
+});
+
+test('refresh queue catches up when the tab becomes visible and cancels on disposal', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const refreshes = [];
+  let visible = false;
+  const queue = createAdminRefreshQueue((sources) => refreshes.push(sources), () => visible);
+
+  queue.request('bookings');
+  t.mock.timers.tick(180);
+  assert.deepEqual(refreshes, []);
+  visible = true;
+  queue.request('all');
+  t.mock.timers.tick(180);
+  assert.deepEqual(refreshes, [['all']]);
+
+  queue.request('bookings');
+  queue.dispose();
+  t.mock.timers.tick(180);
+  assert.deepEqual(refreshes, [['all']]);
+});
 
 test('booking bell counts submissions after the last view without downloading rows', async () => {
   const { client, requests } = fixture(() => ({ body: [], headers: { 'content-range': '*/14' } }));
@@ -175,7 +212,8 @@ test('server validation rejects unknown enum roles, weak input and strips inject
   assert.equal(validated.profile.full_name, 'Test');
   assert.equal(validated.profile.id, undefined);
   assert.equal(validated.profile.email, undefined);
-  assert.throws(() => validateCreateUser(body, ['admin']), /Vai trò/);
+  assert.throws(() => validateCreateUser(body, ['admin']), /Chỉ có thể tạo tài khoản sinh viên, giảng viên hoặc kỹ thuật viên/);
+  assert.throws(() => validateCreateUser({ ...body, profile: { ...body.profile, role: 'admin' } }, ['admin', 'student']), /Chỉ có thể tạo tài khoản sinh viên, giảng viên hoặc kỹ thuật viên/);
   assert.throws(() => validateCreateUser({ ...body, password: 'short' }, ['student']), /Mật khẩu/);
   assert.throws(() => validateCreateUser({ ...body, email: 'invalid' }, ['student']), /Email/);
 });

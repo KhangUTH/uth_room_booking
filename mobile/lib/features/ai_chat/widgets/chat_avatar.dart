@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
+import '../../../shared/widgets/uth_ai_robot.dart';
 import '../../../theme/app_colors.dart';
 
 class UthAiAvatar extends StatelessWidget {
@@ -149,10 +150,7 @@ class _ChatHeroState extends State<ChatHero> with WidgetsBindingObserver {
           child: RepaintBoundary(
             child: CustomPaint(
               foregroundPainter: _ChatBlinkPainter(_blinkPhase),
-              child: Image.asset(
-                'assets/images/ai_chat/uth_ai_glyph.png',
-                excludeFromSemantics: true,
-              ),
+              child: const UthAiRobot(),
             ),
           ),
         ),

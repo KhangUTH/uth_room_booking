@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useOutletContext, useSearchParams } from "react-router-dom";
 import DataDialog from "../../../components/AdminRecords/DataDialog.jsx";
 import Pagination from "../../../components/Pagination/Pagination.jsx";
 import { profileRoleLabels } from "../../../lib/adminData.js";
@@ -66,6 +66,7 @@ function BookingDetail({ id, onClose, onSaved }) {
 }
 
 export default function Bookings() {
+  const { requestRefresh } = useOutletContext();
   const [params, setParams] = useSearchParams();
   const initialStatus = params.get("trang-thai");
   const activeId = params.get("ma");
@@ -93,9 +94,8 @@ export default function Bookings() {
   function finishDecision(decision) {
     setNotice(decision === "approved" ? "Đã duyệt đăng ký." : "Đã từ chối đăng ký.");
     showDetail(null);
-    updateFilters({ page: 1 });
-    summary.reload();
-    listing.reload();
+    setFilters((current) => current.page === 1 ? current : { ...current, page: 1 });
+    requestRefresh("bookings");
   }
 
   return <>

@@ -13,6 +13,22 @@ enum ChatTopic {
   universityMajors,
   universityEnglishMajors,
   universityStandardAdvancedMajors,
+  labNotices,
+  labReadNotices,
+  labUnreadNotices,
+  labMaintenance;
+
+  bool get isLabNotice => switch (this) {
+    labNotices || labReadNotices || labUnreadNotices => true,
+    _ => false,
+  };
+
+  bool get isUniversityCatalog => switch (this) {
+    universityMajors ||
+    universityEnglishMajors ||
+    universityStandardAdvancedMajors => true,
+    _ => false,
+  };
 }
 
 typedef ChatSource = ({String title, Uri url});
@@ -23,6 +39,7 @@ class AvailabilitySearch {
     this.shift,
     this.people,
     this.isEquipment = false,
+    this.computerRoomsOnly = false,
     this.assetName,
   });
 
@@ -30,6 +47,7 @@ class AvailabilitySearch {
   final RoomSearchShift? shift;
   final int? people;
   final bool isEquipment;
+  final bool computerRoomsOnly;
   final String? assetName;
 }
 
@@ -71,6 +89,7 @@ class ChatReply {
     this.scheduleDay,
     this.reportNumbers = const [],
     this.campusNumber,
+    this.catalogYear,
   });
 
   final ChatReplyType type;
@@ -87,6 +106,7 @@ class ChatReply {
   final DateTime? scheduleDay;
   final List<int> reportNumbers;
   final int? campusNumber;
+  final int? catalogYear;
 }
 
 class ChatMessage {
@@ -100,6 +120,7 @@ class ChatMessage {
     this.previousTopic,
     this.previousReportNumbers = const [],
     this.previousCampusNumber,
+    this.previousCatalogYear,
     this.preferLocal = false,
   });
 
@@ -112,6 +133,7 @@ class ChatMessage {
   final ChatTopic? previousTopic;
   final List<int> previousReportNumbers;
   final int? previousCampusNumber;
+  final int? previousCatalogYear;
   final bool preferLocal;
   final _cancellation = Completer<void>();
 
@@ -137,7 +159,9 @@ class ChatMessage {
 
   ChatReply? get followUpSchedule => reply?.type == ChatReplyType.schedule
       ? reply
-      : (_keepsPriorContext ? previousSchedule : null);
+      : (_keepsPriorContext && reply?.roomSearch == null
+            ? previousSchedule
+            : null);
 
   List<int> get followUpReportNumbers {
     final reports = reply?.reportNumbers ?? const <int>[];
@@ -149,9 +173,12 @@ class ChatMessage {
   int? get followUpCampusNumber =>
       reply?.campusNumber ?? (_keepsPriorContext ? previousCampusNumber : null);
 
+  int? get followUpCatalogYear =>
+      reply?.catalogYear ?? (_keepsPriorContext ? previousCatalogYear : null);
+
   int? get requestedScheduleShift {
     final shift = RegExp(r'\bca\s*([1-4])\b')
-        .firstMatch(foldVietnamese(text))?[1];
+        .firstMatch(foldBookingShiftWords(text))?[1];
     return shift == null ? null : int.parse(shift) - 1;
   }
 
@@ -163,7 +190,7 @@ class ChatMessage {
         r'^(?:(?:vay|the|con|xem|doi sang|minh muon xem)\s+)*ca\s*[1-4]'
         r'(?:\s+(?:ngay\s+)?(?:hom nay|mai|mot|kia|\d{1,2}/\d{1,2}(?:/\d{4})?))?'
         r'(?:\s+(?:thi sao|nha|nhe|a|co gi))?[?.!… ]*$',
-      ).hasMatch(foldVietnamese(text.trim()));
+      ).hasMatch(foldBookingShiftWords(text.trim()));
 
   bool get answersBookingSelection =>
       image == null &&
@@ -175,7 +202,7 @@ class ChatMessage {
         r'\d{1,2}(?:\s*/\s*|\s+thang\s+)\d{1,2}(?:(?:\s*/\s*|\s+nam\s+)\d{4})?'
         r'|thu\s*(?:hai|ba|tu|nam|sau|bay|[2-7])|chu nhat)'
         r'(?:\s+ca\s*[1-4])?)(?:\s+(?:nha|nhe|a|thi sao))?[?.! ]*$',
-      ).hasMatch(foldVietnamese(text.trim()));
+      ).hasMatch(foldBookingShiftWords(text.trim()));
 
   bool get asksBookingStatus {
     if (image != null) return false;

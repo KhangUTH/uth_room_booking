@@ -1,35 +1,33 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../data/profile_avatar_storage.dart';
 
-class ProfileAvatarController extends ChangeNotifier {
-  ProfileAvatarController(this.storage);
+typedef ProfileAvatarState = ({ImageProvider? image, bool saving});
+
+class ProfileAvatarController extends Cubit<ProfileAvatarState> {
+  ProfileAvatarController(this.storage) : super((image: null, saving: false)) {
+    load();
+  }
 
   final ProfileAvatarStorage? storage;
-  ImageProvider? _image;
-  bool _saving = false;
-  bool _disposed = false;
-
-  ImageProvider? get image => _image;
-  bool get saving => _saving;
 
   Future<void> load() async {
     final bytes = await storage?.load();
-    if (_disposed || bytes == null || image != null) return;
-    _image = MemoryImage(bytes);
-    notifyListeners();
+    if (isClosed || bytes == null || state.image != null) return;
+    emit((image: MemoryImage(bytes), saving: state.saving));
   }
 
   Future<void> change(BuildContext context) async {
     final source = storage;
-    if (source == null || saving) return;
-    _saving = true;
-    notifyListeners();
+    if (source == null || state.saving) return;
+    emit((image: state.image, saving: true));
+    ImageProvider? selectedImage;
     try {
       final bytes = await source.pickAndSave();
-      if (!_disposed && bytes != null) _image = MemoryImage(bytes);
+      if (bytes != null) selectedImage = MemoryImage(bytes);
     } catch (_) {
-      if (!_disposed && context.mounted) {
+      if (!isClosed && context.mounted) {
         ScaffoldMessenger.of(context)
           ..removeCurrentSnackBar()
           ..showSnackBar(
@@ -39,16 +37,9 @@ class ProfileAvatarController extends ChangeNotifier {
           );
       }
     } finally {
-      if (!_disposed) {
-        _saving = false;
-        notifyListeners();
+      if (!isClosed) {
+        emit((image: selectedImage ?? state.image, saving: false));
       }
     }
-  }
-
-  @override
-  void dispose() {
-    _disposed = true;
-    super.dispose();
   }
 }

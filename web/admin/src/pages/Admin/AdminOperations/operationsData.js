@@ -8,21 +8,14 @@ export const bookingStatuses = {
   cancelled: { label: "Đã hủy", tone: "neutral" },
 };
 
-export const supportStatuses = {
-  new: { label: "Chờ phản hồi", tone: "amber" },
-  replied: { label: "Đã phản hồi", tone: "green" },
-};
-
 export const pageSize = 10;
 export const emptyPage = { rows: [], count: 0 };
 export const vietnameseNumber = new Intl.NumberFormat("vi-VN");
 export const bookingSetup = "Chưa áp dụng migration duyệt đăng ký lịch trên Supabase.";
 export const bookingTable = "uth_admin_bookings";
-export const supportTable = "support_requests";
 const maintenanceTable = "maintenance_proposals";
 const incidentTable = "incident_reports";
 const bookingColumns = "id,status,start_time,end_time,created_at,room_id,equipment_id,room_name,equipment_name,requester_name,requester_role";
-const supportColumns = "id,subject,message,reply,created_at,requester:profiles!support_requests_user_id_fkey(full_name,email)";
 const zone = "Asia/Ho_Chi_Minh";
 const dateFormat = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeZone: zone });
 const timeFormat = new Intl.DateTimeFormat("vi-VN", { hour: "2-digit", minute: "2-digit", timeZone: zone });
@@ -149,32 +142,6 @@ export async function deleteMaintenanceProposal(client, id) {
     .delete().eq("id", id).select("id").maybeSingle().abortSignal(AbortSignal.timeout(15000));
   if (error) throw error;
   if (!data) throw { userMessage: "Đề xuất không còn khả dụng hoặc bạn không có quyền xoá." };
-}
-
-export function listSupport(client, { status, search, page }, signal) {
-  let query = client.from(supportTable).select(supportColumns, { count: "exact" });
-  if (status === "new") query = query.is("reply", null);
-  if (status === "replied") query = query.not("reply", "is", null);
-  if (search.trim()) query = query.or(searchFilter(["subject", "message"], search));
-  return pageOf(query, page, signal);
-}
-
-export function countPendingSupport(client, signal) {
-  return countRows(exactCount(client, supportTable).is("reply", null), signal);
-}
-
-export async function readSupport(client, id, signal) {
-  if (!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id)) return null;
-  const { data, error } = await client.from(supportTable).select(supportColumns).eq("id", id).maybeSingle().abortSignal(signal);
-  if (error) throw error;
-  return data;
-}
-
-export async function replyToSupport(client, id, reply) {
-  const { error } = await client.from(supportTable).update({ reply }).eq("id", id).is("reply", null)
-    .select("id").single().abortSignal(AbortSignal.timeout(15000));
-  if (error?.code === "PGRST116") throw { userMessage: "Yêu cầu đã thay đổi. Hãy tải lại hộp thư để xem phản hồi hiện tại." };
-  if (error) throw error;
 }
 
 export function loadOverviewCounts(client, signal) {

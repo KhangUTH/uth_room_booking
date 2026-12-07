@@ -25,6 +25,7 @@ class ChatTurn extends StatelessWidget {
     required this.onOpenAvailability,
     required this.onOpenRooms,
     required this.onOpenReports,
+    this.onOpenActivity,
     required this.onEditIncident,
     required this.onFollowUp,
   });
@@ -39,12 +40,18 @@ class ChatTurn extends StatelessWidget {
   final ValueChanged<ChatAvailabilitySlot> onOpenAvailability;
   final VoidCallback onOpenRooms;
   final VoidCallback onOpenReports;
+  final ValueChanged<ChatTopic>? onOpenActivity;
   final ValueChanged<ChatMessage> onEditIncident;
   final ValueChanged<ChatMessage> onFollowUp;
 
   @override
   Widget build(BuildContext context) {
     final reply = message.reply;
+    final activityLabel = switch (reply?.topic) {
+      final topic? when topic.isLabNotice => 'Mở thông báo',
+      ChatTopic.labMaintenance => 'Mở đề xuất bảo trì',
+      _ => null,
+    };
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
       child: Column(
@@ -121,6 +128,17 @@ class ChatTurn extends StatelessWidget {
               ),
             if (reply.type != ChatReplyType.error)
               _replyActions(context, reply),
+            if (activityLabel != null && onOpenActivity != null)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.only(start: 32),
+                  child: TextButton(
+                    onPressed: () => onOpenActivity!(reply.topic!),
+                    child: Text(activityLabel),
+                  ),
+                ),
+              ),
             if (latest &&
                 reply.type == ChatReplyType.unknown &&
                 reply.roomSearch == null)

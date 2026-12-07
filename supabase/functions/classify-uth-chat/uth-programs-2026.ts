@@ -1,9 +1,9 @@
 // Danh mục theo khóa của Phòng Đào tạo, đối chiếu ngày 01/12/2026.
 export const catalogYear = 2026;
-export const catalogSource = {
-  title: "Danh mục ngành và chuyên ngành, khóa 2026 – Phòng Đào tạo UTH",
+export const catalogSource = (year?: number) => ({
+  title: `Danh mục ngành và chuyên ngành${year ? `, khóa ${year}` : ""} – Phòng Đào tạo UTH`,
   url: "https://daotao.ut.edu.vn/danh-sach-nganh-chuyen-nganh-dao-tao/",
-};
+});
 
 const standardAndAdvanced: [string, string[]][] = [
   ["Mạng máy tính truyền thông dữ liệu",["Mạng máy tính và truyền thông dữ liệu","Kỹ thuật thiết kế vi mạch và AI"]],
@@ -58,7 +58,7 @@ export const catalogTopics = {
 
 export type CatalogTopic = keyof typeof catalogTopics;
 
-export function catalogAnswer(majors: UthMajor[], topic: CatalogTopic, list: boolean) {
+export function catalogAnswer(majors: UthMajor[], topic: CatalogTopic, list: boolean, year: number) {
   const scope = catalogTopics[topic];
   const selected = scope === "english"
     ? majors.filter(({ englishSpecialization }) => englishSpecialization)
@@ -67,16 +67,16 @@ export function catalogAnswer(majors: UthMajor[], topic: CatalogTopic, list: boo
     : majors;
   const qualifier = scope === "english" ? " có chương trình hoàn toàn bằng tiếng Anh"
     : scope === "standard_advanced" ? " thuộc nhóm chương trình chuẩn và tiên tiến" : "";
-  const heading = `UTH có ${selected.length} ngành đại học chính quy${qualifier} cho khóa ${catalogYear}`;
+  const heading = `UTH có ${selected.length} ngành đại học chính quy${qualifier} cho khóa ${year}`;
   const wording = list
     ? `${heading}:\n\n${selected.map(({ name }, index) => `${index + 1}. ${name}`).join("\n")}`
     : `${heading}.`;
-  return { intent: "public_knowledge", wording, topic, sources: [catalogSource] };
+  return { intent: "public_knowledge", wording, topic, catalogYear: year, sources: [catalogSource(year)] };
 }
 
-export function summarizeCatalog(majors: UthMajor[]) {
+export function summarizeCatalog(majors: UthMajor[], year: number) {
   const englishMajors = majors.filter(({ englishSpecialization }) => englishSpecialization);
-  return `Danh mục của Phòng Đào tạo UTH có ${majors.length} ngành khác nhau cho khóa ${catalogYear}, ` +
+  return `Danh mục của Phòng Đào tạo UTH có ${majors.length} ngành khác nhau cho khóa ${year}, ` +
   `gộp nhóm chuẩn/tiên tiến và nhóm hoàn toàn bằng tiếng Anh. ` +
   `Có ${englishMajors.length} ngành xuất hiện trong nhóm hoàn toàn bằng tiếng Anh; các ngành này đã được tính trong tổng. ` +
   "Số này là phạm vi danh mục theo khóa; không dùng làm số mã xét tuyển hoặc số ngành của mọi bậc học. " +

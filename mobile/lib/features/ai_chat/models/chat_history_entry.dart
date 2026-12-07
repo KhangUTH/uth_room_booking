@@ -41,6 +41,7 @@ abstract final class ChatHistoryEntry {
             'schedule': _replyJson(schedule, includeText: false),
           'reports': message.previousReportNumbers,
           'campus': message.previousCampusNumber,
+          'catalogYear': message.previousCatalogYear,
         },
         if (message.reply case final reply?) 'reply': _replyJson(reply),
       });
@@ -74,6 +75,9 @@ abstract final class ChatHistoryEntry {
         previousCampusNumber: context?.containsKey('campus') == true
             ? context!['campus'] as int?
             : previousTurn?.followUpCampusNumber,
+        previousCatalogYear: context?.containsKey('catalogYear') == true
+            ? context!['catalogYear'] as int?
+            : previousTurn?.followUpCatalogYear,
       )
       ..reply = switch (data['reply']) {
         final Map<String, dynamic> reply => _replyFromJson(reply),
@@ -94,6 +98,7 @@ abstract final class ChatHistoryEntry {
       'day': day.toIso8601String().split('T').first,
     if (reply.reportNumbers.isNotEmpty) 'reports': reply.reportNumbers,
     'campus': ?reply.campusNumber,
+    'catalogYear': ?reply.catalogYear,
     if (reply.sources.isNotEmpty)
       'sources': [
         for (final source in reply.sources)
@@ -131,6 +136,7 @@ abstract final class ChatHistoryEntry {
         legacyText: data['text'] as String?,
       ),
       campusNumber: data['campus'] as int?,
+      catalogYear: data['catalogYear'] as int?,
       sources: [
         for (final source in _maps(data['sources']))
           if (Uri.tryParse(source['url'] as String) case final uri?
@@ -164,6 +170,7 @@ abstract final class ChatHistoryEntry {
     'shift': search.shift?.name,
     'people': search.people,
     'isEquipment': search.isEquipment,
+    if (search.computerRoomsOnly) 'computerRoomsOnly': true,
     'assetName': search.assetName,
   };
 
@@ -174,6 +181,7 @@ abstract final class ChatHistoryEntry {
       shift: RoomSearchShift.values.asNameMap()[value['shift']],
       people: value['people'] as int?,
       isEquipment: value['isEquipment'] == true,
+      computerRoomsOnly: value['computerRoomsOnly'] == true,
       assetName: value['assetName'] as String?,
     );
   }

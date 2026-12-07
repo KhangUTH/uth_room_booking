@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:uth_room_booking/theme/app_colors.dart';
 
@@ -212,8 +213,8 @@ class _NotificationsViewState extends State<NotificationsView> {
     final store = widget.store;
     return store == null
         ? _buildInbox()
-        : ListenableBuilder(
-            listenable: store,
+        : BlocBuilder<NoticeStore, NoticeInboxState>(
+            bloc: store,
             builder: (_, _) => _buildInbox(),
           );
   }

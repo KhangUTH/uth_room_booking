@@ -9,24 +9,55 @@ import 'package:http/testing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:uth_room_booking/core/router/app_router.dart';
+import 'package:uth_room_booking/core/realtime/foreground_realtime_refresh.dart';
+import 'package:uth_room_booking/features/auth/models/user_role.dart';
+import 'package:uth_room_booking/features/booking/controllers/booking_controller.dart';
 import 'package:uth_room_booking/features/booking/data/asset_catalog.dart';
 import 'package:uth_room_booking/features/booking/data/booking_store.dart';
 import 'package:uth_room_booking/features/booking/data/sample_booking_data.dart';
 import 'package:uth_room_booking/features/booking/models/booking.dart';
+import 'package:uth_room_booking/features/booking/presentation/schedule_view.dart';
+import 'package:uth_room_booking/features/booking/widgets/booking_calendar.dart';
 import 'package:uth_room_booking/features/notifications/data/notice_store.dart';
 import 'package:uth_room_booking/features/notifications/presentation/notifications_view.dart';
 import 'package:uth_room_booking/features/profile/presentation/app_permissions_page.dart';
 import 'package:uth_room_booking/shared/layouts/header.dart';
 import 'package:uth_room_booking/shared/layouts/main_shell.dart';
+import 'package:uth_room_booking/shared/widgets/connection_status_notice.dart';
 
 import 'support/widget_test_helpers.dart';
 
 class _ScheduleStore extends BookingStore {
-  _ScheduleStore(super.client);
+  _ScheduleStore(this.client, {this.captureTopics = false}) : super(client);
 
+  final SupabaseClient client;
+  final bool captureTopics;
   int calls = 0;
   int historyCalls = 0;
+  Future<Set<BookingSlot>> Function()? loadSlots;
   List<({String id, Booking booking})> rows = [];
+  final refreshByTopic = <String, Future<void> Function()>{};
+
+  @override
+  String get ownBookingsTopic => 'uth-mobile-booking-owner:student-1';
+
+  @override
+  ForegroundRealtimeRefresh watchChanges(
+    String topic,
+    Future<void> Function() refresh, {
+    required bool Function() isVisible,
+  }) {
+    if (!captureTopics) {
+      return super.watchChanges(topic, refresh, isVisible: isVisible);
+    }
+    refreshByTopic[topic] = refresh;
+    return ForegroundRealtimeRefresh(
+      client,
+      topic,
+      refresh: refresh,
+      fallbackInterval: Duration.zero,
+    );
+  }
 
   @override
   Future<List<({String id, Booking booking})>> history() async {
@@ -37,11 +68,263 @@ class _ScheduleStore extends BookingStore {
   @override
   Future<Set<BookingSlot>> busySlots(DateTime day) async {
     calls++;
+    if (loadSlots case final load?) return load();
     return {};
   }
 }
 
 void main() {
+  testWidgets('Lịch đọc độc lập ca trống và đăng ký cá nhân', (tester) async {
+    await useMobileScreen(tester);
+    final client = (await tester.runAsync(
+      () async => SupabaseClient(
+        'https://example.com',
+        'test-key',
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+      ),
+    ))!;
+    addTearDown(() => tester.runAsync(client.dispose));
+    final store = _ScheduleStore(client, captureTopics: true);
+    final bookings = BookingController(
+      today: DateTime(2026, 12, 4),
+      role: UserRole.student,
+      initialBookings: [],
+      store: store,
+    );
+    addTearDown(bookings.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ScheduleView(
+            bookings: bookings,
+            catalog: (
+              rooms: sampleBookingRooms,
+              equipment: sampleBookingEquipment,
+              roomsUnavailableToTeachers: {sampleLibraryRoomName},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final rooms = store.refreshByTopic.keys.singleWhere(
+      (key) => key.contains(':rooms:'),
+    );
+    expect(store.historyCalls, 1);
+    expect(store.calls, 1);
+
+    await store.refreshByTopic[rooms]!();
+    expect(store.calls, 2);
+    expect(store.historyCalls, 1);
+    await store.refreshByTopic[store.ownBookingsTopic]!();
+    expect(store.calls, 2);
+    expect(store.historyCalls, 2);
+
+    await tester.tap(find.text('Thiết bị'));
+    await tester.pumpAndSettle();
+    final tomorrow = DateUtils.dateOnly(
+      BookingStore.campusNow.add(const Duration(days: 1)),
+    );
+    tester
+        .widget<BookingCalendar>(find.byType(BookingCalendar))
+        .onDateChanged(tomorrow);
+    await tester.pumpAndSettle();
+    expect(
+      store.refreshByTopic.keys,
+      containsAll([
+        rooms.replaceFirst(':rooms:', ':equipment:'),
+        BookingStore.slotsTopic(tomorrow, isRoom: false),
+      ]),
+    );
+    expect(store.historyCalls, 2);
+    expect(store.calls, 4);
+
+    await tester.tap(find.text('Của tôi'));
+    await tester.pumpAndSettle();
+    await store.refreshByTopic[store.ownBookingsTopic]!();
+    expect(store.historyCalls, 3);
+    expect(store.calls, 4);
+    await unmountApp(tester);
+  });
+
+  testWidgets('Tab Trang chủ gỡ thông báo mất mạng của Lịch', (tester) async {
+    await useMobileScreen(tester);
+    final client = (await tester.runAsync(
+      () async => SupabaseClient(
+        'https://example.com',
+        'test-key',
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+      ),
+    ))!;
+    addTearDown(() => tester.runAsync(client.dispose));
+    final store = _ScheduleStore(client, captureTopics: true)
+      ..loadSlots = () async => throw http.ClientException('offline');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MainShell(
+          name: 'Sinh viên kiểm thử',
+          id: 'SV01',
+          role: UserRole.student,
+          bookingStore: store,
+          loadCatalog: () async => (
+            rooms: sampleBookingRooms,
+            equipment: sampleBookingEquipment,
+            roomsUnavailableToTeachers: {sampleLibraryRoomName},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final navigation = find.byType(BottomNavigationBar);
+    Finder tab(String label) =>
+        find.descendant(of: navigation, matching: find.text(label));
+    final offline = find.text('Mất kết nối mạng');
+    final portal = find.descendant(
+      of: find.byType(ConnectionStatusNotice, skipOffstage: false),
+      matching: find.byType(OverlayPortal, skipOffstage: false),
+      skipOffstage: false,
+    );
+    await tester.tap(tab('Lịch'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(offline, findsOneWidget);
+    expect(portal, findsOneWidget);
+
+    await tester.tap(tab('Trang chủ'));
+    await tester.pump();
+    expect(offline, findsNothing);
+    expect(portal, findsNothing);
+    expect(find.text('Đặt phòng máy'), findsOneWidget);
+
+    await tester.tap(tab('Lịch'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(offline, findsOneWidget);
+
+    final pending = Completer<Set<BookingSlot>>();
+    store.loadSlots = () => pending.future;
+    await tester.tap(find.text('Thử lại ngay'));
+    await tester.pump();
+    await tester.tap(tab('Trang chủ'));
+    await tester.pump();
+    pending.complete({});
+    await tester.pumpAndSettle();
+    expect(offline, findsNothing);
+    expect(portal, findsNothing);
+    expect(find.text('Đã kết nối lại'), findsNothing);
+    await unmountApp(tester);
+  });
+
+  testWidgets('Lịch giữ danh sách và xác nhận kết nối lại giữa màn hình', (
+    tester,
+  ) async {
+    await useMobileScreen(tester);
+    final client = (await tester.runAsync(
+      () async => SupabaseClient(
+        'https://example.com',
+        'test-key',
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+      ),
+    ))!;
+    addTearDown(() => tester.runAsync(client.dispose));
+    final store = _ScheduleStore(client, captureTopics: true);
+    final bookings = BookingController(
+      today: DateTime(2026, 12, 4),
+      role: UserRole.student,
+      initialBookings: [],
+      store: store,
+    );
+    addTearDown(bookings.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ScheduleView(
+            bookings: bookings,
+            catalog: (
+              rooms: sampleBookingRooms,
+              equipment: sampleBookingEquipment,
+              roomsUnavailableToTeachers: {sampleLibraryRoomName},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final rooms = find.text('Danh sách phòng');
+    expect(rooms, findsOneWidget);
+
+    store.loadSlots = () async => throw http.ClientException('offline');
+    final refresh = store.refreshByTopic.entries
+        .singleWhere((entry) => entry.key.contains(':rooms:'))
+        .value;
+    await refresh();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    final retryButton = find.ancestor(
+      of: find.text('Thử lại ngay'),
+      matching: find.byWidgetPredicate((widget) => widget is TextButton),
+    );
+    final offlineTitle = find.text('Mất kết nối mạng');
+    final notice = find.ancestor(
+      of: offlineTitle,
+      matching: find.byWidgetPredicate(
+        (widget) => widget is Material && widget.borderRadius != null,
+      ),
+    );
+    expect(offlineTitle, findsOneWidget);
+    expect(
+      tester.getCenter(notice),
+      tester.getCenter(find.byType(ScheduleView)),
+    );
+    expect(
+      find.ancestor(of: notice, matching: find.byType(ListView)),
+      findsNothing,
+    );
+    expect(find.text('Đang kết nối'), findsOneWidget);
+    expect(tester.widget<TextButton>(retryButton).onPressed, isNotNull);
+    expect(rooms, findsOneWidget);
+
+    final pending = Completer<Set<BookingSlot>>();
+    store.loadSlots = () => pending.future;
+    await tester.tap(retryButton);
+    await tester.pump();
+    expect(find.text('Đang kết nối'), findsOneWidget);
+    expect(tester.widget<TextButton>(retryButton).onPressed, isNull);
+    expect(rooms, findsOneWidget);
+
+    pending.complete({});
+    await tester.pump();
+    expect(retryButton, findsNothing);
+    expect(find.text('Đã kết nối lại'), findsOneWidget);
+    expect(find.text('Dữ liệu đã được đồng bộ'), findsOneWidget);
+    expect(rooms, findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 260));
+    await tester.pump();
+    expect(offlineTitle, findsNothing);
+    await tester.pump(const Duration(milliseconds: 1240));
+    expect(find.text('Đã kết nối lại'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.text('Đã kết nối lại'), findsNothing);
+
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    store.loadSlots = () async => throw http.ClientException('offline');
+    await refresh();
+    await tester.pumpAndSettle();
+    expect(offlineTitle, findsOneWidget);
+
+    store.loadSlots = () async => {};
+    await refresh();
+    await tester.pumpAndSettle();
+    expect(find.text('Đã kết nối lại'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 1500));
+    expect(find.text('Đã kết nối lại'), findsNothing);
+    await unmountApp(tester);
+  });
+
   testWidgets('UTH AI mở đúng tab Thiết bị từ ca còn trống', (tester) async {
     await useMobileScreen(tester);
     tester.platformDispatcher.accessibilityFeaturesTestValue =
@@ -174,7 +457,84 @@ void main() {
     await store.create(slot, asset);
   });
 
-  testWidgets('quay lại tab Lịch tự tải lại ca trống', (tester) async {
+  testWidgets('Lối tắt Lịch của tôi hiện mất mạng khi danh mục còn chờ', (
+    tester,
+  ) async {
+    await useMobileScreen(tester);
+    var online = false;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('uth_room_booking/network_status'),
+      (_) async => online,
+    );
+    final client = (await tester.runAsync(
+      () async => SupabaseClient(
+        'https://example.com',
+        'test-key',
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+      ),
+    ))!;
+    addTearDown(() => tester.runAsync(client.dispose));
+    final asset = sampleBookingRooms.first;
+    final store = _ScheduleStore(client, captureTopics: true)
+      ..rows = [
+        (
+          id: 'existing',
+          booking: (
+            slot: (
+              date: DateUtils.dateOnly(BookingStore.campusNow),
+              asset: asset.bookingKey,
+              index: 0,
+            ),
+            asset: asset,
+            section: null,
+            studentCount: 10,
+            status: BookingStatus.approved,
+          ),
+        ),
+      ];
+    final catalog = Completer<AssetCatalog>();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MainShell(
+          name: 'Sinh viên kiểm thử',
+          id: 'SV01',
+          bookingStore: store,
+          loadCatalog: () => catalog.future,
+        ),
+      ),
+    );
+    await tester.pump();
+    final homeHistoryCalls = store.historyCalls;
+    final shortcut = find.text('Lịch của tôi');
+    await tester.ensureVisible(shortcut);
+    await tester.tap(shortcut);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Mất kết nối mạng'), findsOneWidget);
+    expect(find.text('Đã duyệt'), findsOneWidget);
+    expect(store.historyCalls, homeHistoryCalls);
+    expect(store.calls, 0);
+    expect(catalog.isCompleted, isFalse);
+
+    online = true;
+    await tester.tap(find.text('Thử lại ngay'));
+    await tester.pump();
+    expect(find.text('Đã kết nối lại'), findsOneWidget);
+    expect(store.historyCalls, homeHistoryCalls + 1);
+    expect(store.calls, 0);
+    catalog.complete((
+      rooms: sampleBookingRooms,
+      equipment: sampleBookingEquipment,
+      roomsUnavailableToTeachers: {sampleLibraryRoomName},
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Đã duyệt'), findsOneWidget);
+    expect(store.calls, 0);
+    await unmountApp(tester);
+  });
+
+  testWidgets('mở lại Của tôi chỉ tự tải đăng ký cá nhân', (tester) async {
     await useMobileScreen(tester);
     final client = (await tester.runAsync(
       () async => SupabaseClient(
@@ -211,13 +571,14 @@ void main() {
     await tester.tap(find.text('Của tôi'));
     await tester.pumpAndSettle();
     expect(find.text('Bạn chưa có đăng ký trong ngày này'), findsOneWidget);
-    expect(store.calls, 1);
+    expect(store.calls, 2);
     expect(store.historyCalls, historyCalls);
     await tester.tap(find.text('Trang chủ'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Lịch'));
     await tester.pumpAndSettle();
     expect(store.calls, 2);
+    expect(store.historyCalls, greaterThan(historyCalls));
     final today = BookingStore.campusNow;
     final asset = sampleBookingRooms.first;
     store.rows = [
@@ -246,13 +607,82 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pumpAndSettle();
     expect(find.text('Đã duyệt'), findsOneWidget);
-    expect(store.calls, 3);
+    expect(store.calls, 2);
     await tester.tap(find.text('Trang chủ'));
     await tester.pumpAndSettle();
     await tester.pump(const Duration(seconds: 16));
-    expect(store.calls, 3);
+    expect(store.calls, 2);
     await unmountApp(tester);
   });
+
+  testWidgets('chạm push Android mở đúng thông báo theo ID', (tester) async {
+    await useMobileScreen(tester);
+    const channel = MethodChannel('uth_room_booking/app_settings');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    int? pendingId;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method != 'takeNoticeId') return null;
+      final id = pendingId;
+      pendingId = null;
+      return id;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    final client = (await tester.runAsync(
+      () async => SupabaseClient(
+        'https://example.com',
+        'test-key',
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+        httpClient: MockClient(
+          (request) async => http.Response(
+            jsonEncode([
+              for (final id in [1, 2])
+                {
+                  'id': id,
+                  'title': 'Thông báo thử $id',
+                  'message': 'Nội dung riêng $id',
+                  'created_at': '2026-11-17T00:00:00Z',
+                },
+            ]),
+            200,
+            request: request,
+            headers: {'content-type': 'application/json'},
+          ),
+        ),
+      ),
+    ))!;
+    addTearDown(() => tester.runAsync(client.dispose));
+    final store = _PushTestNoticeStore(client);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MainShell(name: 'Sinh viên', id: 'SV01', noticeStore: store),
+        onGenerateRoute: AppRouter.onGenerateRoute,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    pendingId = 2;
+    unawaited(
+      messenger.handlePlatformMessage(
+        channel.name,
+        const StandardMethodCodec().encodeMethodCall(
+          const MethodCall('noticeTapped'),
+        ),
+        (_) {},
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(NotificationsView), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.text('Thông báo thử 2'),
+      ),
+      findsOneWidget,
+    );
+    expect(store.opened, 2);
+    await unmountApp(tester);
+  }, variant: const TargetPlatformVariant({TargetPlatform.android}));
 
   testWidgets('nhấn giữ, chọn tất cả và xóa thông báo đã chọn', (tester) async {
     await useMobileScreen(tester);
@@ -286,7 +716,7 @@ void main() {
       ),
     ))!;
     final store = NoticeStore(client);
-    addTearDown(store.dispose);
+    addTearDown(store.close);
     addTearDown(() => tester.runAsync(client.dispose));
     await tester.runAsync(store.refresh);
     expect(store.notices.map((notice) => notice.id), [1, 2]);
@@ -462,4 +892,18 @@ void main() {
       }
     }
   });
+}
+
+class _PushTestNoticeStore extends NoticeStore {
+  _PushTestNoticeStore(super.client);
+
+  int? opened;
+
+  @override
+  void start() {}
+
+  @override
+  Future<void> markRead(int id) async {
+    opened = id;
+  }
 }

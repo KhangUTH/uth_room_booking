@@ -12,19 +12,28 @@ class GeminiChatRepository implements ChatRepository {
   final ChatRepository local;
   DateTime? _retryAfter;
   bool _rateLimited = false;
+  bool _providerRateLimited = false;
 
   static bool _isUniversityTopic(ChatTopic? topic) =>
-      topic != null && topic != ChatTopic.labHelp;
+      topic == ChatTopic.university || topic?.isUniversityCatalog == true;
 
   static final _publicTerms = RegExp(
     r'\b(?:uth|dai hoc giao thong(?: van tai)?|truong minh|hieu truong|'
     r'ban giam hieu|tuyen sinh|xet tuyen|diem chuan|chuong trinh dao tao|'
-    r'nganh|chuyen nganh|phong dao tao|hoc phi|co so|lich thi|tin chi|giang duong)\b',
+    r'nganh|chuyen nganh|phong dao tao|hoc phi|co so|lich thi|tin chi|'
+    r'giang duong|nghi tet|nghi le|thong bao cua truong)\b',
   );
   static final _appTerms = RegExp(
     r'\b(?:uth lab|bao cao|su co|ky thuat vien|cong viec|bao tri|'
-    r'thiet bi|tai nghe|ban phim|phong may|dang ky phong|dat phong|'
+    r'dang ky (?:su dung )?(?:phong|thiet bi)|dat (?:phong|thiet bi)|'
     r'lich cua (?:minh|toi|em)|ca dang ky|don dang ky|sc \d+)\b',
+  );
+  static final _resourceTerms = RegExp(
+    r'\b(?:thiet bi|tai nghe|ban phim|phong may)\b',
+  );
+  static final _educationTerms = RegExp(
+    r'\b(?:chuong trinh dao tao|nganh|chuyen nganh|mon hoc|tin chi|'
+    r'hoc (?:ve|gi|mon)|mon (?:gi|nao))\b',
   );
   static final _publicFollowUp = RegExp(
     r'^(?:(?:the|vay) )?con\b|\b(?:liet ke|ke ten|danh sach|'
@@ -32,6 +41,9 @@ class GeminiChatRepository implements ChatRepository {
   );
   static final _campusReference = RegExp(
     r'\b(?:o do|co so do|dia diem do|cho do|noi do|o day|co so nay)\b',
+  );
+  static final _catalogYearFollowUp = RegExp(
+    r'\b(?:khoa|nam) 20\d{2}\b|^20\d{2}$',
   );
 
   bool _canAskUniversity(ChatMessage message) {
@@ -50,12 +62,23 @@ class GeminiChatRepository implements ChatRepository {
     }
     final question = normalizeBookingQuestion(message.text);
     if (_appTerms.hasMatch(question)) return false;
-    return _publicTerms.hasMatch(question) ||
-        (_isUniversityTopic(message.previousTopic) &&
+    final hasPublicTopic = _publicTerms.hasMatch(question);
+    final followsPublicTopic =
+        _isUniversityTopic(message.previousTopic) &&
+        message.previousSchedule == null &&
+        message.previousRoomSearch == null;
+    if (_resourceTerms.hasMatch(question)) {
+      return _educationTerms.hasMatch(question) &&
+          (hasPublicTopic || followsPublicTopic);
+    }
+    final changesCatalogYear =
+        message.previousTopic?.isUniversityCatalog == true &&
+        _catalogYearFollowUp.hasMatch(question);
+    return hasPublicTopic ||
+        (followsPublicTopic &&
             (_publicFollowUp.hasMatch(question) ||
-                _campusReference.hasMatch(question)) &&
-            message.previousSchedule == null &&
-            message.previousRoomSearch == null);
+                _campusReference.hasMatch(question) ||
+                changesCatalogYear));
   }
 
   @override
@@ -79,7 +102,11 @@ class GeminiChatRepository implements ChatRepository {
               '${UthCampusChatRepository.campusNames[referencedCampus - 1]} của UTH)';
     if (_retryAfter case final retryAfter?
         when DateTime.now().isBefore(retryAfter)) {
-      return _localAfterFailure(message, rateLimited: _rateLimited);
+      return _localAfterFailure(
+        message,
+        rateLimited: _rateLimited,
+        providerRateLimited: _providerRateLimited,
+      );
     }
 
     Map? classification;
@@ -93,6 +120,9 @@ class GeminiChatRepository implements ChatRepository {
               'afterSchedule': false,
               if (_isUniversityTopic(message.previousTopic))
                 'previousTopic': message.previousTopic!.name,
+              if (message.previousTopic?.isUniversityCatalog == true &&
+                  message.previousCatalogYear != null)
+                'previousCatalogYear': message.previousCatalogYear,
             },
           )
           .timeout(const Duration(seconds: 11));
@@ -102,13 +132,26 @@ class GeminiChatRepository implements ChatRepository {
       if (message.isCancelled) rethrow;
       final status = error is FunctionException ? error.status : null;
       final rateLimited = status == 429;
+      final details = error is FunctionException ? error.details : null;
+      final providerRateLimited =
+          rateLimited && details is Map && details['upstream'] == true;
+      final retrySeconds = switch (details) {
+        {'retryAfterSeconds': final int seconds} =>
+          seconds.clamp(1, 300).toInt(),
+        _ => 60,
+      };
       if (status == null || status >= 500 || rateLimited) {
         _rateLimited = rateLimited;
+        _providerRateLimited = providerRateLimited;
         _retryAfter = DateTime.now().add(
-          Duration(seconds: rateLimited ? 60 : 8),
+          Duration(seconds: rateLimited ? retrySeconds : 8),
         );
       }
-      return _localAfterFailure(message, rateLimited: rateLimited);
+      return _localAfterFailure(
+        message,
+        rateLimited: rateLimited,
+        providerRateLimited: providerRateLimited,
+      );
     }
 
     final intent = classification?['intent'];
@@ -120,25 +163,33 @@ class GeminiChatRepository implements ChatRepository {
         ? previousTopic
         : ChatTopic.university;
     final sources = _publicSources(classification?['sources']);
+    final catalogYear = switch (classification?['catalogYear']) {
+      final int year when year >= 2026 && year <= 2099 => year,
+      _ => null,
+    };
     if (intent == 'public_insufficient') {
       return ChatReply(
         ChatReplyType.text,
-        'Mình chưa tìm được thông tin này trong nguồn chính thức của UTH.',
+        catalogYear == null
+            ? 'Mình chưa tìm được thông tin này trong nguồn chính thức của UTH.'
+            : 'Mình chưa tìm được thông tin này cho khóa $catalogYear trong nguồn chính thức của UTH.',
         topic: answerTopic,
         campusNumber: campus,
+        catalogYear: catalogYear,
         sources: sources,
       );
     }
     final wording = classification?['wording'];
     if (wording is String && wording.trim().isNotEmpty) {
       if (intent == 'public_knowledge' &&
-          wording.length <= 1000 &&
+          wording.length <= (catalogYear == null ? 1000 : 4000) &&
           sources.isNotEmpty) {
         return ChatReply(
           ChatReplyType.text,
           wording.trim(),
           topic: answerTopic,
           campusNumber: campus,
+          catalogYear: catalogYear,
           sources: sources,
         );
       }
@@ -164,8 +215,6 @@ class GeminiChatRepository implements ChatRepository {
       'university_overview' => 'Giới thiệu về UTH',
       'university_contact' => 'Liên hệ trường UTH',
       'university_rector' => 'Hiệu trưởng trường UTH là ai?',
-      'university_it_programs' =>
-        'Chương trình đào tạo ngành Công nghệ thông tin của UTH',
       'campus_1' => 'Cơ sở 1 ở đâu?',
       'campus_2' => 'Cơ sở 2 ở đâu?',
       'campus_3' => 'Cơ sở 3 ở đâu?',
@@ -188,12 +237,15 @@ class GeminiChatRepository implements ChatRepository {
   Future<ChatReply> _localAfterFailure(
     ChatMessage message, {
     bool rateLimited = false,
+    bool providerRateLimited = false,
   }) async {
     final fallback = await local.replyTo(message);
     if (_isUniversityTopic(fallback.topic)) return fallback;
     return ChatReply(
       ChatReplyType.error,
-      rateLimited
+      providerRateLimited
+          ? 'UTH AI đang giới hạn lượt tra cứu thông tin trường. Bạn thử lại sau nhé.'
+          : rateLimited
           ? 'Bạn vừa hỏi khá nhanh. Chờ một chút rồi thử lại nhé.'
           : 'Mình chưa trả lời được lúc này.',
       topic: _isUniversityTopic(message.previousTopic)

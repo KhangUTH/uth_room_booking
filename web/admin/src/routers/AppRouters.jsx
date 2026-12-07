@@ -1,21 +1,15 @@
-import { lazy, Suspense } from "react";
+import { lazy } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
 import ProtectedRoute from "../components/ProtectedRoute.jsx";
 import AuthPage from "../pages/Auth/AuthPage.jsx";
 import MainLayoutAdmin from "../layouts/MainLayoutAdmin.jsx";
 import FacilitiesLayout from "../layouts/FacilitiesLayout.jsx";
-import ManagerUser from "../pages/Admin/ManagerUser/ManagerUser.jsx";
-import ManagerRoom from "../pages/Admin/ManagerRoom/ManagerRoom.jsx";
-import ManagerTool from "../pages/Admin/ManagerTool/ManagerTool.jsx";
-import ManagerAssignment from "../pages/Admin/ManagerAssignment/ManagerAssignment.jsx";
 
 const AdminOperations = lazy(() => import("../pages/Admin/AdminOperations/AdminOperations.jsx"));
-
-function OperationsRoute({ screen }) {
-    return <Suspense fallback={<p className="content" role="status">Đang mở trang…</p>}>
-        <AdminOperations key={screen} screen={screen} />
-    </Suspense>;
-}
+const ManagerUser = lazy(() => import("../pages/Admin/ManagerUser/ManagerUser.jsx"));
+const ManagerRoom = lazy(() => import("../pages/Admin/ManagerRoom/ManagerRoom.jsx"));
+const ManagerTool = lazy(() => import("../pages/Admin/ManagerTool/ManagerTool.jsx"));
+const ManagerAssignment = lazy(() => import("../pages/Admin/ManagerAssignment/ManagerAssignment.jsx"));
 
 function AppRouters() {
     return (
@@ -25,11 +19,10 @@ function AppRouters() {
             <Route path="/reset-password" element={<AuthPage key="reset" />} />
             <Route element={<ProtectedRoute />}>
                 <Route element={<MainLayoutAdmin />}>
-                    <Route index element={<OperationsRoute screen="overview" />} />
+                    <Route index element={<AdminOperations key="overview" screen="overview" />} />
                     <Route path="/manageruser" element={<ManagerUser />} />
-                    <Route path="/managersupport" element={<OperationsRoute screen="support" />} />
-                    <Route path="/equipment-proposals" element={<OperationsRoute screen="equipmentProposals" />} />
-                    <Route path="/managercalendar" element={<OperationsRoute screen="bookings" />} />
+                    <Route path="/equipment-proposals" element={<AdminOperations key="equipmentProposals" screen="equipmentProposals" />} />
+                    <Route path="/managercalendar" element={<AdminOperations key="bookings" screen="bookings" />} />
                     <Route path="/managerassignment" element={<ManagerAssignment />} />
                     <Route path="/facilities" element={<FacilitiesLayout />}>
                         <Route index element={<Navigate to="rooms" replace />} />

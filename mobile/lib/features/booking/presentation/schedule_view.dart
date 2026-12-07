@@ -1,12 +1,15 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:uth_room_booking/theme/app_colors.dart';
 
 import '../../../core/realtime/foreground_realtime_refresh.dart';
+import '../../../shared/widgets/connection_status_notice.dart';
 import '../../auth/models/user_role.dart';
 import '../controllers/booking_controller.dart';
+import '../controllers/schedule_refresh_cubit.dart';
 import '../data/asset_catalog.dart';
 import '../data/booking_store.dart';
 import '../data/sample_booking_data.dart';
@@ -26,6 +29,7 @@ class ScheduleView extends StatefulWidget {
     required this.bookings,
     this.categoryRequest,
     this.catalog,
+    this.catalogUnavailable,
     this.refreshCatalog,
     this.active = true,
     this.noticeAccountId,
@@ -35,6 +39,7 @@ class ScheduleView extends StatefulWidget {
   final ({BookingCategory category, int sequence, BookingSlot? slot})?
   categoryRequest;
   final AssetCatalog? catalog;
+  final Widget? catalogUnavailable;
   final Future<AssetCatalog?> Function()? refreshCatalog;
   final bool active;
   final String? noticeAccountId;
@@ -44,6 +49,7 @@ class ScheduleView extends StatefulWidget {
 }
 
 class _ScheduleViewState extends State<ScheduleView> {
+  final _refreshState = ScheduleRefreshCubit();
   BookingController get _bookings => widget.bookings;
   DateTime get _today => _bookings.store == null
       ? _bookings.today
@@ -55,19 +61,22 @@ class _ScheduleViewState extends State<ScheduleView> {
       widget.categoryRequest?.category ?? BookingCategory.rooms;
   bool _showAllBookingDates = false;
   late int _slotIndex = widget.categoryRequest?.slot?.index ?? 0;
-  bool _busy = false;
+  bool get _busy => _isMine
+      ? _refreshState.state.history.loading
+      : _refreshState.state.slots.loading;
+  DateTime? get _slotsDay => _refreshState.state.slots.date;
   bool _saving = false;
-  bool _historyFailed = false;
-  bool _slotsFailed = false;
-  DateTime? _slotsDay;
-  int _request = 0;
-  bool get _loadFailed => _isMine ? _historyFailed : _slotsFailed;
+  Object? get _loadFailure => _isMine
+      ? _refreshState.state.history.failure
+      : _refreshState.state.slots.failure;
+  bool get _loadFailed => _loadFailure != null;
   bool get _hasVisibleData =>
       _bookings.store == null ||
       (_isMine ? _bookings.hasHistory : _slotsDay == _date);
   ({String message, bool failed})? _feedback;
   Timer? _feedbackTimer;
-  ForegroundRealtimeRefresh? _realtime;
+  ForegroundRealtimeRefresh? _historyRealtime;
+  ForegroundRealtimeRefresh? _slotsRealtime;
   bool _checkingNotice = false;
 
   @override
@@ -102,79 +111,77 @@ class _ScheduleViewState extends State<ScheduleView> {
 
   @override
   void dispose() {
+    _refreshState.close();
     _feedbackTimer?.cancel();
-    _realtime?.dispose();
+    _historyRealtime?.dispose();
+    _slotsRealtime?.dispose();
     super.dispose();
   }
 
   void _watchChanges() {
-    _realtime?.dispose();
-    _realtime = widget.active
+    _historyRealtime?.dispose();
+    final store = _bookings.store;
+    final topic = store?.ownBookingsTopic;
+    _historyRealtime = widget.active && topic != null
+        ? store!.watchChanges(
+            topic,
+            () => _refreshHistory(silent: _bookings.hasHistory),
+            isVisible: _canPoll,
+          )
+        : null;
+    _watchSlots();
+  }
+
+  bool _canPoll() => !_saving && ModalRoute.isCurrentOf(context) == true;
+
+  void _watchSlots() {
+    _slotsRealtime?.dispose();
+    _slotsRealtime = widget.active && !_isMine && widget.catalog != null
         ? _bookings.store?.watchChanges(
-            () async {
-              if (!_saving) await _refresh(silent: _hasVisibleData);
-            },
-            isVisible: () =>
-                !_saving && ModalRoute.isCurrentOf(context) == true,
+            BookingStore.slotsTopic(
+              _date,
+              isRoom: _category == BookingCategory.rooms,
+            ),
+            () => _refreshSlots(silent: _slotsDay == _date),
+            isVisible: _canPoll,
           )
         : null;
   }
 
-  Future<void> _refresh({
-    bool reloadCatalog = false,
-    bool silent = false,
-  }) async {
-    final store = _bookings.store;
-    if (store == null || widget.catalog == null) return;
-    final request = ++_request;
-    final day = _date;
-    setState(() {
-      _busy = !silent;
-    });
-    Future<void> load(
-      Future<void> Function() operation,
-      VoidCallback onSuccess,
-      VoidCallback onFailure,
-    ) async {
-      try {
-        await operation();
-        if (mounted && request == _request) setState(onSuccess);
-      } catch (_) {
-        if (mounted && request == _request) setState(onFailure);
-      }
-    }
-
+  Future<void> _refresh({bool reloadCatalog = false}) async {
+    if (reloadCatalog && !_isMine) await widget.refreshCatalog?.call();
+    if (!mounted) return;
     await Future.wait([
-      load(
-        _bookings.refreshHistory,
-        () => _historyFailed = false,
-        () => _historyFailed = true,
-      ),
-      load(
-        () async {
-          if (reloadCatalog) await widget.refreshCatalog?.call();
-          if (!mounted || request != _request) return;
-          final slots = await store.busySlots(day);
-          if (!mounted || request != _request) return;
-          _bookings.busy = slots;
-          _slotsDay = day;
-        },
-        () => _slotsFailed = false,
-        () => _slotsFailed = true,
-      ),
+      _refreshHistory(silent: _bookings.hasHistory, checkConnection: _isMine),
+      if (!_isMine) _refreshSlots(silent: _slotsDay == _date),
     ]);
-    if (mounted && request == _request) {
-      if (_busy) setState(() => _busy = false);
-    }
+  }
+
+  Future<void> _refreshHistory({
+    required bool silent,
+    bool checkConnection = false,
+  }) => _refreshState.history(
+    _bookings,
+    silent: silent,
+    checkConnection: checkConnection,
+  );
+
+  Future<void> _refreshSlots({required bool silent}) {
+    if (widget.catalog == null || _isMine) return Future.value();
+    return _refreshState.slots(
+      _bookings,
+      _date,
+      silent: silent,
+      stillVisible: (date) => date == _date && !_isMine,
+    );
   }
 
   @override
   void didUpdateWidget(covariant ScheduleView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.active != oldWidget.active ||
-        widget.bookings != oldWidget.bookings) {
-      _watchChanges();
-    }
+    final changedSource = widget.bookings != oldWidget.bookings;
+    final changedActivation = widget.active != oldWidget.active;
+    final catalogLoaded = oldWidget.catalog == null && widget.catalog != null;
     if (widget.active && !oldWidget.active) _scheduleUsageNotice();
     final request = widget.categoryRequest;
     final changedCategory =
@@ -188,11 +195,17 @@ class _ScheduleViewState extends State<ScheduleView> {
       }
       _clearFeedback();
     }
-    if (widget.active &&
-        (!oldWidget.active || (changedCategory && request.slot != null)) &&
-        _bookings.store != null &&
-        !_saving) {
+    if (changedSource || changedActivation) {
+      _watchChanges();
+    } else if (changedCategory || catalogLoaded) {
+      _watchSlots();
+    }
+    if (widget.active && (changedSource || changedActivation)) {
       _refresh();
+    } else if (widget.active && changedCategory && _isMine) {
+      _refreshHistory(silent: _bookings.hasHistory, checkConnection: true);
+    } else if (widget.active && (changedCategory || catalogLoaded)) {
+      _refreshSlots(silent: _slotsDay == _date);
     }
   }
 
@@ -203,7 +216,10 @@ class _ScheduleViewState extends State<ScheduleView> {
       _showAllBookingDates = false;
       _clearFeedback();
     });
-    if (_bookings.store != null) _refresh();
+    if (!_isMine) {
+      _watchSlots();
+      _refreshSlots(silent: false);
+    }
   }
 
   Future<void> _openBooking(BookingAsset asset) async {
@@ -294,7 +310,16 @@ class _ScheduleViewState extends State<ScheduleView> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      BlocBuilder<ScheduleRefreshCubit, ScheduleRefreshState>(
+        bloc: _refreshState,
+        builder: (_, _) => BlocBuilder<BookingController, BookingState>(
+          bloc: _bookings,
+          builder: (_, _) => _buildSchedule(),
+        ),
+      );
+
+  Widget _buildSchedule() {
     final isRoom = _category == BookingCategory.rooms;
     final assets = _isMine
         ? const <BookingAsset>[]
@@ -319,62 +344,68 @@ class _ScheduleViewState extends State<ScheduleView> {
             ),
           ),
         ),
-        _refreshable(
-          ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-            children: [
-              BookingCalendar(
-                date: _date,
-                today: _today,
-                hasApprovedSchedule: _bookings.hasApprovedSchedule,
-                onDateChanged: _chooseDate,
-              ),
-              const SizedBox(height: 12),
-              _buildCategories(),
-              if (_busy || _saving)
-                const LinearProgressIndicator()
-              else if (_loadFailed)
-                TextButton(
-                  onPressed: _refresh,
-                  child: Text(
-                    _hasVisibleData
-                        ? 'Đang hiển thị dữ liệu lần tải gần nhất. Thử lại'
-                        : 'Không tải được lịch. Thử lại',
-                  ),
+        if (widget.catalogUnavailable case final unavailable? when !_isMine)
+          unavailable
+        else
+          _refreshable(
+            ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+              children: [
+                BookingCalendar(
+                  date: _date,
+                  today: _today,
+                  hasApprovedSchedule: _bookings.hasApprovedSchedule,
+                  onDateChanged: _chooseDate,
                 ),
-              if (_hasVisibleData && _isMine)
-                ...buildMyBookingItems(
-                  indices: bookingIndices,
-                  bookingAt: _bookings.bookingAt,
-                  showAllDates: _showAllBookingDates,
-                  onShowAllDatesChanged: (value) =>
-                      setState(() => _showAllBookingDates = value),
-                  onCancel: _bookings.role == UserRole.technician
-                      ? null
-                      : _cancelBooking,
-                )
-              else if (_hasVisibleData)
-                BookingAssetList(
-                  assets: assets,
-                  isRoom: isRoom,
-                  slotIndex: _slotIndex,
-                  past: _bookings.hasStarted(_date, _slotIndex),
-                  roomSlotTaken:
-                      isRoom &&
-                      _bookings.hasStudentRoomBooking(_date, _slotIndex),
-                  availableCount: (index) => _bookings.availableCount(
-                    _date,
-                    assets,
-                    index,
+                const SizedBox(height: 12),
+                _buildCategories(),
+                if ((_busy && !_loadFailed) || _saving)
+                  const LinearProgressIndicator(),
+                if (_hasVisibleData && _isMine)
+                  ...buildMyBookingItems(
+                    indices: bookingIndices,
+                    bookingAt: _bookings.bookingAt,
+                    showAllDates: _showAllBookingDates,
+                    onShowAllDatesChanged: (value) =>
+                        setState(() => _showAllBookingDates = value),
+                    onCancel: _bookings.role == UserRole.technician
+                        ? null
+                        : _cancelBooking,
+                  )
+                else if (_hasVisibleData)
+                  BookingAssetList(
+                    assets: assets,
                     isRoom: isRoom,
+                    slotIndex: _slotIndex,
+                    past: _bookings.hasStarted(_date, _slotIndex),
+                    roomSlotTaken:
+                        isRoom &&
+                        _bookings.hasStudentRoomBooking(_date, _slotIndex),
+                    availableCount: (index) => _bookings.availableCount(
+                      _date,
+                      assets,
+                      index,
+                      isRoom: isRoom,
+                    ),
+                    statusFor: (asset) =>
+                        _bookings.statusFor(_date, asset, _slotIndex),
+                    onSlotSelected: (index) =>
+                        setState(() => _slotIndex = index),
+                    onAssetSelected: _openBooking,
                   ),
-                  statusFor: (asset) =>
-                      _bookings.statusFor(_date, asset, _slotIndex),
-                  onSlotSelected: (index) => setState(() => _slotIndex = index),
-                  onAssetSelected: _openBooking,
-                ),
-            ],
+              ],
+            ),
+          ),
+        Positioned.fill(
+          child: ConnectionStatusNotice(
+            key: ValueKey((_category, _isMine ? null : _date)),
+            active: widget.active && !_saving,
+            loadFailure: _loadFailure,
+            loadErrorTitle: 'Chưa tải được lịch',
+            hasCachedData: _hasVisibleData,
+            reconnecting: _busy,
+            onRetry: _refresh,
           ),
         ),
       ],
@@ -406,10 +437,13 @@ class _ScheduleViewState extends State<ScheduleView> {
     ],
     selected: _category,
     onChanged: (category) {
+      if (category == _category) return;
       setState(() {
         _category = category;
         _clearFeedback();
       });
+      _watchSlots();
+      if (!_isMine) _refreshSlots(silent: _slotsDay == _date);
     },
   );
 

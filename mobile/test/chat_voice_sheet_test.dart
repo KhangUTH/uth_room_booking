@@ -104,10 +104,34 @@ void main() {
     await tester.pump(const Duration(milliseconds: 180));
     expect(calls, contains('stop'));
     expect(sent, isEmpty);
-    await recognize('Mai mình có ca nào không?', isFinal: true);
+    await recognize('Ngày mai ca chưa còn phòng không?', isFinal: true);
     await tester.pumpAndSettle();
-    expect(sent, ['Mai mình có ca nào không?']);
+    final expectedSent = ['Ngày mai ca trưa còn phòng không?'];
+    expect(sent, expectedSent);
     expect(find.text('Giữ để nói'), findsNothing);
+
+    for (final (recognized, expected) in [
+      ('Ca chưa thì sao?', 'Ca trưa thì sao?'),
+      ('Mình muốn xem buổi chưa', 'Mình muốn xem buổi trưa'),
+      ('Mình đã đặt ca chưa?', 'Mình đã đặt ca chưa?'),
+      (
+        'Ca chưa duyệt có trong lịch không?',
+        'Ca chưa duyệt có trong lịch không?',
+      ),
+    ]) {
+      await tester.tap(find.byTooltip('Nhập bằng giọng nói'));
+      await tester.pumpAndSettle();
+      final hold = await tester.startGesture(
+        tester.getCenter(find.byIcon(Icons.mic_rounded)),
+      );
+      await tester.pump();
+      await hold.up();
+      await tester.pump(const Duration(milliseconds: 180));
+      await recognize(recognized, isFinal: true);
+      await tester.pumpAndSettle();
+      expectedSent.add(expected);
+      expect(sent, expectedSent);
+    }
 
     for (final earlyFinal in [true, false]) {
       input.text = 'Ngày mai';
@@ -126,7 +150,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 180));
       await tester.pump(const Duration(milliseconds: 2300));
       await tester.pumpAndSettle();
-      expect(sent, ['Mai mình có ca nào không?']);
+      expect(sent, expectedSent);
       expect(input.text, 'Ngày mai mình muốn');
     }
 
@@ -149,6 +173,6 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(sent, ['Mai mình có ca nào không?']);
+    expect(sent, expectedSent);
   });
 }

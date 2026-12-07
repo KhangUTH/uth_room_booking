@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../widgets/password_recovery_dialog.dart';
@@ -6,6 +7,7 @@ import '../widgets/password_recovery_dialog.dart';
 import '../../../core/router/app_route.dart';
 import '../../../shared/widgets/pill_tabs.dart';
 import '../../../theme/app_colors.dart';
+import '../controllers/login_bloc.dart';
 import '../data/auth_store.dart';
 import '../data/remembered_session_storage.dart';
 import '../models/user_role.dart';
@@ -42,10 +44,11 @@ class _LoginPageState extends State<LoginPage>
 
   late final AnimationController _floatCtrl;
 
-  UserRole _role = UserRole.student;
-  bool _submitting = false;
+  late final _loginBloc = LoginBloc(_authenticate);
+  UserRole get _role => _loginBloc.state.role;
+  bool get _submitting => _loginBloc.state.submitting;
   bool _keepSignedIn = false;
-  String? _credentialsError;
+  String? get _credentialsError => _loginBloc.state.error;
 
   bool get _isStudent => _role == UserRole.student;
 
@@ -79,6 +82,7 @@ class _LoginPageState extends State<LoginPage>
 
   @override
   void dispose() {
+    _loginBloc.close();
     _floatCtrl.dispose();
     _idCtrl.dispose();
     _passCtrl.dispose();
@@ -87,13 +91,10 @@ class _LoginPageState extends State<LoginPage>
 
   void _switchRole(UserRole role) {
     if (_submitting || role == _role) return;
-    setState(() {
-      _role = role;
-      _credentialsError = null;
-      _idCtrl.clear();
-      _passCtrl.clear();
-      _formKey.currentState?.reset();
-    });
+    _loginBloc.add(LoginRoleChanged(role));
+    _idCtrl.clear();
+    _passCtrl.clear();
+    _formKey.currentState?.reset();
   }
 
   Future<HomeRouteArgs> _authenticate(
@@ -115,38 +116,12 @@ class _LoginPageState extends State<LoginPage>
           );
   }
 
-  Future<void> _login() async {
+  void _login() {
     if (_submitting || !_formKey.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
-    setState(() {
-      _submitting = true;
-      _credentialsError = null;
-    });
-    try {
-      final profile = await _authenticate(
-        _idCtrl.text.trim(),
-        _passCtrl.text,
-        _role,
-        _keepSignedIn,
-      );
-      if (mounted) _openHome(profile);
-    } on AuthException catch (error) {
-      if (mounted) {
-        setState(() {
-          _credentialsError = error.code == 'invalid_credentials'
-              ? 'Thông tin đăng nhập hoặc mật khẩu không đúng.'
-              : error.message;
-        });
-      }
-    } catch (_) {
-      if (mounted) {
-        setState(() {
-          _credentialsError = 'Không thể đăng nhập. Vui lòng thử lại.';
-        });
-      }
-    } finally {
-      if (mounted) setState(() => _submitting = false);
-    }
+    _loginBloc.add(
+      LoginSubmitted(_idCtrl.text.trim(), _passCtrl.text, _keepSignedIn),
+    );
   }
 
   void _openHome(HomeRouteArgs profile) {
@@ -155,7 +130,15 @@ class _LoginPageState extends State<LoginPage>
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => BlocConsumer<LoginBloc, LoginState>(
+    bloc: _loginBloc,
+    listener: (_, state) {
+      if (state.profile case final profile?) _openHome(profile);
+    },
+    builder: (_, _) => _buildPage(),
+  );
+
+  Widget _buildPage() {
     return Scaffold(
       body: SafeArea(
         child: Center(
@@ -257,7 +240,7 @@ class _LoginPageState extends State<LoginPage>
               credentialsError: _credentialsError,
               onCredentialsChanged: () {
                 if (_credentialsError != null) {
-                  setState(() => _credentialsError = null);
+                  _loginBloc.add(const LoginCredentialsEdited());
                 }
               },
             ),

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../booking/data/asset_catalog.dart';
 import '../../booking/models/booking.dart';
@@ -78,7 +79,6 @@ class _MaintenanceProposalsPageState extends State<MaintenanceProposalsPage> {
     _changing = true;
     try {
       await widget.controller.cancel(proposal);
-      if (mounted) setState(() {});
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -95,20 +95,24 @@ class _MaintenanceProposalsPageState extends State<MaintenanceProposalsPage> {
   }
 
   Future<void> _create({BookingAsset? asset}) async {
-    final proposal = await showMaintenanceProposalDialog(
+    await showMaintenanceProposalDialog(
       context,
       widget.controller,
       asset: asset,
       rooms: _rooms,
       assets: _rooms ? widget.catalog?.rooms : widget.catalog?.equipment,
     );
-    if (!mounted || proposal == null) return;
-    setState(() {});
   }
 
   @override
-  Widget build(BuildContext context) {
-    final proposals = widget.controller.proposals
+  Widget build(BuildContext context) =>
+      BlocBuilder<MaintenanceProposalController, List<MaintenanceProposal>>(
+        bloc: widget.controller,
+        builder: (_, proposals) => _buildPage(proposals),
+      );
+
+  Widget _buildPage(List<MaintenanceProposal> allProposals) {
+    final proposals = allProposals
         .where((proposal) => (proposal.asset.capacity > 0) == _rooms)
         .toList();
     final list = ListView(

@@ -102,6 +102,5 @@ export default function Overview() {
         {activity.data && !activity.data.error && activity.data.rows.length === 0 && <p className="pv-empty">Chưa có hoạt động.</p>}
       </section>
     </div>
-    <Link className="pv-text-button" to="/managersupport">Hộp thư hỗ trợ</Link>
   </>;
 }

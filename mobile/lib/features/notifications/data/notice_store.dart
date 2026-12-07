@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -9,8 +10,31 @@ import '../../../core/platform/app_permissions.dart';
 import '../../../core/realtime/foreground_realtime_refresh.dart';
 import '../models/app_notice.dart';
 
-class NoticeStore extends ChangeNotifier {
-  NoticeStore(this._client, {this.pushPreferenceKey});
+typedef NoticeInboxState = ({
+  List<AppNotice> notices,
+  Set<int> read,
+  Set<int> saved,
+  bool loading,
+  bool loadFailed,
+});
+
+class NoticeStore extends Cubit<NoticeInboxState> {
+  NoticeStore(this._client, {this.pushPreferenceKey})
+    : super((
+        notices: const [],
+        read: const {},
+        saved: const {},
+        loading: true,
+        loadFailed: false,
+      ));
+
+  void _publish() => emit((
+    notices: List.unmodifiable(notices),
+    read: Set.unmodifiable(read),
+    saved: Set.unmodifiable(saved),
+    loading: loading,
+    loadFailed: loadFailed,
+  ));
 
   final SupabaseClient _client;
   final String? pushPreferenceKey;
@@ -27,7 +51,6 @@ class NoticeStore extends ChangeNotifier {
   List<AppNotice> notices = [];
   ForegroundRealtimeRefresh? _realtime;
   Future<void>? _refreshing;
-  bool _disposed = false;
   bool loading = true;
   bool loadFailed = false;
   int _revision = 0;
@@ -44,7 +67,7 @@ class NoticeStore extends ChangeNotifier {
       fallbackInterval: const Duration(seconds: 15),
       refresh: () async {
         await _refreshing;
-        if (!_disposed) await refresh();
+        if (!isClosed) await refresh();
       },
     )..start();
   }
@@ -53,7 +76,7 @@ class NoticeStore extends ChangeNotifier {
     final key = pushPreferenceKey;
     if (!supportsPush || key == null) return;
     try {
-      if (await SharedPreferencesAsync().getBool(key) == true && !_disposed) {
+      if (await SharedPreferencesAsync().getBool(key) == true && !isClosed) {
         await _registerPush();
       }
     } catch (_) {
@@ -67,20 +90,20 @@ class NoticeStore extends ChangeNotifier {
     final token = await AppPermissions.androidPushToken().timeout(
       const Duration(seconds: 10),
     );
-    if (_disposed || token == null || token.isEmpty) return false;
+    if (isClosed || token == null || token.isEmpty) return false;
     await _client
         .rpc<void>(
           'set_mobile_notification_token',
           params: {'device_token': token},
         )
         .timeout(const Duration(seconds: 10));
-    if (!_disposed) _pushEnabled = true;
+    if (!isClosed) _pushEnabled = true;
     return true;
   }
 
   Future<bool> setPushEnabled(bool enabled) async {
     await _restoringPush;
-    if (!supportsPush || _disposed) return false;
+    if (!supportsPush || isClosed) return false;
     if (enabled) return _registerPush();
     await unregisterPush();
     return true;
@@ -123,7 +146,7 @@ class NoticeStore extends ChangeNotifier {
           )
           .order('id', ascending: false)
           .timeout(const Duration(seconds: 10));
-      if (_disposed || revision != _revision) return;
+      if (isClosed || revision != _revision) return;
       loadFailed = false;
       final previousRows = _lastRows;
       if (previousRows != null &&
@@ -184,12 +207,12 @@ class NoticeStore extends ChangeNotifier {
         }
       }
     } catch (_) {
-      if (_disposed || revision != _revision) return;
+      if (isClosed || revision != _revision) return;
       loadFailed = true;
     } finally {
-      if (!_disposed) {
+      if (!isClosed) {
         loading = false;
-        if (changed || wasLoading || loadFailed != hadFailed) notifyListeners();
+        if (changed || wasLoading || loadFailed != hadFailed) _publish();
       }
     }
   }
@@ -218,7 +241,7 @@ class NoticeStore extends ChangeNotifier {
           params: {'notice_ids': ids.toList()},
         )
         .timeout(const Duration(seconds: 10));
-    if (_disposed) return;
+    if (isClosed) return;
     _revision++;
     _lastRows = null;
     notices = notices.where((notice) => !ids.contains(notice.id)).toList();
@@ -227,7 +250,7 @@ class NoticeStore extends ChangeNotifier {
     _bookingIds.removeWhere((id, _) => ids.contains(id));
     _incidentReportIds.removeWhere((id, _) => ids.contains(id));
     _proposalIds.removeWhere((id, _) => ids.contains(id));
-    notifyListeners();
+    _publish();
   }
 
   Future<void> _update(int id, String field, bool value, Set<int> flags) async {
@@ -238,7 +261,7 @@ class NoticeStore extends ChangeNotifier {
         .select('id')
         .single()
         .timeout(const Duration(seconds: 10));
-    if (_disposed) return;
+    if (isClosed) return;
     _revision++;
     _lastRows = null;
     if (value) {
@@ -246,13 +269,12 @@ class NoticeStore extends ChangeNotifier {
     } else {
       flags.remove(id);
     }
-    notifyListeners();
+    _publish();
   }
 
   @override
-  void dispose() {
-    _disposed = true;
+  Future<void> close() {
     _realtime?.dispose();
-    super.dispose();
+    return super.close();
   }
 }

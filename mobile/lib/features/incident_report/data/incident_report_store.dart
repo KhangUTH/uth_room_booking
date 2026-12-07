@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/network/connection_failure.dart';
 import '../../../core/realtime/foreground_realtime_refresh.dart';
 import '../../../shared/images/encode_jpeg_photo.dart';
 import '../models/incident_report.dart';
@@ -189,22 +190,12 @@ class IncidentReportStore {
         body: jpeg,
       ).timeout(_uploadTimeout);
     } on Exception catch (error) {
-      if (error is! http.ClientException && error is! TimeoutException) {
+      // The server may have written the bytes before the connection dropped.
+      if (!isConnectionFailure(error) ||
+          !await _matchesUploadedPhoto(path, jpeg)) {
         rethrow;
       }
-      // The server may have written the bytes before the connection dropped.
-      if (await _matchesUploadedPhoto(path, jpeg)) {
-        return;
-      }
-      if (error is TimeoutException) {
-        throw FormatException(
-          'Sau ${_uploadTimeout.inSeconds} giây vẫn chưa xác nhận được ảnh '
-          'minh chứng. Vui lòng gửi lại.',
-        );
-      }
-      throw const FormatException(
-        'Kết nối bị gián đoạn khi tải ảnh minh chứng. Vui lòng gửi lại.',
-      );
+      return;
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw FormatException(

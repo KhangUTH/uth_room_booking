@@ -1,6 +1,7 @@
 import 'dart:async';
+import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
 
 import '../data/chat_history_store.dart';
@@ -24,9 +25,25 @@ class _Conversation {
   }
 }
 
-class ChatController extends ChangeNotifier {
+typedef ChatState = ({
+  List<ChatMessage> messages,
+  bool hasOlderTurns,
+  bool loadingOlderTurns,
+  bool isLoading,
+  Object conversationKey,
+});
+
+class ChatController extends Cubit<ChatState> {
   ChatController(this._repository, {ChatHistoryStore? historyStore})
-    : _store = historyStore {
+    : _store = historyStore,
+      super((
+        messages: const [],
+        hasOlderTurns: false,
+        loadingOlderTurns: false,
+        isLoading: false,
+        conversationKey: Object(),
+      )) {
+    _publish();
     if (historyStore != null) {
       _lifecycle = AppLifecycleListener(
         onResume: historyStore.resumeSync,
@@ -42,7 +59,6 @@ class ChatController extends ChangeNotifier {
   AppLifecycleListener? _lifecycle;
   var _current = _Conversation(newChatHistoryId(), []);
   final _history = <String, _Conversation>{};
-  bool _disposed = false;
 
   List<ChatMessage> get _messages =>
       _current.turns.map((turn) => turn.message).toList();
@@ -52,6 +68,17 @@ class ChatController extends ChangeNotifier {
   bool get hasOlderTurns => _current.older != null;
   bool get loadingOlderTurns => _current.loadingOlder;
   String? get currentTitle => _current.title;
+
+  void _publish() {
+    final messages = this.messages;
+    emit((
+      messages: messages,
+      hasOlderTurns: hasOlderTurns,
+      loadingOlderTurns: loadingOlderTurns,
+      isLoading: messages.any((message) => message.reply == null),
+      conversationKey: conversationKey,
+    ));
+  }
 
   Future<ChatHistoryResult> loadHistory({ChatHistoryCursor? before}) async {
     final rows = <String, ChatHistorySummary>{};
@@ -93,7 +120,7 @@ class ChatController extends ChangeNotifier {
     if (_current.turns.isEmpty) return;
     _archiveCurrent();
     _current = _Conversation(newChatHistoryId(), []);
-    notifyListeners();
+    _publish();
   }
 
   Future<bool> openConversation(String id, {String? title}) async {
@@ -120,11 +147,11 @@ class ChatController extends ChangeNotifier {
         if (selected == null) rethrow;
       }
     }
-    if (selected == null || _disposed || _current != active) return false;
+    if (selected == null || isClosed || _current != active) return false;
     _archiveCurrent();
     _history.remove(id);
     _current = selected;
-    notifyListeners();
+    _publish();
     return true;
   }
 
@@ -136,10 +163,10 @@ class ChatController extends ChangeNotifier {
       return true;
     }
     conversation.loadingOlder = true;
-    notifyListeners();
+    _publish();
     try {
       final page = await store.read(conversation.id, before: before);
-      if (_disposed || _current != conversation) return true;
+      if (isClosed || _current != conversation) return true;
       final loaded = conversation.turns.map((turn) => turn.id).toSet();
       conversation.turns.insertAll(
         0,
@@ -151,7 +178,7 @@ class ChatController extends ChangeNotifier {
       return false;
     } finally {
       conversation.loadingOlder = false;
-      if (!_disposed && _current == conversation) notifyListeners();
+      if (!isClosed && _current == conversation) _publish();
     }
   }
 
@@ -184,6 +211,7 @@ class ChatController extends ChangeNotifier {
           ? const []
           : anchor?.followUpReportNumbers ?? const [],
       previousCampusNumber: blocked ? null : anchor?.followUpCampusNumber,
+      previousCatalogYear: blocked ? null : anchor?.followUpCatalogYear,
     )..reply = blocked ? ChatHistoryPrivacy.reply : null;
     final turn = (
       id: newChatHistoryId(),
@@ -193,7 +221,7 @@ class ChatController extends ChangeNotifier {
     _current.turns.add(turn);
     _store?.save(_current.id, turn);
     if (blocked) {
-      notifyListeners();
+      _publish();
       return;
     }
     unawaited(_load(_current, turn));
@@ -218,7 +246,7 @@ class ChatController extends ChangeNotifier {
   Future<void> _load(_Conversation conversation, ChatHistoryTurn turn) async {
     final message = turn.message;
     message.reply = null;
-    notifyListeners();
+    _publish();
     ChatReply reply;
     try {
       reply = await _repository.replyTo(message);
@@ -228,14 +256,12 @@ class ChatController extends ChangeNotifier {
         'Mình chưa tải được câu trả lời.',
       );
     }
-    if (_disposed ||
-        message.isCancelled ||
-        !conversation.turns.contains(turn)) {
+    if (isClosed || message.isCancelled || !conversation.turns.contains(turn)) {
       return;
     }
     message.reply = reply;
     _store?.save(conversation.id, turn);
-    notifyListeners();
+    _publish();
   }
 
   void clear() {
@@ -243,7 +269,7 @@ class ChatController extends ChangeNotifier {
     _store?.clearConversation(_current.id, _current.turns);
     _current.turns.clear();
     _current = _Conversation(newChatHistoryId(), []);
-    notifyListeners();
+    _publish();
   }
 
   void clearAllHistory() {
@@ -256,17 +282,17 @@ class ChatController extends ChangeNotifier {
     _current.turns.clear();
     _current = _Conversation(newChatHistoryId(), []);
     _store?.clearHistory();
-    notifyListeners();
+    _publish();
   }
 
   void removeMessage(ChatMessage message) {
-    if (_disposed) return;
+    if (isClosed) return;
     final index = _current.turns.indexWhere((turn) => turn.message == message);
     if (index < 0) return;
     final turn = _current.turns.removeAt(index);
     if (message.reply == null) message.cancel();
     _store?.remove(_current.id, [turn]);
-    notifyListeners();
+    _publish();
   }
 
   void _cancelPending(Iterable<ChatMessage> messages) {
@@ -277,7 +303,7 @@ class ChatController extends ChangeNotifier {
 
   void confirm(ChatMessage message) {
     message.confirmed = true;
-    notifyListeners();
+    _publish();
   }
 
   void changeRoom(ChatMessage message, ChatRoom room) {
@@ -289,18 +315,17 @@ class ChatController extends ChangeNotifier {
       room: room,
       rooms: reply.rooms,
     );
-    notifyListeners();
+    _publish();
   }
 
   @override
-  void dispose() {
-    _disposed = true;
+  Future<void> close() {
     _lifecycle?.dispose();
     _store?.pauseSync();
     _cancelPending(_messages);
     for (final conversation in _history.values) {
       _cancelPending(conversation.turns.map((turn) => turn.message));
     }
-    super.dispose();
+    return super.close();
   }
 }

@@ -1,32 +1,28 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createAdminRefreshQueue } from "../lib/adminRefreshQueue.js";
 import { supabase } from "../lib/supabase.js";
 
-const liveTables = new Set(["incident_reports", "profiles", "rooms", "equipment", "support_requests", "maintenance_proposals"]);
+const liveTables = new Set(["incident_reports", "profiles", "rooms", "equipment", "maintenance_proposals"]);
 
 export default function useAdminRealtime() {
     const [revisions, setRevisions] = useState({});
+    const refreshQueue = useRef(null);
+    const requestRefresh = useCallback((source) => refreshQueue.current?.request(source), []);
 
     useEffect(() => {
         if (!supabase) return;
         let active = true;
         let connected = false;
-        let refreshTimer;
-        const pending = new Set();
+        const queue = createAdminRefreshQueue((sources) => {
+            setRevisions((current) => {
+                const next = { ...current };
+                for (const key of sources) next[key] = (next[key] ?? 0) + 1;
+                return next;
+            });
+        }, () => document.visibilityState === "visible");
+        refreshQueue.current = queue;
         function refresh(source) {
-            if (!active) return;
-            pending.add(source);
-            if (refreshTimer !== undefined || document.visibilityState !== "visible") return;
-            refreshTimer = setTimeout(() => {
-                refreshTimer = undefined;
-                if (!active || document.visibilityState !== "visible") return;
-                const sources = pending.has("all") ? ["all"] : [...pending];
-                pending.clear();
-                setRevisions((current) => {
-                    const next = { ...current };
-                    for (const key of sources) next[key] = (next[key] ?? 0) + 1;
-                    return next;
-                });
-            }, 180);
+            if (active) queue.request(source);
         }
         const refreshWhenVisible = () => {
             if (document.visibilityState === "visible") refresh("all");
@@ -54,7 +50,8 @@ export default function useAdminRealtime() {
         return () => {
             active = false;
             clearTimeout(subscribeTimer);
-            clearTimeout(refreshTimer);
+            refreshQueue.current = null;
+            queue.dispose();
             clearInterval(fallback);
             document.removeEventListener("visibilitychange", refreshWhenVisible);
             window.removeEventListener("online", refreshWhenVisible);
@@ -62,5 +59,5 @@ export default function useAdminRealtime() {
         };
     }, []);
 
-    return revisions;
+    return { ...revisions, requestRefresh };
 }

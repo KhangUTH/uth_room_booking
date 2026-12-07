@@ -13,12 +13,36 @@ import 'package:uth_room_booking/features/auth/models/user_role.dart';
 import 'package:uth_room_booking/features/booking/models/booking.dart';
 import 'package:uth_room_booking/features/incident_report/data/incident_report_store.dart';
 import 'package:uth_room_booking/features/incident_report/models/incident_report.dart';
+import 'package:uth_room_booking/features/incident_report/presentation/incident_report_view.dart';
 import 'package:uth_room_booking/features/incident_report/widgets/incident_report_details_sheet.dart';
 import 'package:uth_room_booking/features/technician/data/demo_incident_queue.dart';
 import 'package:uth_room_booking/features/technician/widgets/technician_task_card.dart';
 import 'package:uth_room_booking/shared/layouts/main_shell.dart';
 
 import 'support/widget_test_helpers.dart';
+
+class _ReportNetwork {
+  _ReportNetwork(this._messenger) {
+    _messenger.setMockMethodCallHandler(_method, (_) async => online);
+    _messenger.setMockMethodCallHandler(_events, (_) async => null);
+  }
+
+  final TestDefaultBinaryMessenger _messenger;
+  static const _method = MethodChannel('uth_room_booking/network_status');
+  static const _events = MethodChannel(
+    'uth_room_booking/network_status/changes',
+  );
+  bool online = false;
+
+  Future<void> changeStatus(bool value) async {
+    online = value;
+    await _messenger.handlePlatformMessage(
+      _events.name,
+      _events.codec.encodeSuccessEnvelope(online),
+      null,
+    );
+  }
+}
 
 class _RetryReportStore extends IncidentReportStore {
   _RetryReportStore(SupabaseClient client) : super(client, 'test-user');
@@ -36,7 +60,7 @@ class _RetryReportStore extends IncidentReportStore {
     void Function(bool)? onPhotoUploadChanged,
   }) async {
     attempts.add(submissionId);
-    if (attempts.length < 3) throw StateError('Offline');
+    if (attempts.length < 4) throw http.ClientException('Offline');
     return stored = (
       id: submissionId,
       report: (
@@ -256,103 +280,185 @@ void main() {
     });
   }
 
-  testWidgets('gửi báo cáo lại sau khi mất mạng vẫn giữ nội dung', (
-    tester,
-  ) async {
+  for (final role in [UserRole.student, UserRole.teacher]) {
+    testWidgets('${role.name} phân biệt ngoại tuyến và lỗi gửi báo cáo', (
+      tester,
+    ) async {
+      await useMobileScreen(tester);
+      final client = (await tester.runAsync(
+        () async => SupabaseClient(
+          'https://example.com',
+          'test-key',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+        ),
+      ))!;
+      addTearDown(() => tester.runAsync(client.dispose));
+      final store = _RetryReportStore(client);
+      final image = (await tester.runAsync(
+        () => rootBundle.load('assets/images/ai_chat/uth_ai_glyph.png'),
+      ))!;
+      final photo = Uint8List.sublistView(image);
+      final network = _ReportNetwork(tester.binding.defaultBinaryMessenger);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: IncidentReportView(
+              name: 'Người dùng kiểm thử',
+              id: 'test-user',
+              role: role,
+              queue: DemoIncidentQueue(),
+              store: store,
+              draft: (description: 'Màn hình đen', photo: photo),
+              equipment: [
+                for (final location in ['H003', 'H509'])
+                  (id: location, name: 'Micro', detail: location),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      final offline = find.text('Mất kết nối mạng');
+      final submit = find.text('Gửi báo cáo');
+      expect(offline, findsOneWidget);
+      expect(store.attempts, isEmpty);
+      await tester.tap(find.text('Tiếp tục chỉnh sửa'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Gửi báo cáo'),
+            )
+            .onPressed,
+        isNull,
+      );
+      await tester.tap(find.text('Thiết bị'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.arrow_drop_down));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('H003'));
+      await tester.pumpAndSettle();
+      final fields = find.byType(TextFormField);
+      await tester.enterText(fields.first, 'Máy không khởi động');
+      await tester.ensureVisible(submit);
+      expect(find.text('Đổi ảnh'), findsOneWidget);
+      await network.changeStatus(true);
+      await tester.pump();
+      expect(find.text('Đã kết nối lại'), findsOneWidget);
+      expect(find.text('Bạn có thể tiếp tục gửi báo cáo.'), findsOneWidget);
+      expect(find.text('Dữ liệu đã được đồng bộ'), findsNothing);
+      await tester.pumpAndSettle();
+      expect(find.text('Đã kết nối lại'), findsNothing);
+      expect(store.attempts, isEmpty);
+
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      final sendError = find.text('Không gửi được báo cáo. Vui lòng thử lại.');
+      expect(offline, findsNothing);
+      expect(sendError, findsOneWidget);
+      expect(find.text('Máy không khởi động'), findsOneWidget);
+      expect(find.text('Màn hình đen'), findsOneWidget);
+      expect(find.text('Đổi ảnh'), findsOneWidget);
+      await network.changeStatus(false);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(offline, findsOneWidget);
+      expect(sendError, findsNothing);
+      await network.changeStatus(true);
+      await tester.pump();
+      expect(find.text('Đã kết nối lại'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(offline, findsNothing);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      expect(store.attempts.length, 2);
+      expect(store.attempts.toSet(), hasLength(1));
+      expect(sendError, findsOneWidget);
+      await tester.ensureVisible(find.byIcon(Icons.arrow_drop_down));
+      await tester.tap(find.byIcon(Icons.arrow_drop_down));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('H509'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      expect(sendError, findsOneWidget);
+      expect(store.attempts.length, 3);
+      expect(store.attempts.last, isNot(store.attempts.first));
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      expect(store.attempts.length, 4);
+      expect(store.attempts[3], store.attempts[2]);
+      expect(sendError, findsNothing);
+      expect(find.text('Mã báo cáo #SC-0042'), findsOneWidget);
+      expect(find.text('Hủy báo cáo'), findsNothing);
+      expect(find.text('Thời gian gửi báo cáo'), findsOneWidget);
+      expect(store.stored?.report.description, 'Màn hình đen');
+      expect(store.stored?.report.assetId, 'H509');
+      expect(store.stored?.report.photos.single, same(photo));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final saved = store.stored!;
+      for (final status in [
+        IncidentStatus.inProgress,
+        IncidentStatus.completed,
+      ]) {
+        store.stored = (
+          id: saved.id,
+          report: saved.report,
+          status: status,
+          updatedAt: saved.report.submittedAt,
+          hasPhoto: saved.hasPhoto,
+          canCancel: false,
+        );
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+        final sheet = tester.widget<IncidentReportDetailsSheet>(
+          find.byType(IncidentReportDetailsSheet),
+        );
+        expect(sheet.status, status);
+      }
+      await unmountApp(tester);
+    });
+  }
+
+  testWidgets('Báo cáo hiện mất mạng khi chưa có danh mục', (tester) async {
     await useMobileScreen(tester);
-    final client = (await tester.runAsync(
-      () async => SupabaseClient(
-        'https://example.com',
-        'test-key',
-        authOptions: const AuthClientOptions(autoRefreshToken: false),
-      ),
-    ))!;
-    addTearDown(() => tester.runAsync(client.dispose));
-    final store = _RetryReportStore(client);
+    final network = _ReportNetwork(tester.binding.defaultBinaryMessenger);
+    var loads = 0;
     await tester.pumpWidget(
       MaterialApp(
         home: MainShell(
-          name: 'Sinh viên kiểm thử',
-          id: 'SV01',
-          incidentStore: store,
-          loadCatalog: () async => (
-            rooms: <BookingAsset>[],
-            equipment: [
-              for (final location in ['H003', 'H509'])
-                (
-                  id: location,
-                  name: 'Micro',
-                  detail: location,
-                  capacity: 0,
-                  slots: const <SlotStatus>[],
-                ),
-            ],
-            roomsUnavailableToTeachers: <String>{},
-          ),
+          name: 'Người dùng kiểm thử',
+          id: 'test-user',
+          loadCatalog: () async {
+            loads++;
+            if (!network.online) throw http.ClientException('Offline');
+            return (
+              rooms: <BookingAsset>[],
+              equipment: <BookingAsset>[],
+              roomsUnavailableToTeachers: <String>{},
+            );
+          },
         ),
       ),
     );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Báo cáo'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('Mất kết nối mạng'), findsOneWidget);
+    expect(loads, 1);
+
+    await network.changeStatus(true);
+    await tester.pump();
+    expect(find.text('Đã kết nối lại'), findsOneWidget);
+    expect(loads, 1);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Thiết bị'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.arrow_drop_down));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('H003'));
-    await tester.pumpAndSettle();
-    final fields = find.byType(TextFormField);
-    await tester.enterText(fields.first, 'Máy không khởi động');
-    await tester.enterText(fields.last, 'Màn hình đen');
-    final submit = find.text('Gửi báo cáo');
-    await tester.ensureVisible(submit);
-    await tester.tap(submit);
-    await tester.pumpAndSettle();
-    expect(
-      find.text('Không gửi được báo cáo. Vui lòng thử lại.'),
-      findsOneWidget,
-    );
-    expect(find.text('Máy không khởi động'), findsOneWidget);
-    await tester.ensureVisible(submit);
-    await tester.tap(submit);
-    await tester.pumpAndSettle();
-    expect(store.attempts.length, 2);
-    expect(store.attempts.toSet(), hasLength(1));
-    await tester.ensureVisible(find.byIcon(Icons.arrow_drop_down));
-    await tester.tap(find.byIcon(Icons.arrow_drop_down));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('H509'));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(submit);
-    await tester.tap(submit);
-    await tester.pumpAndSettle();
-    expect(store.attempts.length, 3);
-    expect(store.attempts.last, isNot(store.attempts.first));
-    expect(find.text('Mã báo cáo #SC-0042'), findsOneWidget);
-    expect(find.text('Hủy báo cáo'), findsNothing);
-    expect(find.text('Thời gian gửi báo cáo'), findsOneWidget);
-    expect(store.stored?.report.description, 'Màn hình đen');
-    expect(store.stored?.report.assetId, 'H509');
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    final saved = store.stored!;
-    for (final status in [
-      IncidentStatus.inProgress,
-      IncidentStatus.completed,
-    ]) {
-      store.stored = (
-        id: saved.id,
-        report: saved.report,
-        status: status,
-        updatedAt: saved.report.submittedAt,
-        hasPhoto: saved.hasPhoto,
-        canCancel: false,
-      );
-      await tester.pump(const Duration(seconds: 5));
-      await tester.pumpAndSettle();
-      final sheet = tester.widget<IncidentReportDetailsSheet>(
-        find.byType(IncidentReportDetailsSheet),
-      );
-      expect(sheet.status, status);
-    }
+    expect(find.text('Mất kết nối mạng'), findsNothing);
+    expect(find.text('Đã kết nối lại'), findsNothing);
+    expect(find.text('Tạo báo cáo'), findsOneWidget);
+    expect(loads, 2);
     await unmountApp(tester);
   });
 

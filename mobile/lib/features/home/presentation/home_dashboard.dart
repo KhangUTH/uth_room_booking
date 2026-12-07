@@ -34,12 +34,7 @@ class HomeDashboard extends StatelessWidget {
   final Future<void> Function()? onRefresh;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: bookings,
-    builder: (context, _) => _buildDashboard(context),
-  );
-
-  Widget _buildDashboard(BuildContext context) {
+  Widget build(BuildContext context) {
     final counts = bookings.homeCounts();
     final availableRooms = usesSampleCatalog
         ? sampleRooms.where((room) => room.status == 'Trống').length

@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../auth/models/user_role.dart';
 import '../data/asset_catalog.dart';
@@ -6,8 +6,11 @@ import '../data/booking_store.dart';
 import '../data/sample_booking_data.dart';
 import '../models/booking.dart';
 
+typedef _BookingEntry = ({String? id, Booking booking});
+typedef BookingState = ({List<_BookingEntry> entries, bool hasHistory});
+
 /// Keeps the booking list and slot availability in sync for one app session.
-class BookingController extends ChangeNotifier {
+class BookingController extends Cubit<BookingState> {
   static const minimumStudentCount = 10;
 
   BookingController({
@@ -15,21 +18,23 @@ class BookingController extends ChangeNotifier {
     required this.role,
     required Iterable<Booking> initialBookings,
     this.store,
-  }) : _bookings = [
-         for (final booking in initialBookings) (id: null, booking: booking),
-       ];
+  }) : super((
+         entries: List<_BookingEntry>.unmodifiable(
+           initialBookings.map((booking) => (id: null, booking: booking)),
+         ),
+         hasHistory: false,
+       ));
 
   final DateTime today;
   final UserRole role;
   final BookingStore? store;
-  final List<({String? id, Booking booking})> _bookings;
+  List<_BookingEntry> get _bookings => state.entries;
   int _historyRequest = 0;
-  bool _historyLoaded = false;
-  bool get hasHistory => _historyLoaded;
+  bool get hasHistory => state.hasHistory;
   Set<BookingSlot> busy = {};
 
   ({int upcoming, int inUse, int used})? homeCounts() {
-    if (store != null && !_historyLoaded) return null;
+    if (store != null && !state.hasHistory) return null;
     final now = store == null ? DateTime.now() : BookingStore.campusNow;
     final clock = DateTime.utc(
       now.year,
@@ -108,17 +113,13 @@ class BookingController extends ChangeNotifier {
     final request = ++_historyRequest;
     final rows = await source.history();
     if (request != _historyRequest) return;
-    _bookings
-      ..clear()
-      ..addAll(rows);
-    _historyLoaded = true;
-    notifyListeners();
+    emit((entries: List.unmodifiable(rows), hasHistory: true));
   }
 
   @override
-  void dispose() {
+  Future<void> close() {
     _historyRequest++;
-    super.dispose();
+    return super.close();
   }
 
   String? savedBookingId(int index) => _bookings[index].id;
@@ -293,7 +294,13 @@ class BookingController extends ChangeNotifier {
             booking.slot.index == index;
       });
 
-  Future<List<({BookingSlot slot, BookingAsset asset})>> findAvailableAssets({
+  Future<
+    ({
+      List<({BookingSlot slot, BookingAsset asset})> assets,
+      List<int> conflictingShifts,
+    })
+  >
+  findAvailableAssets({
     required Future<AssetCatalog> catalog,
     required DateTime date,
     required Iterable<int> shifts,
@@ -308,6 +315,14 @@ class BookingController extends ChangeNotifier {
       source.bookingsOn(date),
     ).wait;
     final own = history.map((entry) => entry.booking);
+    final activeShifts = shifts
+        .where((index) => !hasStarted(date, index))
+        .toList();
+    final conflicts = [
+      if (isRoom)
+        for (final index in activeShifts)
+          if (hasStudentRoomBooking(date, index, bookings: own)) index,
+    ];
     final candidates = assetsFor(assets, isRoom: isRoom)
         .where(
           (asset) =>
@@ -315,28 +330,30 @@ class BookingController extends ChangeNotifier {
               (!isRoom || asset.capacity >= people),
         )
         .toList();
-    return [
-      for (final index in shifts)
-        if (!hasStarted(date, index) &&
-            (!isRoom || !hasStudentRoomBooking(date, index, bookings: own)))
-          for (final asset in candidates)
-            if (asset.slots[index] == SlotStatus.free &&
-                !occupied.contains((
-                  date: date,
-                  asset: asset.bookingKey,
-                  index: index,
-                )) &&
-                !own.any(
-                  (booking) =>
-                      booking.status.holdsSlot &&
-                      booking.slot ==
-                          (date: date, asset: asset.bookingKey, index: index),
-                ))
-              (
-                slot: (date: date, asset: asset.bookingKey, index: index),
-                asset: asset,
-              ),
-    ];
+    return (
+      assets: [
+        for (final index in activeShifts)
+          if (!conflicts.contains(index))
+            for (final asset in candidates)
+              if (asset.slots[index] == SlotStatus.free &&
+                  !occupied.contains((
+                    date: date,
+                    asset: asset.bookingKey,
+                    index: index,
+                  )) &&
+                  !own.any(
+                    (booking) =>
+                        booking.status.holdsSlot &&
+                        booking.slot ==
+                            (date: date, asset: asset.bookingKey, index: index),
+                  ))
+                (
+                  slot: (date: date, asset: asset.bookingKey, index: index),
+                  asset: asset,
+                ),
+      ],
+      conflictingShifts: conflicts,
+    );
   }
 
   bool register(
@@ -369,8 +386,10 @@ class BookingController extends ChangeNotifier {
       studentCount: studentCount,
       status: BookingStatus.pending,
     );
-    _bookings.add((id: null, booking: booking));
-    notifyListeners();
+    emit((
+      entries: List.unmodifiable([..._bookings, (id: null, booking: booking)]),
+      hasHistory: hasHistory,
+    ));
     return true;
   }
 
@@ -384,8 +403,8 @@ class BookingController extends ChangeNotifier {
       studentCount: booking.studentCount,
       status: BookingStatus.cancelled,
     );
-    _bookings[index] = (id: id, booking: cancelled);
-    notifyListeners();
+    final updated = [..._bookings]..[index] = (id: id, booking: cancelled);
+    emit((entries: List.unmodifiable(updated), hasHistory: hasHistory));
     return true;
   }
 }

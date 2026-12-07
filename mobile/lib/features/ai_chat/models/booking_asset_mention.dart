@@ -6,6 +6,23 @@ const _equipmentAliases = {
   'o dien': 'o cam',
 };
 
+final _spokenShift = RegExp(
+  r'\bca\s+(một|mot|hai|ba|bốn|bon|tư|tu)(?=$|[\s,.!?…])',
+  caseSensitive: false,
+);
+
+String foldBookingShiftWords(String question) => foldVietnamese(
+  question.replaceAllMapped(_spokenShift, (match) {
+    final shift = switch (foldVietnamese(match[1]!)) {
+      'mot' => 1,
+      'hai' => 2,
+      'ba' => 3,
+      _ => 4,
+    };
+    return 'ca $shift';
+  }),
+);
+
 String normalizeBookingQuestion(String input) {
   final text = foldVietnamese(input);
   return text.replaceAll(RegExp(r'[^a-z0-9]+'), ' ').replaceAllMapped(

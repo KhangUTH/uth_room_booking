@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:uth_room_booking/theme/app_colors.dart';
 
 import '../controllers/booking_controller.dart';
+import '../controllers/schedule_refresh_cubit.dart';
 import '../widgets/booking_category_tabs.dart';
 import '../widgets/booking_history_card.dart';
 
@@ -17,23 +19,31 @@ class BookingHistoryPage extends StatefulWidget {
 
 class _BookingHistoryPageState extends State<BookingHistoryPage> {
   bool _rooms = true;
-  Future<void>? _history;
+  final _refreshState = ScheduleRefreshCubit();
 
   @override
   void initState() {
     super.initState();
-    if (widget.bookings.store != null) {
-      _history = widget.bookings.refreshHistory();
-    }
+    _refresh();
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<void>(
-    future: _history,
-    builder: (context, snapshot) => _buildPage(snapshot),
-  );
+  void dispose() {
+    _refreshState.close();
+    super.dispose();
+  }
 
-  Widget _buildPage(AsyncSnapshot<void> snapshot) {
+  @override
+  Widget build(BuildContext context) =>
+      BlocBuilder<ScheduleRefreshCubit, ScheduleRefreshState>(
+        bloc: _refreshState,
+        builder: (_, refresh) => BlocBuilder<BookingController, BookingState>(
+          bloc: widget.bookings,
+          builder: (_, _) => _buildPage(refresh),
+        ),
+      );
+
+  Widget _buildPage(ScheduleRefreshState refresh) {
     final entries = widget.bookings
         .indicesFor(null)
         .map(widget.bookings.bookingAt)
@@ -59,9 +69,9 @@ class _BookingHistoryPageState extends State<BookingHistoryPage> {
             ),
             Expanded(
               child: _refreshable(
-                snapshot.connectionState == ConnectionState.waiting
+                refresh.history.loading
                     ? const Center(child: CircularProgressIndicator())
-                    : snapshot.hasError
+                    : refresh.history.failure != null
                     ? _message(
                         child: TextButton(
                           onPressed: _refresh,
@@ -93,17 +103,11 @@ class _BookingHistoryPageState extends State<BookingHistoryPage> {
     );
   }
 
-  Future<void> _refresh() async {
-    final history = widget.bookings.refreshHistory();
-    setState(() {
-      _history = history;
-    });
-    try {
-      await history;
-    } catch (_) {
-      // FutureBuilder shows the retry state.
-    }
-  }
+  Future<void> _refresh() => _refreshState.history(
+    widget.bookings,
+    silent: false,
+    checkConnection: false,
+  );
 
   Widget _refreshable(Widget child) => widget.bookings.store == null
       ? child

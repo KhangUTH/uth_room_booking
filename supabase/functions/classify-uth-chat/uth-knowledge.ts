@@ -25,8 +25,8 @@ const documents = [
   },
   {
     id: "curriculum",
-    ...catalogSource,
-    keywords: "chương trình khung đào tạo đề cương môn học học phần khóa 2026 danh sách ngành chuyên ngành chuẩn tiên tiến tín chỉ",
+    ...catalogSource(),
+    keywords: "chương trình khung đào tạo đề cương môn học học phần khóa danh sách ngành chuyên ngành chuẩn tiên tiến tín chỉ",
     facts: "Kho hiện chưa có dữ liệu từng môn học hoặc số tín chỉ.",
   },
   {
@@ -47,24 +47,25 @@ function tokens(text: string) {
   return new Set(normalized(text).split(" ").filter(Boolean));
 }
 
-export function retrieveUthDocuments(question: string, majors = uthMajors) {
+export function retrieveUthDocuments(question: string, majors = uthMajors, year = catalogYear) {
   const words = tokens(question);
   const normalizedQuestion = ` ${normalized(question).replace(/\bcntt\b/g, "cong nghe thong tin")} `;
   const majorDocuments = majors.flatMap((major, index) => {
     const names = [major.name, ...major.specializations];
     if (!names.some((name) => normalizedQuestion.includes(` ${normalized(name)} `))) return [];
-    const facts = `Khóa ${catalogYear}, ngành ${major.name}. Chuyên ngành trong nhóm chương trình chuẩn/tiên tiến: ${major.specializations.join("; ")}.`
+    const facts = `Khóa ${year}, ngành ${major.name}. Chuyên ngành trong nhóm chương trình chuẩn/tiên tiến: ${major.specializations.join("; ")}.`
       + (major.englishSpecialization ? ` Chương trình hoàn toàn bằng tiếng Anh: ${major.englishSpecialization}.` : "");
-    return [{ ...catalogSource, id: `major-${index}`, keywords: names.join(" "), facts }];
+    return [{ ...catalogSource(year), id: `major-${index}`, keywords: names.join(" "), facts }];
   });
   return [...majorDocuments, ...documents.map((document) => ({
     document,
     score: [...tokens(document.title + " " + document.keywords)]
       .filter((word) => words.has(word)).length,
-  })).filter(({ score, document }) => score >= 2 ||
-    (document.id === "curriculum" && words.has("nganh")))
+  })).filter(({ score, document }) =>
+    (year === catalogYear || document.id !== "admissions2026") &&
+    (score >= 2 || (document.id === "curriculum" && words.has("nganh"))))
     .sort((a, b) => b.score - a.score)
     .map(({ document }) => document.id === "curriculum"
-      ? { ...document, facts: summarizeCatalog(majors) + " " + document.facts }
+      ? { ...document, ...catalogSource(year), facts: summarizeCatalog(majors, year) + " " + document.facts }
       : document)].slice(0, 4);
 }

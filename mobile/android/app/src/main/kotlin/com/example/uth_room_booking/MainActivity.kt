@@ -21,6 +21,7 @@ class MainActivity : FlutterActivity() {
     private val settingsRequestCode = 12061
     private var settingsResult: MethodChannel.Result? = null
     private var notificationChannel: MethodChannel? = null
+    private var networkStatus: AndroidNetworkStatus? = null
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -29,6 +30,7 @@ class MainActivity : FlutterActivity() {
     }
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        networkStatus = AndroidNetworkStatus(this, flutterEngine.dartExecutor.binaryMessenger)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             getSystemService(NotificationManager::class.java).createNotificationChannels(
                 listOf(
@@ -84,6 +86,12 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        networkStatus?.dispose()
+        networkStatus = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     private fun showForegroundNotification(id: Long, title: String, body: String): Boolean {

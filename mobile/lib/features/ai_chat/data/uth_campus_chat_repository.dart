@@ -37,6 +37,21 @@ class UthCampusChatRepository implements ChatRepository {
   static final _assetQuestion = RegExp(
     r'phòng máy|phòng trống|còn trống|thiết bị|đặt phòng|đăng ký',
   );
+  static final _itMajor = RegExp(r'\b(?:cong nghe thong tin|cntt)\b');
+  static final _itProgramQuestion = RegExp(
+    r'\b(?:chuong trinh|dao tao|chuyen nganh|hoc (?:gi|ve|mon)|mon (?:nao|gi|hoc))\b',
+  );
+  static final _specificCourseQuestion = RegExp(
+    r'\b(?:co hoc|hoc ve|mon (?:hoc|nao|gi))\b',
+  );
+  static final _programYear = RegExp(r'\b(?:19|20)\d{2}\b');
+  static const _itCatalogYear = '2026';
+  static final ChatSource _programCatalogSource = (
+    title: 'Danh mục đào tạo UTH',
+    url: Uri.parse(
+      'https://daotao.ut.edu.vn/danh-sach-nganh-chuyen-nganh-dao-tao/',
+    ),
+  );
   static final ChatSource _campusSource = (
     title: 'Thông tin tuyển sinh UTH – địa chỉ các cơ sở',
     url: Uri.parse(
@@ -73,13 +88,36 @@ class UthCampusChatRepository implements ChatRepository {
           ],
         );
       }
-      if (RegExp(r'công nghệ thông tin|\bcntt\b').hasMatch(text) &&
-          RegExp(
-            r'chương\s*tr[iì]nh|đào tạo|chuyên ngành|học gì|môn nào|môn gì',
-          ).hasMatch(text)) {
+      final normalized = normalizeBookingQuestion(text);
+      if (!aboutApp &&
+          _itMajor.hasMatch(normalized) &&
+          _itProgramQuestion.hasMatch(normalized)) {
+        final otherYears = _programYear
+            .allMatches(normalized)
+            .map((match) => match.group(0)!)
+            .where((year) => year != _itCatalogYear)
+            .toSet();
+        if (otherYears.isNotEmpty) {
+          return ChatReply(
+            ChatReplyType.text,
+            'Mình chưa có thông tin đã xác minh về chương trình CNTT khóa '
+            '${otherYears.join(', ')}. Bạn có thể tra đúng khóa trong danh mục của Phòng Đào tạo.',
+            topic: ChatTopic.university,
+            sources: [_programCatalogSource],
+          );
+        }
+        if (_specificCourseQuestion.hasMatch(normalized)) {
+          return ChatReply(
+            ChatReplyType.text,
+            'Mình chưa xác minh được thông tin môn học này. Bạn có thể xem '
+            'danh mục của Phòng Đào tạo theo đúng khóa và chương trình CNTT.',
+            topic: ChatTopic.university,
+            sources: [_programCatalogSource],
+          );
+        }
         return ChatReply(
           ChatReplyType.text,
-          'Trong tuyển sinh đại học chính quy năm 2026, UTH công bố ngành '
+          'Trong tuyển sinh đại học chính quy năm $_itCatalogYear, UTH công bố ngành '
           'Công nghệ thông tin có chương trình tiên tiến và chương trình '
           'hoàn toàn bằng tiếng Anh. Các hướng trong chương trình tiên tiến '
           'gồm Công nghệ thông tin, Khoa học dữ liệu và AI, Smart Logistics, '
@@ -87,14 +125,7 @@ class UthCampusChatRepository implements ChatRepository {
           'Nếu bạn muốn xem các môn học cụ thể, danh mục của Phòng Đào tạo '
           'chia theo khóa và chương trình.',
           topic: ChatTopic.university,
-          sources: [
-            (
-              title: 'Danh mục đào tạo UTH',
-              url: Uri.parse(
-                'https://daotao.ut.edu.vn/danh-sach-nganh-chuyen-nganh-dao-tao/',
-              ),
-            ),
-          ],
+          sources: [_programCatalogSource],
         );
       }
       if (!aboutApp &&

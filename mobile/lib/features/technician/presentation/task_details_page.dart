@@ -2,12 +2,14 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../shared/widgets/evidence_photos.dart';
 
 import '../../../theme/app_colors.dart';
 import '../../../theme/app_text_sizes.dart';
 
+import '../controllers/task_details_cubit.dart';
 import '../models/technician_task.dart';
 import '../widgets/technician_panel.dart';
 import '../widgets/technician_task_overview.dart';
@@ -31,8 +33,7 @@ class _TaskDetailsPageState extends State<TaskDetailsPage> {
 
   late final _evidence = task.loadEvidence?.call();
   Timer? _timer;
-  bool _refreshing = false;
-  bool _available = true;
+  late final _details = TaskDetailsCubit(task);
 
   @override
   void initState() {
@@ -42,36 +43,24 @@ class _TaskDetailsPageState extends State<TaskDetailsPage> {
     }
   }
 
-  Future<void> _refresh() async {
-    if (_refreshing ||
-        ModalRoute.isCurrentOf(context) != true ||
-        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
-      return;
-    }
-    _refreshing = true;
-    final previous = task.status;
-    try {
-      final available = await task.refreshStatus();
-      if (mounted && (available != _available || task.status != previous)) {
-        setState(() => _available = available);
-      }
-    } catch (_) {
-      // Keep the current task while the connection is unavailable.
-    } finally {
-      _refreshing = false;
+  void _refresh() {
+    if (ModalRoute.isCurrentOf(context) == true &&
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+      _details.refresh();
     }
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _details.close();
     super.dispose();
   }
 
   Future<void> _advance() async {
     final accepting = task.status == TaskStatus.pending;
     try {
-      if (!await task.advance() || !mounted) return;
+      if (!await _details.advance() || !mounted) return;
     } on TechnicianTaskUnavailable {
       if (!mounted) return;
       widget.onChanged();
@@ -103,8 +92,6 @@ class _TaskDetailsPageState extends State<TaskDetailsPage> {
       );
     if (accepting) {
       Navigator.of(context).pop();
-    } else {
-      setState(() {});
     }
   }
 
@@ -133,7 +120,13 @@ class _TaskDetailsPageState extends State<TaskDetailsPage> {
       : EvidencePhotos(photos: photos);
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      BlocBuilder<TaskDetailsCubit, TaskDetailsState>(
+        bloc: _details,
+        builder: (_, details) => _buildDetails(details),
+      );
+
+  Widget _buildDetails(TaskDetailsState details) {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -160,7 +153,7 @@ class _TaskDetailsPageState extends State<TaskDetailsPage> {
             ),
             const SizedBox(height: 12),
             TechnicianTaskOverview(task: task),
-            if (!_available) const Text('Công việc không còn khả dụng.'),
+            if (!details.available) const Text('Công việc không còn khả dụng.'),
             const SizedBox(height: 12),
             _TaskDetailsSection(
               icon: Icons.description_outlined,
@@ -176,7 +169,8 @@ class _TaskDetailsPageState extends State<TaskDetailsPage> {
           ],
         ),
       ),
-      bottomNavigationBar: !_available || task.status == TaskStatus.completed
+      bottomNavigationBar:
+          !details.available || task.status == TaskStatus.completed
           ? null
           : SafeArea(
               top: false,

@@ -1,12 +1,18 @@
 # Tổ chức tính năng
 
+Xem [kiến trúc BLoC/Cubit](../../PROJECT_STRUCTURE.md#kiến-trúc-quản-lý-trạng-thái) để tra thành phần quản lý trạng thái của từng tính năng.
+
 Màn hình nằm trong `presentation/` của tính năng tương ứng. Widget dành riêng cho một tính năng nằm trong `widgets/` của tính năng đó. AppBar, thanh điều hướng và `MainShell` nằm trong `lib/shared/layouts/`, còn widget được nhiều tính năng sử dụng nằm trong `lib/shared/widgets/`.
 
 `profile/presentation/profile_avatar_controller.dart` quản lý trạng thái tải và đổi ảnh đại diện cho AppBar và trang Cá nhân. `booking/controllers/booking_controller.dart` thực hiện gửi và hủy đăng ký. Các hộp xác nhận nằm trong `booking/widgets/booking_action_dialogs.dart`.
 
-Lịch dùng ID Supabase để đối chiếu tài sản và ca bận. Lịch, thông báo, lịch sử báo cáo và danh sách công việc nhận tín hiệu từ các kênh Supabase Realtime riêng. `core/realtime/foreground_realtime_refresh.dart` gom các tín hiệu gần nhau, làm mới khi app trở lại tiền cảnh và chỉ truy vấn định kỳ khi kênh mất kết nối.
+Lịch dùng ID Supabase để đối chiếu tài sản và ca bận. Màn Lịch nghe kênh ca trống theo ngày Việt Nam và loại tài nguyên đang xem, cùng kênh đăng ký riêng của tài khoản. Đổi ngày hoặc loại tài nguyên không đọc lại lịch cá nhân. Đơn đổi từ chờ duyệt sang đã duyệt vẫn giữ ca nên chỉ báo qua kênh riêng của chủ đơn. `core/realtime/foreground_realtime_refresh.dart` gom các tín hiệu gần nhau, làm mới khi app trở lại tiền cảnh và chỉ truy vấn định kỳ khi kênh mất kết nối.
 
-`BookingController` lọc danh mục theo vai trò và tính số tài sản còn trống theo ca. `ScheduleView` giữ lựa chọn ngày, ca và trạng thái làm mới.
+`BookingController` lọc danh mục theo vai trò và tính số tài sản còn trống theo ca. `ScheduleView` giữ lựa chọn ngày và ca. `ScheduleRefreshCubit` giữ trạng thái làm mới lịch cá nhân và ca trống.
+
+Màn Lịch và Công việc dùng chung `ConnectionStatusNotice` trong `shared/widgets/`. Khi tải thất bại, thông báo robot xuất hiện và giữ danh sách đã tải phía sau. Lối tắt **Lịch của tôi** mở lịch cá nhân và kiểm tra ngoại tuyến ngay cả khi danh mục chưa tải xong. Sau lần tải thành công, thông báo hiện xác nhận đồng bộ rồi bắt đầu mờ đi sau 1,5 giây.
+
+Form báo cáo của Sinh viên và Giảng viên dùng hộp robot khi thiết bị ở trạng thái ngoại tuyến, kể cả khi chưa tải được danh mục. Khi mạng trở lại, hộp hiện dấu tích xác nhận kết nối rồi tự đóng. Android dùng kết nối Internet đã được hệ điều hành xác thực để phân biệt còn sóng với còn Internet. Form có thể tiếp tục chỉnh sửa dữ liệu đã mở. Nếu thao tác gửi thất bại, form giữ nội dung, ảnh và hiện lỗi ngay dưới nút gửi. Lần gửi lại dùng cùng mã khi dữ liệu chưa thay đổi.
 
 `ai_chat/` tách giao diện, mô hình tin nhắn, điều phối hội thoại và `ChatRepository`. Cuộc trò chuyện đang mở được giữ khi app xuống nền. Khi khởi động lại app, UTH AI mở một cuộc mới và các cuộc đã lưu nằm trong menu Lịch sử trò chuyện. `ChatHistoryStore` dùng bộ lưu trữ bảo mật để giữ thay đổi chờ gửi và tự thử đồng bộ lại theo khoảng chờ tăng dần khi app ở tiền cảnh. Lịch sử lưu văn bản, thẻ kết quả và ngữ cảnh để hỏi tiếp. Ảnh đính kèm nằm trong phiên hiện tại. Khi xóa tin, Supabase bỏ nội dung của lượt đó và giữ dấu xóa để bỏ qua các bản ghi đến muộn. Tài khoản dùng Supabase mở trang Lịch hoặc form Báo cáo thật từ chat. Bản nháp sự cố chuyển mô tả và ảnh sang form để người dùng kiểm tra rồi gửi. Các thao tác mô phỏng chỉ dùng trong phiên demo.
 
@@ -22,13 +28,19 @@ Khi trợ lý đang soạn, nút Gửi đổi sang Dừng trả lời. Dừng s�
 
 Ba vai trò dùng chung `ChatScreen`. Kỹ thuật viên nhận câu hỏi gợi ý về công việc và dùng `TechnicianChatRepository` để tra cứu danh sách theo quyền của tài khoản.
 
-`GeminiChatRepository` chỉ gọi Edge Function `classify-uth-chat` cho câu hỏi công khai về trường UTH. Trợ lý xử lý lịch trống, đơn cá nhân, báo cáo và công việc bằng các nguồn dữ liệu của app. Bộ đọc tiếng Việt dùng chung hỗ trợ câu có dấu, không dấu, ngày viết bằng chữ và cách nói số người thường gặp. Lượt hỏi tiếp chỉ thay các chi tiết người dùng nêu.
+Kết quả giọng nói cuối sửa “ca chưa” và “buổi chưa” thành “ca trưa” hoặc “buổi trưa” khi câu đang chọn ca. Câu hỏi trạng thái như “đã đặt ca chưa?” và văn bản nhập bằng bàn phím giữ nguyên.
+
+`LabActivityChatRepository` tra hộp thông báo bằng `NoticeStore` cho ba vai trò và đọc trạng thái đề xuất bằng `MaintenanceProposalController` cho kỹ thuật viên. Lượt hỏi tiếp giữ chủ đề để lọc thông báo đã đọc, chưa đọc hoặc lọc đề xuất theo tài sản và trạng thái. Từ kết quả có thể mở trực tiếp màn hình tương ứng.
+
+`GeminiChatRepository` chỉ gọi Edge Function `classify-uth-chat` cho câu hỏi công khai về trường UTH, kể cả câu về ngành học có nhắc đến phòng máy hoặc thiết bị. Trợ lý xử lý lịch trống, đơn cá nhân, báo cáo và công việc bằng các nguồn dữ liệu của app. Bộ đọc tiếng Việt dùng chung hỗ trợ câu có dấu, không dấu, ngày viết bằng chữ và cách nói số người thường gặp. Lượt hỏi tiếp chỉ thay các chi tiết người dùng nêu.
 
 Khi hỏi trạng thái đăng ký, app lấy đơn của tài khoản và đối chiếu tên hoặc mã phòng, thiết bị, kể cả với câu hỏi không dấu. Khi chỉ nêu tên phòng hoặc thiết bị, app ưu tiên đơn có ca sử dụng hôm nay, kể cả đơn bị từ chối. Nếu vẫn có nhiều đơn khớp, người dùng chọn ngày và ca ngay trong hội thoại. Khi câu hỏi chung không nêu tài nguyên, app xem đơn gần nhất. Edge Function chặn các mẫu thông tin nhạy cảm thường gặp trước khi gọi Gemini và dùng `consume_uth_ai_request` để giới hạn 5 lượt gọi mỗi phút theo tài khoản trên tất cả tiến trình.
 
-Câu hỏi nối tiếp về địa điểm hoặc ca sử dụng dùng kết quả lịch ngay trước đó. App ghi nhớ ngày đã tra, kể cả khi hôm đó chưa có đơn, và giới hạn kết quả theo ca được hỏi. Khi tra báo cáo theo số thứ tự, app đối chiếu đúng danh sách đã hiển thị rồi lấy trạng thái mới nhất theo mã báo cáo và tài khoản.
+Câu hỏi nối tiếp về địa điểm hoặc ca sử dụng dùng kết quả lịch ngay trước đó. App ghi nhớ ngày đã tra, kể cả khi hôm đó chưa có đơn, và giới hạn kết quả theo ca được hỏi. Khi người dùng chuyển sang tìm phòng trống, câu trả lời hỏi thêm về ca giữ ngày và số người của lượt tìm phòng. Câu chọn ca tiếp theo dùng lượt tìm phòng này. Khi tra báo cáo theo số thứ tự, app đối chiếu đúng danh sách đã hiển thị rồi lấy trạng thái mới nhất theo mã báo cáo và tài khoản.
 
 Lịch cá nhân và tra phòng dùng chung bộ đọc ngày. Lịch theo thứ hoặc ngày/tháng/năm truy vấn ngày tương ứng theo giờ Việt Nam và lọc theo tài khoản tại Supabase. Luồng tìm phòng chỉ tải các đăng ký của chính người dùng trong ngày cần tra để kiểm tra trùng ca.
+
+UTH AI nhận số ca viết bằng số hoặc chữ. Khi người dùng yêu cầu phòng máy, lượt hỏi tiếp giữ phạm vi phòng máy. Kết quả tìm phòng báo rõ các ca trùng với đơn cá nhân đang giữ chỗ.
 
 Khi gọi Gemini cho câu hỏi nối tiếp về trường, app gửi câu hỏi hiện tại và mã chủ đề công khai của lượt trước, ví dụ `university` hoặc `universityMajors`. Khi câu hỏi dùng “ở đó”, app chỉ bổ sung tên cơ sở công khai nếu lượt trước đã xác định được cơ sở. Các câu hỏi mơ hồ về ứng dụng được hỏi lại tại chỗ.
 
@@ -59,7 +71,7 @@ Khi mở rộng một màn hình, giữ điều phối luồng và trạng thái
 
 Menu chọn vị trí và lớp học phần nằm trong `incident_report/widgets/incident_inline_menu.dart`. Phần hiển thị danh sách lịch cá nhân và bộ lọc thông báo nằm trong `booking/widgets/my_bookings_section.dart` và `notifications/widgets/notice_search_filters.dart`. Hai màn hình tương ứng giữ trạng thái lọc và xử lý thao tác.
 
-Trạng thái tải lại danh mục, dữ liệu đã tải và khung thử lại nằm trong `lib/shared/layouts/shell_catalog_content.dart`. `MainShell` dùng chung phần này cho các tab cần danh mục.
+Cubit danh mục và khung thử lại nằm trong `lib/shared/layouts/shell_catalog_content.dart`. `MainShell` dùng chung phần này cho các tab cần danh mục.
 
 `technician/presentation/technician_home_content.dart` ghép dashboard, danh mục phụ trách và đề xuất bảo trì. `MainShell` giữ trạng thái điều hướng và xử lý nút quay lại.
 
@@ -74,4 +86,4 @@ Bảng chi tiết mở từ hộp thư nằm trong `notifications/widgets/notice
 Phần vẽ vòng trang trí màn hình khởi động nằm trong `splash/widgets/splash_ring_painters.dart`. Tranh trường và hiệu ứng mây, nắng, cờ được vẽ trong `splash/widgets/splash_campus_painter.dart`. `splash/widgets/splash_greeting.dart` điều phối chuyển động và vẽ cử nhân vẫy chào.
 
 App chỉ hỗ trợ Sinh viên, Giảng viên, Nhân viên kỹ thuật. Vai trò thật phải lấy từ backend đã xác thực. Xem `docs/PROJECT_AUDIT.md` để biết phạm vi còn thiếu.
-`UthCampusChatRepository` cũng trả lời về Hiệu trưởng theo [tin UTH ngày 19/11/2026](https://tuyensinh.ut.edu.vn/uth-dat-ten-giang-duong-vinh-danh-pgs-ts-dong-van-huong/) và các hướng đào tạo CNTT theo [công bố tuyển sinh chính quy 2026](https://tuyensinh.ut.edu.vn/thong-bao-diem-chuan-trung-tuyen-dai-hoc-chinh-quy-tai-uth-nam-2026/). Môn học cụ thể được tra theo khóa ở [danh mục Phòng Đào tạo](https://daotao.ut.edu.vn/danh-sach-nganh-chuyen-nganh-dao-tao/).
+`UthCampusChatRepository` cũng trả lời về Hiệu trưởng theo [tin UTH ngày 19/11/2026](https://tuyensinh.ut.edu.vn/uth-dat-ten-giang-duong-vinh-danh-pgs-ts-dong-van-huong/) và các hướng đào tạo CNTT theo [công bố tuyển sinh chính quy 2026](https://tuyensinh.ut.edu.vn/thong-bao-diem-chuan-trung-tuyen-dai-hoc-chinh-quy-tai-uth-nam-2026/). Khi chưa xác minh được môn học hoặc khóa được hỏi, câu trả lời dự phòng dẫn đến [danh mục Phòng Đào tạo](https://daotao.ut.edu.vn/danh-sach-nganh-chuyen-nganh-dao-tao/).

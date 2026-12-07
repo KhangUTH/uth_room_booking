@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../theme/app_colors.dart';
 import '../../incident_report/widgets/incident_photo_picker.dart';
@@ -15,7 +16,9 @@ import '../widgets/chat_incident_draft_dialog.dart';
 import '../widgets/chat_turn.dart';
 import '../widgets/chat_welcome.dart';
 
-enum ChatDestination { schedule, rooms, reports }
+enum ChatDestination { schedule, rooms, reports, notices, maintenance }
+
+typedef _ChatDraft = ({Uint8List? image, ChatMessage? replyTo});
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({
@@ -39,9 +42,16 @@ class _ChatScreenState extends State<ChatScreen> {
   final _input = TextEditingController();
   final _inputFocus = FocusNode();
   final _scroll = ScrollController();
-  Uint8List? _image;
-  ChatMessage? _replyTo;
+  _ChatDraft _draft = (image: null, replyTo: null);
   ChatController get _chat => widget.controller;
+
+  void _setPhoto(Uint8List? photo) =>
+      setState(() => _draft = (image: photo, replyTo: _draft.replyTo));
+
+  void _setReply(ChatMessage? message) =>
+      setState(() => _draft = (image: _draft.image, replyTo: message));
+
+  void _clearDraft() => setState(() => _draft = (image: null, replyTo: null));
 
   @override
   void dispose() {
@@ -52,22 +62,20 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   void _send(String text, {bool attachImage = false, ChatRoom? room}) {
-    final photo = attachImage ? _image : null;
+    final draft = _draft;
+    final photo = attachImage ? draft.image : null;
     if (_chat.isLoading || (text.trim().isEmpty && photo == null)) return;
     FocusManager.instance.primaryFocus?.unfocus();
     _chat.send(
       text,
       image: photo,
       room: room,
-      replyTo: attachImage ? _replyTo : null,
+      replyTo: attachImage ? draft.replyTo : null,
       preferLocal: !attachImage,
     );
     if (attachImage) {
       _input.clear();
-      setState(() {
-        _image = null;
-        _replyTo = null;
-      });
+      _clearDraft();
     }
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
@@ -75,7 +83,7 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _pickPhoto() async {
     try {
       final photo = await pickIncidentPhoto(context);
-      if (mounted && photo != null) setState(() => _image = photo);
+      if (mounted && photo != null) _setPhoto(photo);
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -167,10 +175,7 @@ class _ChatScreenState extends State<ChatScreen> {
   void _resetDraft() {
     FocusManager.instance.primaryFocus?.unfocus();
     _input.clear();
-    setState(() {
-      _image = null;
-      _replyTo = null;
-    });
+    _clearDraft();
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
@@ -191,110 +196,119 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: _chat,
-    builder: (context, _) {
-      final messages = _chat.messages;
-      return Scaffold(
-        backgroundColor: AppColors.chatBackground,
-        body: ColoredBox(
-          color: AppColors.chatBackground,
-          child: SafeArea(
-            top: false,
-            bottom: false,
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 780),
-                child: Column(
-                  children: [
-                    ChatHeader(
-                      isLoading: _chat.isLoading,
-                      canClear: messages.isNotEmpty,
-                      onNewConversation: _startNewConversation,
-                      onOpenHistory: _openHistory,
-                      onClear: _clear,
-                    ),
-                    Expanded(
-                      child: messages.isEmpty && !_chat.hasOlderTurns
-                          ? ChatWelcome(
-                              name: widget.name,
-                              onSend: _send,
-                              isTechnician: widget.isTechnician,
-                            )
-                          : ListView.builder(
-                              reverse: true,
-                              controller: _scroll,
-                              padding: const EdgeInsets.all(12),
-                              itemCount:
-                                  messages.length +
-                                  (_chat.hasOlderTurns ? 1 : 0),
-                              itemBuilder: (context, index) {
-                                if (index == messages.length) {
-                                  return Center(
-                                    child: _chat.loadingOlderTurns
-                                        ? const LinearProgressIndicator()
-                                        : TextButton(
-                                            onPressed: _loadOlderTurns,
-                                            child: const Text(
-                                              'Xem tin nhắn cũ hơn',
-                                            ),
+  Widget build(BuildContext context) => BlocBuilder<ChatController, ChatState>(
+    bloc: _chat,
+    builder: (_, conversation) => _buildChat(conversation),
+  );
+
+  Widget _buildChat(ChatState conversation) {
+    final draft = _draft;
+    final messages = conversation.messages;
+    return Scaffold(
+      backgroundColor: AppColors.chatBackground,
+      body: ColoredBox(
+        color: AppColors.chatBackground,
+        child: SafeArea(
+          top: false,
+          bottom: false,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 780),
+              child: Column(
+                children: [
+                  ChatHeader(
+                    isLoading: conversation.isLoading,
+                    canClear: messages.isNotEmpty,
+                    onNewConversation: _startNewConversation,
+                    onOpenHistory: _openHistory,
+                    onClear: _clear,
+                  ),
+                  Expanded(
+                    child: messages.isEmpty && !conversation.hasOlderTurns
+                        ? ChatWelcome(
+                            name: widget.name,
+                            onSend: _send,
+                            isTechnician: widget.isTechnician,
+                          )
+                        : ListView.builder(
+                            reverse: true,
+                            controller: _scroll,
+                            padding: const EdgeInsets.all(12),
+                            itemCount:
+                                messages.length +
+                                (conversation.hasOlderTurns ? 1 : 0),
+                            itemBuilder: (context, index) {
+                              if (index == messages.length) {
+                                return Center(
+                                  child: conversation.loadingOlderTurns
+                                      ? const LinearProgressIndicator()
+                                      : TextButton(
+                                          onPressed: _loadOlderTurns,
+                                          child: const Text(
+                                            'Xem tin nhắn cũ hơn',
                                           ),
-                                  );
-                                }
-                                final message =
-                                    messages[messages.length - 1 - index];
-                                return ChatTurn(
-                                  key: ObjectKey(message),
-                                  message: message,
-                                  latest: index == 0,
-                                  isTechnician: widget.isTechnician,
-                                  live: widget.live,
-                                  controller: _chat,
-                                  onSend: _send,
-                                  onOpenSchedule: () => Navigator.pop(
-                                    context,
-                                    ChatDestination.schedule,
-                                  ),
-                                  onOpenAvailability: (choice) =>
-                                      Navigator.pop(context, choice),
-                                  onOpenRooms: () => Navigator.pop(
-                                    context,
-                                    ChatDestination.rooms,
-                                  ),
-                                  onOpenReports: () => Navigator.pop(
-                                    context,
-                                    ChatDestination.reports,
-                                  ),
-                                  onEditIncident: _editIncident,
-                                  onFollowUp: (message) {
-                                    setState(() => _replyTo = message);
-                                    _inputFocus.requestFocus();
-                                  },
+                                        ),
                                 );
-                              },
-                            ),
-                    ),
-                    ChatInputBar(
-                      key: ObjectKey(_chat.conversationKey),
-                      input: _input,
-                      focusNode: _inputFocus,
-                      replyPreview: messages.contains(_replyTo)
-                          ? _replyTo?.reply?.text
-                          : null,
-                      onClearReply: () => setState(() => _replyTo = null),
-                      image: _image,
-                      onPickPhoto: _pickPhoto,
-                      onRemovePhoto: () => setState(() => _image = null),
-                      onSend: (text) => _send(text, attachImage: true),
-                      onStop: _chat.isLoading ? _chat.stop : null,
-                    ),
-                  ],
-                ),
+                              }
+                              final message =
+                                  messages[messages.length - 1 - index];
+                              return ChatTurn(
+                                key: ObjectKey(message),
+                                message: message,
+                                latest: index == 0,
+                                isTechnician: widget.isTechnician,
+                                live: widget.live,
+                                controller: _chat,
+                                onSend: _send,
+                                onOpenSchedule: () => Navigator.pop(
+                                  context,
+                                  ChatDestination.schedule,
+                                ),
+                                onOpenAvailability: (choice) =>
+                                    Navigator.pop(context, choice),
+                                onOpenRooms: () => Navigator.pop(
+                                  context,
+                                  ChatDestination.rooms,
+                                ),
+                                onOpenReports: () => Navigator.pop(
+                                  context,
+                                  ChatDestination.reports,
+                                ),
+                                onOpenActivity: (topic) => Navigator.pop(
+                                  context,
+                                  topic.isLabNotice
+                                      ? ChatDestination.notices
+                                      : ChatDestination.maintenance,
+                                ),
+                                onEditIncident: _editIncident,
+                                onFollowUp: (message) {
+                                  _setReply(message);
+                                  _inputFocus.requestFocus();
+                                },
+                              );
+                            },
+                          ),
+                  ),
+                  ChatInputBar(
+                    key: ObjectKey(conversation.conversationKey),
+                    input: _input,
+                    focusNode: _inputFocus,
+                    replyPreview: messages.contains(draft.replyTo)
+                        ? draft.replyTo?.reply?.text
+                        : null,
+                    onClearReply: () => _setReply(null),
+                    image: draft.image,
+                    onPickPhoto: _pickPhoto,
+                    onRemovePhoto: () => _setPhoto(null),
+                    onSend: (text) => _send(text, attachImage: true),
+                    onStop: conversation.isLoading ? _chat.stop : null,
+                  ),
+                ],
               ),
             ),
           ),
         ),
-      );
-    },
-  );
+      ),
+    );
+  }
 }

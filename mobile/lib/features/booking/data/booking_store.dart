@@ -9,15 +9,24 @@ class BookingStore {
   final SupabaseClient _client;
 
   ForegroundRealtimeRefresh watchChanges(
+    String topic,
     Future<void> Function() refresh, {
     required bool Function() isVisible,
   }) => ForegroundRealtimeRefresh(
     _client,
-    'uth-mobile-bookings',
+    topic,
     refresh: refresh,
     pollWhen: isVisible,
-    fallbackInterval: const Duration(seconds: 8),
+    fallbackInterval: const Duration(seconds: 30),
   )..start();
+
+  static String slotsTopic(DateTime day, {required bool isRoom}) =>
+      'uth-mobile-booking-slots:${isRoom ? 'rooms' : 'equipment'}:${_dayKey(day)}';
+
+  String? get ownBookingsTopic => switch (_client.auth.currentUser?.id) {
+    final String id => 'uth-mobile-booking-owner:$id',
+    null => null,
+  };
 
   static DateTime get campusNow =>
       DateTime.now().toUtc().add(const Duration(hours: 7));
@@ -31,8 +40,10 @@ class BookingStore {
     '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}',
   );
 
+  static String _dayKey(DateTime day) => day.toIso8601String().split('T').first;
+
   String _timestamp(DateTime day, String clock) =>
-      '${day.toIso8601String().split('T').first}T$clock:00+07:00';
+      '${_dayKey(day)}T$clock:00+07:00';
 
   bool hasStarted(DateTime day, int index) =>
       !DateTime.parse(_timestamp(day, bookingStartTimes[index]))
@@ -125,7 +136,7 @@ class BookingStore {
     final rows = await _client
         .rpc<List<dynamic>>(
           'mobile_busy_booking_slots',
-          params: {'day': day.toIso8601String().split('T').first},
+          params: {'day': _dayKey(day)},
         )
         .timeout(const Duration(seconds: 10));
     final slots = <BookingSlot>{};

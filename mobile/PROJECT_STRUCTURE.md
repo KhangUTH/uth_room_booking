@@ -6,6 +6,22 @@ Các đường dẫn trong cây tính từ thư mục `mobile/`. Tài liệu li�
 - `lib/core/` chứa route và kết nối với hệ điều hành. `lib/shared/` chứa giao diện và tiện ích thật sự dùng chung. `lib/theme/` tập trung màu và cỡ chữ.
 - Phần Supabase dùng chung nằm ở thư mục `supabase/` tại gốc dự án.
 
+## Kiến trúc quản lý trạng thái
+
+UTH Lab Mobile dùng kiến trúc feature-first với `flutter_bloc` 9.1.2. Widget tiếp nhận thao tác, gọi Cubit hoặc gửi event cho Bloc. Lớp điều phối gọi store hoặc repository hiện có, sau đó phát trạng thái để giao diện cập nhật. `BlocBuilder` dựng giao diện từ trạng thái, `BlocSelector` chọn phần dữ liệu cần theo dõi và `BlocConsumer` xử lý hiệu ứng như mở route sau khi xác thực. Điều hướng tiếp tục đi qua `Navigator` và `AppRouter`.
+
+| Tính năng | Thành phần và trách nhiệm |
+| --- | --- |
+| Xác thực | `LoginBloc` xử lý đổi vai trò, chỉnh thông tin, gửi đăng nhập và nhận hồ sơ từ lớp xác thực. Màn đăng nhập học vụ và bảng kỹ thuật viên dùng cùng Bloc với vai trò khởi tạo tương ứng. |
+| Trang chủ và Lịch | `BookingController` là Cubit chứa đăng ký dùng chung cho lịch và số liệu trang chủ. `ScheduleRefreshCubit` giữ trạng thái tải và lỗi riêng cho lịch cá nhân và ca trống. Đăng ký kênh Realtime vẫn theo tài khoản hoặc ngày và loại tài nguyên. |
+| Báo cáo sự cố | `IncidentSubmissionCubit` điều phối gửi và tiến trình tải ảnh. `IncidentHistoryCubit` giữ báo cáo đã gửi, làm mới, hủy và giữ mã gửi khi thử lại với cùng dữ liệu. Chi tiết đang mở theo dõi từng báo cáo. |
+| Thông báo | `NoticeStore` phát snapshot hộp thư cho AppBar và màn Thông báo. Sự kiện chạm push từ Android chuyển ID vào route hiện có để mở đúng bản ghi. |
+| Hồ sơ | `ProfileCubit` giữ thông tin liên hệ và tùy chọn push. `ProfileAvatarController` là Cubit giữ ảnh đại diện dùng chung trong phiên. |
+| Kỹ thuật | Các Cubit của danh sách công việc, chi tiết công việc và đề xuất bảo trì phụ trách tải và cập nhật dữ liệu qua các store hiện có. |
+| UTH AI | `ChatController` là Cubit theo phiên. Giao diện gửi, dừng, thử lại và chọn cuộc trò chuyện qua controller. `ChatRepository` xử lý câu hỏi và `ChatHistoryStore` quản lý đồng bộ lịch sử. Bản nháp ảnh và nội dung trích dẫn nằm trong màn chat. |
+
+`MainShell` sở hữu các Cubit dùng chung theo phiên, gồm danh mục tài sản, đặt lịch hoặc công việc kỹ thuật, ảnh đại diện, thông báo và hội thoại UTH AI. Route con dùng lại instance khi cần. Widget sở hữu và đóng các Bloc/Cubit chỉ phục vụ một màn hoặc form. Focus, animation, chọn tab, ngày và ca hiển thị vẫn thuộc giao diện. Lớp Supabase và các hợp đồng repository tiếp tục phục vụ truy vấn, xác thực, lưu dữ liệu và Realtime.
+
 ```text
 mobile/
 ├── android/
@@ -18,6 +34,7 @@ mobile/
 │   │   │   │   │   └── com/
 │   │   │   │   │       └── example/
 │   │   │   │   │           └── uth_room_booking/
+│   │   │   │   │               ├── AndroidNetworkStatus.kt  —  Theo dõi kết nối Internet đã được Android xác thực.
 │   │   │   │   │               └── MainActivity.kt  —  Nối Flutter với quyền hệ thống, thông báo và Firebase trên Android.
 │   │   │   │   ├── res/
 │   │   │   │   │   ├── drawable/
@@ -44,6 +61,7 @@ mobile/
 │       └── splash/  —  Chứa ảnh màn hình khởi động.
 ├── integration_test/
 │   ├── account_roles_test.dart  —  Kiểm thử tích hợp đăng nhập và luồng tính năng theo vai trò.
+│   ├── booking_realtime_test.dart  —  Kiểm thử kênh riêng và ca trống khi hủy đăng ký trên Supabase thử nghiệm.
 │   └── README.md  —  Hướng dẫn chạy kiểm thử tích hợp và kiểm thử hệ thống.
 ├── ios/
 │   ├── Flutter/
@@ -63,6 +81,9 @@ mobile/
 │       └── RunnerTests.swift  —  Chứa kiểm thử ở lớp iOS native.
 ├── lib/
 │   ├── core/
+│   │   ├── network/
+│   │   │   ├── app_network_status.dart  —  Đọc trạng thái mạng của hệ điều hành và phát thay đổi cho app.
+│   │   │   └── connection_failure.dart  —  Phân loại lỗi kết nối cho thông báo và gửi báo cáo.
 │   │   ├── platform/
 │   │   │   └── app_permissions.dart  —  Gọi Android/iOS để đọc quyền, mở Cài đặt và xử lý sự kiện push.
 │   │   ├── router/
@@ -82,6 +103,7 @@ mobile/
 │   │   │   │   ├── chat_history_store.dart  —  Đồng bộ lịch sử riêng của tài khoản và gửi lại thay đổi khi có mạng.
 │   │   │   │   ├── chat_repository.dart  —  Định nghĩa giao diện nguồn phản hồi cho bộ điều phối chat.
 │   │   │   │   ├── gemini_chat_repository.dart  —  Dùng Gemini cho câu hỏi công khai về trường UTH.
+│   │   │   │   ├── lab_activity_chat_repository.dart  —  Tra thông báo và đề xuất bảo trì, giữ ngữ cảnh câu hỏi nối tiếp.
 │   │   │   │   ├── lab_help_chat_repository.dart  —  Hướng dẫn theo vai trò và tra tiến độ báo cáo của tài khoản.
 │   │   │   │   ├── mock_chat_repository.dart  —  Trả phản hồi mẫu cho đặt phòng, thiết bị và sự cố, đồng thời tra lịch cá nhân.
 │   │   │   │   ├── technician_chat_repository.dart  —  Lọc công việc kỹ thuật theo trạng thái hoặc mức gấp để trả lời.
@@ -106,6 +128,8 @@ mobile/
 │   │   │       ├── chat_turn.dart  —  Ghép câu hỏi, phản hồi, thẻ kết quả và nút sao chép của một lượt chat.
 │   │   │       └── chat_welcome.dart  —  Hiển thị lời chào và các câu hỏi gợi ý theo vai trò.
 │   │   ├── auth/
+│   │   │   ├── controllers/
+│   │   │   │   └── login_bloc.dart  —  Điều phối sự kiện đăng nhập và trạng thái theo vai trò.
 │   │   │   ├── data/
 │   │   │   │   ├── auth_store.dart  —  Đăng nhập Supabase bằng mã hoặc email, đọc hồ sơ, khôi phục mật khẩu và đăng xuất.
 │   │   │   │   └── remembered_session_storage.dart  —  Lưu và khôi phục phiên ghi nhớ bằng bộ nhớ bảo mật.
@@ -120,6 +144,7 @@ mobile/
 │   │   │       └── technician_login_sheet.dart  —  Dựng bảng trượt đăng nhập dành cho nhân viên kỹ thuật.
 │   │   ├── booking/
 │   │   │   ├── controllers/
+│   │   │   │   ├── schedule_refresh_cubit.dart  —  Theo dõi tải ca trống và lịch cá nhân.
 │   │   │   │   └── booking_controller.dart  —  Quản lý lịch cá nhân, ca trống, đăng ký, hủy và tra cứu lịch cho UTH AI.
 │   │   │   ├── data/
 │   │   │   │   ├── asset_catalog.dart  —  Tải danh mục phòng và thiết bị, cùng điều kiện sử dụng theo vai trò.
@@ -158,6 +183,9 @@ mobile/
 │   │   │       ├── home_notice_card.dart  —  Hiển thị tóm tắt một thông báo trên Trang chủ.
 │   │   │       └── home_stats_card.dart  —  Hiển thị số lịch sắp tới, đang sử dụng và đã sử dụng.
 │   │   ├── incident_report/
+│   │   │   ├── controllers/
+│   │   │   │   ├── incident_history_cubit.dart  —  Quản lý lịch sử, thử lại gửi và hủy báo cáo.
+│   │   │   │   └── incident_submission_cubit.dart  —  Theo dõi thao tác gửi, tải ảnh và lỗi.
 │   │   │   ├── data/
 │   │   │   │   └── incident_report_store.dart  —  Tạo, đọc, hủy báo cáo và quản lý ảnh minh chứng qua Supabase.
 │   │   │   ├── models/
@@ -170,6 +198,7 @@ mobile/
 │   │   │       ├── incident_photo_picker.dart  —  Mở bảng chọn camera hoặc thư viện rồi đọc dữ liệu ảnh.
 │   │   │       ├── incident_report_controls.dart  —  Dựng lựa chọn loại sự cố và công tắc hỗ trợ trong giờ dạy.
 │   │   │       ├── incident_report_details_sheet.dart  —  Hiển thị chi tiết, ảnh minh chứng và thao tác của báo cáo.
+│   │   │       ├── incident_report_connection.dart  —  Theo dõi kết nối thiết bị và hiển thị hộp ngoại tuyến khi tạo báo cáo.
 │   │   │       ├── incident_report_form.dart  —  Dựng và xác thực form tạo báo cáo của sinh viên, giảng viên.
 │   │   │       ├── incident_report_history.dart  —  Hiển thị danh sách Báo cáo của tôi.
 │   │   │       ├── incident_report_labels.dart  —  Dựng nhãn trạng thái, tiêu đề trường và định dạng thời gian.
@@ -189,6 +218,8 @@ mobile/
 │   │   │       ├── notice_details_sheet.dart  —  Hiển thị chi tiết thông báo và nội dung liên quan.
 │   │   │       └── notice_search_filters.dart  —  Dựng ô tìm kiếm và các bộ lọc hộp thư.
 │   │   ├── profile/
+│   │   │   ├── controllers/
+│   │   │   │   └── profile_cubit.dart  —  Quản lý thông tin liên hệ và tùy chọn push.
 │   │   │   ├── data/
 │   │   │   │   ├── profile_avatar_storage.dart  —  Đọc, tải lên và quản lý ảnh đại diện qua Supabase Storage.
 │   │   │   │   └── profile_contact_store.dart  —  Đọc, cập nhật thông tin liên hệ và hỗ trợ đổi mật khẩu.
@@ -215,6 +246,7 @@ mobile/
 │   │   ├── technician/
 │   │   │   ├── controllers/
 │   │   │   │   ├── maintenance_proposal_controller.dart  —  Quản lý tải, gửi và trạng thái đề xuất bảo trì.
+│   │   │   │   ├── task_details_cubit.dart  —  Theo dõi trạng thái và khả năng cập nhật công việc.
 │   │   │   │   └── technician_work_controller.dart  —  Quản lý danh sách công việc và làm mới khi tab kỹ thuật đang hiển thị.
 │   │   │   ├── data/
 │   │   │   │   ├── demo_incident_queue.dart  —  Chia sẻ báo cáo mẫu giữa màn người gửi và kỹ thuật viên trong chế độ demo.
@@ -254,8 +286,11 @@ mobile/
 │   │   │   ├── main_shell.dart  —  Điều phối các tab theo vai trò, điều hướng UTH AI và vòng đời controller.
 │   │   │   └── shell_catalog_content.dart  —  Quản lý tải lại danh mục và trạng thái chờ, lỗi hoặc thử lại.
 │   │   └── widgets/
+│   │       ├── connection_notice_motion.dart  —  Vẽ vòng quay, robot và các dấu chấm trong thông báo kết nối.
+│   │       ├── connection_status_notice.dart  —  Hiển thị thông báo mất mạng và xác nhận đồng bộ cho Lịch và Công việc.
 │   │       ├── evidence_photos.dart  —  Dựng vùng hiển thị ảnh minh chứng dùng chung.
-│   │       └── pill_tabs.dart  —  Cung cấp thanh tab dạng pill dùng lại ở nhiều tính năng.
+│   │       ├── pill_tabs.dart  —  Cung cấp thanh tab dạng pill dùng lại ở nhiều tính năng.
+│   │       └── uth_ai_robot.dart  —  Hiển thị robot UTH AI và các biểu cảm dùng trong thông báo kết nối.
 │   ├── theme/
 │   │   ├── app_colors.dart  —  Tập trung các màu chủ đạo, nền, chữ và bảng màu UTH AI.
 │   │   ├── app_text_sizes.dart  —  Tập trung các cỡ chữ giao diện dùng chung.

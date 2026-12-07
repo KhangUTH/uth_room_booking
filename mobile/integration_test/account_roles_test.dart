@@ -173,6 +173,11 @@ void main() {
     testWidgets(
       'Supabase: Lịch tự cập nhật khi admin chuyển đơn sang $decision',
       (tester) async {
+        expect(
+          Uri.parse(_supaUrl).host,
+          isNot('oveodjqeffgrfynfudog.supabase.co'),
+          reason: 'Ca duyệt/từ chối chỉ ghi vào Supabase thử nghiệm.',
+        );
         final client = SupabaseClient(_supaUrl, _supaKey);
         final admin = SupabaseClient(_supaUrl, _supaKey);
         try {
@@ -198,10 +203,38 @@ void main() {
                 widget.booking.status == status,
           );
           await _waitFor(tester, cardWith(BookingStatus.pending));
-          await admin.auth.signInWithPassword(
-            email: _adminEmail,
-            password: _adminPassword,
+          final login = await admin.functions.invoke(
+            'sign-in-by-code',
+            body: {
+              'email': _adminEmail,
+              'password': _adminPassword,
+              'role': 'admin',
+            },
           );
+          if (login.data case {
+            'session': {
+              'refresh_token': final String refreshToken,
+              'access_token': final String accessToken,
+            },
+          }) {
+            final auth = await admin.auth.setSession(
+              refreshToken,
+              accessToken: accessToken,
+            );
+            final claimed = await admin.rpc<String>(
+              'admin_web_session',
+              params: {'action': 'claim', 'browser_id': auth.user!.id},
+            );
+            expect(
+              claimed,
+              'active',
+              reason: 'Phiên quản trị thử nghiệm chưa được cấp quyền.',
+            );
+          } else {
+            fail(
+              'Đăng nhập quản trị trên Edge Function không trả về phiên thử nghiệm.',
+            );
+          }
           await admin.rpc<void>(
             'uth_admin_decide_booking',
             params: {'booking_id': fixtureId, 'decision': decision},
@@ -213,6 +246,9 @@ void main() {
         } finally {
           await tester.pumpWidget(const SizedBox.shrink());
           await client.dispose();
+          if (admin.auth.currentSession != null) {
+            await admin.auth.signOut(scope: SignOutScope.local);
+          }
           await admin.dispose();
         }
       },

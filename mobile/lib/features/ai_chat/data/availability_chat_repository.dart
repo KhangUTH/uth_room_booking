@@ -1,4 +1,3 @@
-import '../../../core/text/vietnamese_text.dart';
 import '../../auth/models/user_role.dart';
 import '../../booking/controllers/booking_controller.dart';
 import '../../booking/data/asset_catalog.dart';
@@ -24,11 +23,14 @@ class AvailabilityChatRepository implements ChatRepository {
     r'^(?:(?:minh|toi|em)\s+)?muon(?:\s+(?:xem|chon))?[?.!… ]*$',
   );
   static final _otherTopic = RegExp(
-    r'\b(?:lich|bao cao|su co|thiet bi|cong viec|truong|(?:minh|toi) co ca)\b',
+    r'\b(?:lich (?:cua|da dang ky|dang ky cua)|bao cao|su co|thiet bi|cong viec|truong|(?:minh|toi) co ca)\b',
   );
   static final _directAvailability = RegExp(
     r'(?:^|\s)con (?:co )?(?:phong(?: may)?|may)(?:\s+(?:nao|khong|trong))*[?.! ]*$|'
     r'^phong may nao con trong[?.! ]*$',
+  );
+  static final _bookShift = RegExp(
+    r'(?:^|\b(?:muon|can|xin)\s+)(?:dat|dang ky)\s+(?:ca|buoi)\b',
   );
 
   static bool _isFollowUp(ChatMessage message, String text) =>
@@ -47,18 +49,16 @@ class AvailabilityChatRepository implements ChatRepository {
 
   @override
   Future<ChatReply> replyTo(ChatMessage message) async {
-    final text = foldVietnamese(message.text.trim());
-    final wantsEquipment = _wantsEquipment(text);
+    final text = foldBookingShiftWords(message.text.trim());
     if (message.image != null ||
-        (message.asksExplicitScheduleDate && !wantsEquipment) ||
         message.asksBookingStatus ||
-        message.answersBookingSelection ||
-        message.asksPreviousScheduleShift ||
         message.asksPersonalSchedule) {
       return local.replyTo(message);
     }
     final previous = message.previousRoomSearch;
     final followUp = _isFollowUp(message, text);
+    final wantsEquipment = _wantsEquipment(text);
+    final wantsShift = _bookShift.hasMatch(text) && !_otherTopic.hasMatch(text);
     final wantsRoom =
         (_directAvailability.hasMatch(text) && !_otherTopic.hasMatch(text)) ||
         (RegExp(r'\b(?:phong|lab)\b').hasMatch(text) &&
@@ -73,7 +73,12 @@ class AvailabilityChatRepository implements ChatRepository {
     if (previous != null && _unfinishedRequest.hasMatch(text)) {
       return clarify(previous);
     }
-    if (!wantsRoom && !wantsEquipment && !followUp) {
+    if (!wantsRoom && !wantsEquipment && !wantsShift && !followUp) {
+      if (message.asksExplicitScheduleDate ||
+          message.answersBookingSelection ||
+          message.asksPreviousScheduleShift) {
+        return local.replyTo(message);
+      }
       final reply = await local.replyTo(message);
       if (reply.type != ChatReplyType.rooms &&
           reply.type != ChatReplyType.booking &&
@@ -88,11 +93,18 @@ class AvailabilityChatRepository implements ChatRepository {
       r'ngay\s*(?:\d|mung|mong|mai|kia|mot|hom sau|ke tiep|tiep theo|sau|truoc)|'
       r'\bmai\b|\bnay\b|\bthu\s*(?:hai|ba|tu|nam|sau|bay|[2-7])\b|chu nhat|tuan|thang|\d\s*/\s*\d',
     ).hasMatch(text);
-    final activeSearch = followUp || (wantsEquipment && text.startsWith('con '))
+    final activeSearch =
+        followUp || wantsShift || (wantsEquipment && text.startsWith('con '))
         ? previous
         : null;
     final isEquipment =
         wantsEquipment || (!wantsRoom && activeSearch?.isEquipment == true);
+    final computerRoomsOnly =
+        !isEquipment &&
+        (wantsRoom
+            ? RegExp(r'\b(?:phong may|lab)\b').hasMatch(text) &&
+                  !text.contains('thu vien')
+            : activeSearch?.computerRoomsOnly == true);
     final ca = RegExp(r'\bca\s*(\d+)\b').firstMatch(text);
     final index = int.tryParse(ca?.group(1) ?? '') ?? 0;
     final timeWords = text.replaceAll(RegExp(r'\b(?:doi|chuyen) sang\b'), ' ');
@@ -125,6 +137,7 @@ class AvailabilityChatRepository implements ChatRepository {
             : shift ?? activeSearch?.shift,
         people: isEquipment ? null : people ?? activeSearch?.people,
         isEquipment: isEquipment,
+        computerRoomsOnly: computerRoomsOnly,
         assetName: isEquipment
             ? (wantsEquipment
                       ? bookingAssetMention(text, equipmentOnly: true)
@@ -165,8 +178,14 @@ class AvailabilityChatRepository implements ChatRepository {
   }
 
   Future<ChatReply> _search(AvailabilitySearch query, DateTime today) async {
-    final AvailabilitySearch(:date, :shift, :people, :isEquipment, :assetName) =
-        query;
+    final AvailabilitySearch(
+      :date,
+      :shift,
+      :people,
+      :isEquipment,
+      :assetName,
+      :computerRoomsOnly,
+    ) = query;
     final resource = isEquipment ? 'thiết bị' : 'phòng';
     final student = bookings.role == UserRole.student;
     final minimum = BookingController.minimumStudentCount;
@@ -203,16 +222,19 @@ class AvailabilityChatRepository implements ChatRepository {
       );
     }
     try {
-      final results = await bookings.findAvailableAssets(
-        catalog: loadCatalog(),
-        date: date,
-        shifts: shifts,
-        people: people ?? (student ? minimum : 1),
-        isRoom: !isEquipment,
-        matches: assetName == null
-            ? null
-            : (asset) => bookingAssetNameMatches(asset.name, assetName),
-      );
+      final (assets: results, :conflictingShifts) = await bookings
+          .findAvailableAssets(
+            catalog: loadCatalog(),
+            date: date,
+            shifts: shifts,
+            people: people ?? (student ? minimum : 1),
+            isRoom: !isEquipment,
+            matches: (asset) =>
+                (!computerRoomsOnly ||
+                    !bookingAssetNameMatches(asset.name, 'thu vien')) &&
+                (assetName == null ||
+                    bookingAssetNameMatches(asset.name, assetName)),
+          );
       final tomorrow = DateTime(today.year, today.month, today.day + 1);
       final day = date == today
           ? 'hôm nay'
@@ -237,11 +259,21 @@ class AvailabilityChatRepository implements ChatRepository {
       };
       final opening = '${when[0].toUpperCase()}${when.substring(1)}';
       final group = people == null ? '' : ' cho nhóm $people người';
+      final summary = results.isEmpty
+          ? '$opening chưa có $resource trống phù hợp$group.'
+          : '$opening có ${results.length} lựa chọn${isEquipment ? ' thiết bị' : ''}$group.';
+      final blocked = conflictingShifts
+          .map((index) => 'Ca ${index + 1}')
+          .join(', ');
+      final conflictDetail = '$blocked trùng với đăng ký phòng của bạn';
       return ChatReply(
         results.isEmpty ? ChatReplyType.text : ChatReplyType.availability,
-        results.isEmpty
-            ? '$opening chưa có $resource trống phù hợp$group.'
-            : '$opening có ${results.length} lựa chọn${isEquipment ? ' thiết bị' : ''}$group.',
+        switch (conflictingShifts.length) {
+          0 => summary,
+          final count when count == shifts.length =>
+            '$conflictDetail $day. Bạn muốn xem ca khác không?',
+          _ => '$summary\n$conflictDetail.',
+        },
         availableAssets: results,
         roomSearch: query,
       );

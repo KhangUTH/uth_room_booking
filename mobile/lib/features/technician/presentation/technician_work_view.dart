@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 
-import '../widgets/technician_page_title.dart';
-
+import '../../../shared/widgets/connection_status_notice.dart';
 import '../../../theme/app_colors.dart';
 import '../models/task_filter.dart';
 import '../models/technician_task.dart';
+import '../widgets/technician_page_title.dart';
 import '../widgets/technician_task_card.dart';
 
 class TechnicianWorkView extends StatelessWidget {
@@ -15,8 +15,10 @@ class TechnicianWorkView extends StatelessWidget {
     required this.onFilter,
     required this.onChanged,
     this.loading = false,
+    this.refreshing = false,
+    this.active = true,
+    this.loadFailure,
     this.onRefresh,
-    this.onRetry,
   });
 
   final List<TechnicianTask> jobs;
@@ -24,8 +26,10 @@ class TechnicianWorkView extends StatelessWidget {
   final ValueChanged<TaskFilter?> onFilter;
   final VoidCallback onChanged;
   final bool loading;
+  final bool refreshing;
+  final bool active;
+  final Object? loadFailure;
   final RefreshCallback? onRefresh;
-  final VoidCallback? onRetry;
 
   Iterable<TechnicianTask> get urgentJobs =>
       jobs.where(TaskFilter.urgent.matches);
@@ -55,14 +59,9 @@ class TechnicianWorkView extends StatelessWidget {
         const SizedBox(height: 10),
         _buildFilters(),
         const SizedBox(height: 10),
-        if (loading)
+        if (loading && loadFailure == null)
           const LinearProgressIndicator()
-        else if (onRetry != null)
-          TextButton(
-            onPressed: onRetry,
-            child: const Text('Không tải được công việc. Thử lại'),
-          )
-        else if (visible.isEmpty)
+        else if (loadFailure == null && visible.isEmpty)
           const Center(child: Text('Không có công việc trong mục này')),
         for (final task in visible)
           Padding(
@@ -76,9 +75,22 @@ class TechnicianWorkView extends StatelessWidget {
       ],
     );
     final refresh = onRefresh;
-    return refresh == null
-        ? list
-        : RefreshIndicator(onRefresh: refresh, child: list);
+    if (refresh == null) return list;
+    return Stack(
+      children: [
+        RefreshIndicator(onRefresh: refresh, child: list),
+        Positioned.fill(
+          child: ConnectionStatusNotice(
+            active: active,
+            loadFailure: loadFailure,
+            loadErrorTitle: 'Chưa tải được công việc',
+            hasCachedData: visible.isNotEmpty,
+            reconnecting: refreshing,
+            onRetry: refresh,
+          ),
+        ),
+      ],
+    );
   }
 
   Widget _buildFilters() => DecoratedBox(

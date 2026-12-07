@@ -88,7 +88,7 @@ void main() {
       role: UserRole.student,
       initialBookings: [later, cancelled, next, followingDay, completed],
     );
-    addTearDown(controller.dispose);
+    addTearDown(controller.close);
 
     expect(await controller.answerScheduleQuestion(ScheduleQuestion.today), [
       completed,
@@ -305,7 +305,7 @@ void main() {
       role: UserRole.student,
       initialBookings: [],
     );
-    addTearDown(bookings.dispose);
+    addTearDown(bookings.close);
 
     Future<void> openSchedule(String account) async {
       await tester.pumpWidget(const SizedBox.shrink());
@@ -355,7 +355,7 @@ void main() {
         approved,
       ],
     );
-    addTearDown(controller.dispose);
+    addTearDown(controller.close);
 
     Future<void> showCalendar(DateTime currentDay) async {
       await tester.pumpWidget(

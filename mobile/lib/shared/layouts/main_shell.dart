@@ -1,4 +1,5 @@
 import "package:flutter/material.dart";
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:uth_room_booking/core/router/app_route.dart';
 import 'package:uth_room_booking/core/platform/app_permissions.dart';
@@ -17,6 +18,7 @@ import '../../features/ai_chat/controllers/chat_controller.dart';
 import '../../features/ai_chat/data/chat_history_store.dart';
 import '../../features/ai_chat/data/chat_repository.dart';
 import '../../features/ai_chat/data/lab_help_chat_repository.dart';
+import '../../features/ai_chat/data/lab_activity_chat_repository.dart';
 import '../../features/ai_chat/data/mock_chat_repository.dart';
 import '../../features/ai_chat/data/availability_chat_repository.dart';
 import '../../features/ai_chat/data/technician_chat_repository.dart';
@@ -26,6 +28,7 @@ import '../../features/ai_chat/presentation/chat_screen.dart';
 import '../../features/ai_chat/widgets/chat_avatar.dart';
 import '../../features/home/presentation/home_dashboard.dart';
 import '../../features/incident_report/presentation/incident_report_view.dart';
+import '../../features/incident_report/widgets/incident_report_connection.dart';
 import '../../features/incident_report/data/incident_report_store.dart';
 import '../../features/incident_report/models/incident_report.dart';
 import '../../features/notifications/data/notice_store.dart';
@@ -128,33 +131,23 @@ class _MainShellState extends State<MainShell> {
   final _savedNotices = <int>{};
   ChatController? _chat;
   late final _avatar = ProfileAvatarController(widget.avatarStorage);
-  late final _assetCatalog = ShellCatalogController(
-    load: () => widget.loadCatalog?.call(),
-    onReload: () => setState(() {}),
-  );
+  late final _assetCatalog = ShellCatalogController(load: widget.loadCatalog);
 
   @override
   void initState() {
     super.initState();
-    _avatar
-      ..addListener(_avatarChanged)
-      ..load();
     if (!_isTechnician && widget.bookingStore != null) _refreshHomeBookings();
     if (_isTechnician) {
-      _workController
-        ..addListener(_workChanged)
-        ..start(
-          isWorkVisible: () =>
-              ModalRoute.isCurrentOf(context) == true &&
-              ((_selectedTab == _ShellTab.home &&
-                      !_assetsVisible &&
-                      !_maintenanceVisible) ||
-                  _selectedTab == _ShellTab.work),
-        );
+      _workController.start(
+        isWorkVisible: () =>
+            ModalRoute.isCurrentOf(context) == true &&
+            ((_selectedTab == _ShellTab.home &&
+                    !_assetsVisible &&
+                    !_maintenanceVisible) ||
+                _selectedTab == _ShellTab.work),
+      );
     }
-    widget.noticeStore
-      ?..addListener(_noticeChanged)
-      ..start();
+    widget.noticeStore?.start();
     if (widget.noticeStore != null && NoticeStore.supportsPush) {
       AppPermissions.onNoticeTap(_handleNoticeTap);
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -170,29 +163,23 @@ class _MainShellState extends State<MainShell> {
     }
   }
 
-  void _noticeChanged() => setState(() {});
-
   @override
   void dispose() {
-    _chat?.dispose();
+    _chat?.close();
+    _avatar.close();
+    _assetCatalog.close();
+    if (_isTechnician) {
+      _workController.close();
+      _maintenance.close();
+    } else {
+      _bookings.close();
+    }
     if (widget.noticeStore != null && NoticeStore.supportsPush) {
       AppPermissions.onNoticeTap(null);
     }
-    if (_isTechnician) {
-      _workController
-        ..removeListener(_workChanged)
-        ..dispose();
-    } else {
-      _bookings.dispose();
-    }
-    widget.noticeStore
-      ?..removeListener(_noticeChanged)
-      ..dispose();
-    _avatar.dispose();
+    widget.noticeStore?.close();
     super.dispose();
   }
-
-  void _avatarChanged() => setState(() {});
 
   late final _incidentQueue = widget.incidentQueue ?? DemoIncidentQueue();
   late final _workController = TechnicianWorkController(
@@ -224,12 +211,12 @@ class _MainShellState extends State<MainShell> {
   void _setTechnicianAssets(bool value) =>
       setState(() => _showTechnicianAssets = value);
 
-  void _workChanged() => setState(() {
+  void _workChanged(TechnicianWorkState work) {
     if (_workFilter == TaskFilter.urgent &&
-        !_workController.jobs.any(TaskFilter.urgent.matches)) {
-      _workFilter = null;
+        !work.jobs.any(TaskFilter.urgent.matches)) {
+      setState(() => _workFilter = null);
     }
-  });
+  }
 
   bool get _isTechnician => widget.role == UserRole.technician;
   List<AppNotice> get _notices =>
@@ -299,7 +286,32 @@ class _MainShellState extends State<MainShell> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      BlocBuilder<ProfileAvatarController, ProfileAvatarState>(
+        bloc: _avatar,
+        builder: (context, avatar) => _isTechnician
+            ? BlocConsumer<TechnicianWorkController, TechnicianWorkState>(
+                bloc: _workController,
+                listener: (_, work) => _workChanged(work),
+                builder: (_, _) => _buildShell(avatar),
+              )
+            : BlocBuilder<BookingController, BookingState>(
+                bloc: _bookings,
+                builder: (_, _) => _buildShell(avatar),
+              ),
+      );
+
+  Widget _buildShell(ProfileAvatarState avatar) {
+    final store = widget.noticeStore;
+    return store == null
+        ? _buildTabs(avatar)
+        : BlocBuilder<NoticeStore, NoticeInboxState>(
+            bloc: store,
+            builder: (_, _) => _buildTabs(avatar),
+          );
+  }
+
+  Widget _buildTabs(ProfileAvatarState avatar) {
     final tabs = _isTechnician
         ? const [_ShellTab.home, _ShellTab.work, _ShellTab.profile]
         : const [
@@ -328,12 +340,12 @@ class _MainShellState extends State<MainShell> {
               _selectedTab.extendsHeader &&
               !_assetsVisible &&
               !_maintenanceVisible,
-          avatar: _avatar.image,
+          avatar: avatar.image,
           onAvatarTap:
               _selectedTab == _ShellTab.profile && widget.avatarStorage != null
               ? () => _avatar.change(context)
               : null,
-          avatarBusy: _selectedTab == _ShellTab.profile && _avatar.saving,
+          avatarBusy: _selectedTab == _ShellTab.profile && avatar.saving,
           onBellTap: _openNotifications,
           hasUnreadNotifications: _notices.any(
             (notice) =>
@@ -365,27 +377,25 @@ class _MainShellState extends State<MainShell> {
                     onFilter: (filter) => setState(() => _workFilter = filter),
                     onChanged: _workController.taskChanged,
                     loading: _workController.loading,
+                    refreshing: _workController.refreshing,
+                    active: _selectedTab == _ShellTab.work,
+                    loadFailure: _workController.loadFailure,
                     onRefresh: widget.technicianIncidentStore == null
                         ? null
                         : _workController.refresh,
-                    onRetry: _workController.loadFailed
-                        ? _workController.refresh
-                        : null,
                   ),
                   _ShellTab.schedule => _assetCatalog.content(
-                    (catalog) => ScheduleView(
-                      bookings: _bookings,
-                      noticeAccountId: widget.id,
-                      categoryRequest: _bookingCategoryRequest,
-                      catalog: catalog,
-                      refreshCatalog: _assetCatalog.reload,
-                      active: _selectedTab == _ShellTab.schedule,
-                    ),
+                    _buildSchedule,
+                    wrapUnavailable: (child) =>
+                        _bookingCategoryRequest?.category ==
+                            BookingCategory.mine
+                        ? _buildSchedule(null, catalogUnavailable: child)
+                        : child,
                   ),
                   _ShellTab.reports => _assetCatalog.content(
                     (catalog) => IncidentReportView.fromCatalog(
                       catalog: catalog,
-                      avatar: _avatar.image,
+                      avatar: avatar.image,
                       name: widget.name,
                       id: widget.id,
                       role: widget.role,
@@ -396,6 +406,12 @@ class _MainShellState extends State<MainShell> {
                       onDraftSubmitted: () =>
                           setState(() => _reportDraft = null),
                       active: _selectedTab == _ShellTab.reports,
+                    ),
+                    wrapUnavailable: (child) => IncidentReportConnection(
+                      active: _selectedTab == _ShellTab.reports,
+                      canEdit: false,
+                      onReconnect: _assetCatalog.reload,
+                      builder: (_) => child,
                     ),
                   ),
                   _ShellTab.profile => ProfileView(
@@ -493,12 +509,12 @@ class _MainShellState extends State<MainShell> {
   IncidentReportDraft? _reportDraft;
 
   Future<void> _openChat() async {
-    final controller = _chat ??= _createChatController();
+    final chat = _chat ??= _createChatController();
     final destination = await Navigator.of(context).push<Object>(
       MaterialPageRoute(
         builder: (_) => ChatScreen(
           name: widget.name,
-          controller: controller,
+          controller: chat,
           isTechnician: _isTechnician,
           live: widget.connectChat != null,
         ),
@@ -523,6 +539,11 @@ class _MainShellState extends State<MainShell> {
       _selectTab(_ShellTab.reports);
     }
     if (destination == ChatDestination.reports) _selectTab(_ShellTab.reports);
+    if (destination == ChatDestination.notices) await _openNotifications();
+    if (destination == ChatDestination.maintenance && _isTechnician) {
+      _selectTab(_ShellTab.home);
+      _openMaintenance();
+    }
   }
 
   ChatController _createChatController() {
@@ -554,13 +575,29 @@ class _MainShellState extends State<MainShell> {
       incidents: widget.incidentStore,
     );
     return ChatController(
-      widget.connectChat?.call(withHelp) ?? withHelp,
+      LabActivityChatRepository(
+        widget.connectChat?.call(withHelp) ?? withHelp,
+        widget.role,
+        notices: widget.noticeStore,
+        maintenance: widget.maintenanceController,
+      ),
       historyStore: widget.chatHistoryStore,
     );
   }
 
   void _openMySchedule() =>
       _selectTab(_ShellTab.schedule, bookingCategory: BookingCategory.mine);
+
+  Widget _buildSchedule(AssetCatalog? catalog, {Widget? catalogUnavailable}) =>
+      ScheduleView(
+        bookings: _bookings,
+        noticeAccountId: widget.id,
+        categoryRequest: _bookingCategoryRequest,
+        catalog: catalog,
+        catalogUnavailable: catalogUnavailable,
+        refreshCatalog: _assetCatalog.reload,
+        active: _selectedTab == _ShellTab.schedule,
+      );
 
   Widget _buildHomeContent() => HomeDashboard(
     bookings: _bookings,
