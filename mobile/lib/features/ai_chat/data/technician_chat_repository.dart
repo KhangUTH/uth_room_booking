@@ -11,12 +11,6 @@ class TechnicianChatRepository implements ChatRepository {
 
   @override
   Future<ChatReply> replyTo(ChatMessage message) async {
-    if (message.image != null) {
-      return const ChatReply(
-        ChatReplyType.text,
-        'Bạn có thể mở mục Công việc để xem ảnh và chi tiết sự cố.',
-      );
-    }
     final question = normalizeBookingQuestion(message.text);
     final filter = switch (question) {
       _ when RegExp(r'\b(?:gap|khan|uu tien)\b').hasMatch(question) =>

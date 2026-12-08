@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../shared/widgets/animated_status_label.dart';
 import '../../../theme/app_colors.dart';
 import 'login_password_options.dart';
 
@@ -135,13 +136,15 @@ class _AcademicLoginFormState extends State<AcademicLoginForm> {
             height: 50,
             child: ElevatedButton(
               onPressed: widget.onLogin,
-              child: Text(
-                widget.submitting ? 'Đang đăng nhập…' : 'Đăng nhập',
-                style: const TextStyle(
+              style: ElevatedButton.styleFrom(
+                textStyle: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
                 ),
               ),
+              child: widget.submitting
+                  ? const AnimatedStatusLabel('Đang đăng nhập')
+                  : const Text('Đăng nhập'),
             ),
           ),
           const SizedBox(height: 12),

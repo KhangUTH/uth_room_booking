@@ -78,9 +78,10 @@ class ChatBubble extends StatelessWidget {
 }
 
 class ChatReplyText extends StatelessWidget {
-  const ChatReplyText(this.text, {super.key});
+  const ChatReplyText(this.text, {super.key, this.featureGuide = false});
 
   final String text;
+  final bool featureGuide;
   static final _numberedLine = RegExp(r'^(\d+)\.\s+(.+)$');
   static const _inlineLimit = 5;
 
@@ -108,6 +109,23 @@ class ChatReplyText extends StatelessWidget {
     if (items.isEmpty) return Text(text);
 
     final heading = lines.first;
+    if (featureGuide && items.every((item) => item.contains(' — '))) {
+      final guide = _featureGuide(heading, items, note);
+      if (MediaQuery.disableAnimationsOf(context)) return guide;
+      return TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: 1),
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+        child: guide,
+        builder: (context, progress, child) => Opacity(
+          opacity: progress,
+          child: Transform.translate(
+            offset: Offset(0, 6 * (1 - progress)),
+            child: child,
+          ),
+        ),
+      );
+    }
     if (items.length <= _inlineLimit) return _list(heading, items, note);
 
     return Column(
@@ -133,6 +151,102 @@ class ChatReplyText extends StatelessWidget {
           ),
           child: Text('Xem đủ ${items.length} mục'),
         ),
+      ],
+    );
+  }
+
+  Widget _featureGuide(String heading, List<String> items, String? note) {
+    const icons = {
+      'Đặt phòng & thiết bị': Icons.devices_outlined,
+      'Lịch của tôi & lịch sử': Icons.calendar_month_outlined,
+      'Báo cáo sự cố': Icons.report_problem_outlined,
+      'Công việc': Icons.checklist_rounded,
+      'Phòng & thiết bị phụ trách': Icons.inventory_2_outlined,
+      'Đề xuất bảo trì': Icons.build_outlined,
+      'Thông báo': Icons.notifications_outlined,
+      'Cá nhân': Icons.person_outline,
+      'UTH AI': Icons.auto_awesome_outlined,
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 8,
+      children: [
+        const Text(
+          'UTH Lab là gì?',
+          style: TextStyle(
+            fontWeight: FontWeight.w700,
+            color: AppColors.chatPrimary,
+          ),
+        ),
+        Text(
+          heading,
+          style: const TextStyle(height: 1.4, color: AppColors.textMuted),
+        ),
+        Column(
+          children: items.indexed.map((entry) {
+            final (index, item) = entry;
+            final last = index == items.length - 1;
+            final separator = item.indexOf(' — ');
+            final title = item.substring(0, separator);
+            return Stack(
+              children: [
+                PositionedDirectional(
+                  start: 9.5,
+                  top: index == 0 ? 10 : 0,
+                  bottom: last ? null : 0,
+                  height: last ? 10 : null,
+                  width: 1,
+                  child: const ColoredBox(color: AppColors.chatTint),
+                ),
+                Padding(
+                  padding: EdgeInsets.only(bottom: last ? 0 : 9),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 8,
+                    children: [
+                      Container(
+                        width: 20,
+                        height: 20,
+                        decoration: const BoxDecoration(
+                          color: AppColors.chatPrimary,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          icons[title] ?? Icons.arrow_forward_rounded,
+                          size: 12,
+                          color: Colors.white,
+                        ),
+                      ),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 2,
+                          children: [
+                            Text(
+                              title,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            Text(
+                              item.substring(separator + 3),
+                              style: const TextStyle(
+                                fontSize: 13,
+                                height: 1.35,
+                                color: AppColors.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            );
+          }).toList(),
+        ),
+        if (note != null) Text(note, style: const TextStyle(height: 1.45)),
       ],
     );
   }

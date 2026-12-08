@@ -3,6 +3,7 @@ import 'login_password_options.dart';
 import "package:flutter/material.dart";
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../shared/widgets/animated_status_label.dart';
 import '../controllers/login_bloc.dart';
 import '../models/user_role.dart';
 
@@ -228,13 +229,15 @@ class _TechnicianLoginSheetState extends State<TechnicianLoginSheet> {
             height: 50,
             child: ElevatedButton(
               onPressed: _submitting ? null : _submit,
-              child: Text(
-                _submitting ? 'Đang đăng nhập…' : 'Đăng nhập',
-                style: const TextStyle(
+              style: ElevatedButton.styleFrom(
+                textStyle: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
                 ),
               ),
+              child: _submitting
+                  ? const AnimatedStatusLabel('Đang đăng nhập')
+                  : const Text('Đăng nhập'),
             ),
           ),
         ],

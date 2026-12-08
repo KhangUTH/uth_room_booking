@@ -109,7 +109,12 @@ class ChatTurn extends StatelessWidget {
                 ],
               )
             else
-              ChatBubble(child: ChatReplyText(reply.text)),
+              ChatBubble(
+                child: ChatReplyText(
+                  reply.text,
+                  featureGuide: reply.topic == ChatTopic.labHelp,
+                ),
+              ),
             if (reply.type != ChatReplyType.text &&
                 reply.type != ChatReplyType.unknown)
               Padding(

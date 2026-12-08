@@ -14,7 +14,7 @@ class ChatInputBar extends StatelessWidget {
     this.replyPreview,
     this.onClearReply,
     required this.image,
-    required this.onPickPhoto,
+    this.onPickPhoto,
     required this.onRemovePhoto,
     required this.onSend,
     this.onStop,
@@ -25,7 +25,7 @@ class ChatInputBar extends StatelessWidget {
   final String? replyPreview;
   final VoidCallback? onClearReply;
   final Uint8List? image;
-  final VoidCallback onPickPhoto;
+  final VoidCallback? onPickPhoto;
   final VoidCallback onRemovePhoto;
   final ValueChanged<String> onSend;
   final VoidCallback? onStop;
@@ -113,10 +113,9 @@ class ChatInputBar extends StatelessWidget {
                 ),
               ),
             if (image case final photo?)
-              InputChip(
-                label: const Text('Ảnh đính kèm'),
-                avatar: Image.memory(photo, width: 24, fit: BoxFit.cover),
-                onDeleted: onRemovePhoto,
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: _ChatPhotoPreview(photo: photo, onRemove: onRemovePhoto),
               ),
             Row(
               crossAxisAlignment: CrossAxisAlignment.end,
@@ -134,8 +133,8 @@ class ChatInputBar extends StatelessWidget {
                       counterText: '',
                       filled: true,
                       fillColor: AppColors.feedbackBackground,
-                      contentPadding: const EdgeInsetsDirectional.fromSTEB(
-                        0,
+                      contentPadding: EdgeInsetsDirectional.fromSTEB(
+                        onPickPhoto == null ? 16 : 0,
                         11,
                         0,
                         11,
@@ -145,12 +144,14 @@ class ChatInputBar extends StatelessWidget {
                       focusedBorder: border.copyWith(
                         borderSide: BorderSide(color: colors.primary),
                       ),
-                      prefixIcon: IconButton(
-                        tooltip: 'Thêm ảnh',
-                        onPressed: onPickPhoto,
-                        icon: const Icon(Icons.add_rounded, size: 19),
-                        color: AppColors.chatPrimary,
-                      ),
+                      prefixIcon: onPickPhoto == null
+                          ? null
+                          : IconButton(
+                              tooltip: 'Thêm ảnh',
+                              onPressed: onPickPhoto,
+                              icon: const Icon(Icons.add_rounded, size: 19),
+                              color: AppColors.chatPrimary,
+                            ),
                       suffixIcon: IconButton(
                         tooltip: 'Nhập bằng giọng nói',
                         color: AppColors.chatPrimary,
@@ -207,4 +208,68 @@ class ChatInputBar extends StatelessWidget {
       ),
     );
   }
+}
+
+class _ChatPhotoPreview extends StatelessWidget {
+  const _ChatPhotoPreview({required this.photo, required this.onRemove});
+
+  final Uint8List photo;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: const BoxConstraints(maxWidth: 248),
+    child: Material(
+      color: AppColors.feedbackBackground,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: const BorderSide(color: AppColors.chatBorder),
+      ),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(6, 6, 4, 6),
+        child: Row(
+          spacing: 10,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: Image.memory(
+                photo,
+                width: 52,
+                height: 52,
+                fit: BoxFit.cover,
+                excludeFromSemantics: true,
+                errorBuilder: (context, error, stackTrace) => const ColoredBox(
+                  color: AppColors.chatTint,
+                  child: SizedBox.square(
+                    dimension: 52,
+                    child: Icon(
+                      Icons.image_outlined,
+                      color: AppColors.chatPrimary,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Expanded(
+              child: Text(
+                'Ảnh đính kèm',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  color: AppColors.chatPrimary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Gỡ ảnh đính kèm',
+              color: AppColors.chatPrimary,
+              icon: const Icon(Icons.close_rounded, size: 20),
+              onPressed: onRemove,
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }

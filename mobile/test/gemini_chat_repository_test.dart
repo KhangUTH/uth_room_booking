@@ -224,6 +224,23 @@ void main() {
       expect(reopened.messages.single.hadImage, isTrue);
 
       online = false;
+      final offlineStore = ChatHistoryStore(client, 'chat-user');
+      final offline = ChatController(repository, historyStore: offlineStore);
+      final cached = await offline.loadHistory();
+      expect(cached.syncFailed, isTrue);
+      expect(cached.items.single.title, 'Đơn H509 hôm nay');
+      expect(await offline.openConversation(cached.items.single.id), isTrue);
+      expect(offline.messages.single.reply?.text, 'Đơn đã bị từ chối.');
+      final restored = offline.messages.single;
+      restored.reply = const ChatReply(ChatReplyType.error, 'Chưa hoàn tất');
+      offline.retry(restored);
+      expect(restored.reply?.type, ChatReplyType.error);
+      final replacement = Uint8List.fromList([4, 5, 6]);
+      offline.retry(restored, image: replacement);
+      expect(repository.message.image, replacement);
+      await Future<void>.delayed(Duration.zero);
+      await offline.close();
+
       final failed = failedSync = Completer<void>();
       reopened.send('Còn ca 4 thì sao?');
       await failed.future.timeout(const Duration(seconds: 5));
@@ -1397,7 +1414,45 @@ void main() {
       final overview = await repository.replyTo(
         ChatMessage('gioi thieu ve uth lab'),
       );
-      expect(overview.text, startsWith('UTH Lab là ứng dụng'));
+      final shortQuestion = await repository.replyTo(
+        ChatMessage('UTH Lab là gì'),
+      );
+      expect(shortQuestion.text, overview.text);
+      for (final question in [
+        'bạn hướng dẫn cách sử dụng uth lab',
+        'Hướng dẫn mình dùng ứng dụng UTH Lab với',
+        'Dung UTH Lab nhu the nao?',
+      ]) {
+        final guide = await repository.replyTo(ChatMessage(question));
+        expect(guide.text, overview.text, reason: question);
+        expect(guide.topic, ChatTopic.labHelp, reason: question);
+      }
+      expect(
+        LabHelpChatRepository.canAnswerOverview(
+          ChatMessage('Hướng dẫn cách sử dụng UTH Lab để đặt phòng máy'),
+        ),
+        isFalse,
+      );
+      final lines = overview.text.split('\n');
+      expect(lines, hasLength(7));
+      expect(lines.first, startsWith('UTH Lab là ứng dụng'));
+      expect(
+        lines[1],
+        startsWith(
+          role == UserRole.technician
+              ? '1. Công việc'
+              : '1. Đặt phòng & thiết bị',
+        ),
+      );
+      expect(
+        lines[3],
+        startsWith(
+          role == UserRole.technician ? '3. Đề xuất bảo trì' : '3. Báo cáo',
+        ),
+      );
+      expect(lines[4], startsWith('4. Thông báo'));
+      expect(lines[5], startsWith('5. Cá nhân'));
+      expect(lines[6], startsWith('6. UTH AI'));
       expect(overview.topic, ChatTopic.labHelp);
       final all = await repository.replyTo(
         ChatMessage('Tất cả nhé', previousTopic: overview.topic),
@@ -1421,6 +1476,46 @@ void main() {
         );
     expect(school.text, contains('Võ Oanh'));
     expect(classifierCalls, 1);
+  });
+
+  testWidgets('hiện toàn bộ mục hướng dẫn UTH Lab ở chiều rộng 320', (
+    tester,
+  ) async {
+    final repository = LabHelpChatRepository(
+      MockChatRepository(loadSchedule: (_) async => []),
+      UserRole.student,
+    );
+    final reply = await repository.replyTo(ChatMessage('UTH Lab là gì?'));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 320,
+              child: SingleChildScrollView(
+                child: ChatBubble(
+                  child: ChatReplyText(reply.text, featureGuide: true),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('UTH Lab là gì?'), findsOneWidget);
+    final reveal = find.byWidgetPredicate(
+      (widget) => widget is TweenAnimationBuilder<double>,
+    );
+    final opacity = find.descendant(of: reveal, matching: find.byType(Opacity));
+    expect(tester.widget<Opacity>(opacity).opacity, 0);
+    await tester.pumpAndSettle();
+    expect(tester.widget<Opacity>(opacity).opacity, 1);
+    expect(find.byIcon(Icons.devices_outlined), findsOneWidget);
+    expect(find.text('Lịch của tôi & lịch sử'), findsOneWidget);
+    expect(find.text('Cá nhân'), findsOneWidget);
+    expect(find.text('UTH AI'), findsOneWidget);
+    expect(find.textContaining('Xem đủ'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   test('answers campus questions before any private schedule lookup', () async {
@@ -1550,6 +1645,47 @@ void main() {
       expect(wrongHint.text, 'Bạn có một ca đăng ký ngày mốt.');
     },
   );
+
+  for (final (question, shiftQuestion, expectedShift) in [
+    ('Lịch của mình ngày 12/3/2030 có gì?', 'Còn ca 2?', 1),
+    ('lich cua toi ngay 12/3/2030 co gi?', 'con ca ba thi sao?', 2),
+    ('Lịch ngày 12/03/2030 của mình thế nào?', 'Ca 4 thì sao?', 3),
+  ]) {
+    test(
+      'giữ ngày và lọc ca khi hỏi “$question” rồi “$shiftQuestion”',
+      () async {
+        final date = DateTime(2030, 3, 12);
+        final otherDay = DateTime(2030, 3, 13);
+        final asset = sampleBookingRooms.first;
+        Booking booking(DateTime day, int shift) => (
+          slot: (date: day, asset: asset.bookingKey, index: shift),
+          asset: asset,
+          section: null,
+          studentCount: 10,
+          status: BookingStatus.approved,
+        );
+        final expected = booking(date, expectedShift);
+        final repository = MockChatRepository(
+          loadSchedule: (_) async => [],
+          loadScheduleForDate: (_) async => [
+            expected,
+            booking(date, 0),
+            booking(otherDay, expectedShift),
+          ],
+        );
+
+        final first = await repository.replyTo(ChatMessage(question));
+        expect(first.type, ChatReplyType.schedule);
+        expect(first.scheduleDay, date);
+        final next = await repository.replyTo(
+          ChatMessage(shiftQuestion, previousSchedule: first),
+        );
+        expect(next.type, ChatReplyType.schedule);
+        expect(next.scheduleDay, date);
+        expect(next.bookings, [expected]);
+      },
+    );
+  }
 
   test('keeps the local fallback and skips Gemini for suggestions', () async {
     var remoteCalls = 0;

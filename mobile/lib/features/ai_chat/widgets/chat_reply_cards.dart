@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../theme/app_colors.dart';
 import '../../booking/widgets/booking_history_card.dart';
+import '../../incident_report/widgets/incident_photo_picker.dart';
 import '../controllers/chat_controller.dart';
 import '../models/chat_message.dart';
 import 'chat_incident_draft_dialog.dart';
@@ -158,12 +159,33 @@ class ChatReplyCards extends StatelessWidget {
       ChatReplyType.error => Align(
         alignment: AlignmentDirectional.centerStart,
         child: TextButton(
-          onPressed: () => controller.retry(message),
-          child: const Text('Thử lại'),
+          onPressed: () => _retry(context),
+          child: Text(
+            message.needsImage ? 'Chọn lại ảnh để thử lại' : 'Thử lại',
+          ),
         ),
       ),
       ChatReplyType.unknown || ChatReplyType.text => const SizedBox.shrink(),
     };
+  }
+
+  Future<void> _retry(BuildContext context) async {
+    if (!message.needsImage) {
+      controller.retry(message);
+      return;
+    }
+    try {
+      final image = await pickIncidentPhoto(context);
+      if (context.mounted && image != null) {
+        controller.retry(message, image: image);
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Không mở được ảnh. Vui lòng thử lại.')),
+        );
+      }
+    }
   }
 
   void _bookRoom(ChatRoom room) => onSend(

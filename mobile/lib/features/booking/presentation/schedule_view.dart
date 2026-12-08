@@ -5,6 +5,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:uth_room_booking/theme/app_colors.dart';
 
+import '../../../core/network/app_connection_cubit.dart';
+import '../../../core/network/connection_failure.dart';
 import '../../../core/realtime/foreground_realtime_refresh.dart';
 import '../../../shared/widgets/connection_status_notice.dart';
 import '../../auth/models/user_role.dart';
@@ -310,16 +312,33 @@ class _ScheduleViewState extends State<ScheduleView> {
   }
 
   @override
-  Widget build(BuildContext context) =>
+  Widget build(BuildContext context) {
+    final schedule = _buildWithRefreshState();
+    final connection = context.read<AppConnectionCubit?>();
+    if (connection == null) return schedule;
+    return BlocListener<AppConnectionCubit, bool?>(
+      bloc: connection,
+      listenWhen: (previous, current) => previous == false && current == true,
+      listener: (_, _) {
+        if (widget.active && !_saving) _refresh();
+      },
+      child: schedule,
+    );
+  }
+
+  Widget _buildWithRefreshState() =>
       BlocBuilder<ScheduleRefreshCubit, ScheduleRefreshState>(
         bloc: _refreshState,
         builder: (_, _) => BlocBuilder<BookingController, BookingState>(
           bloc: _bookings,
-          builder: (_, _) => _buildSchedule(),
+          builder: (context, _) => _buildSchedule(context),
         ),
       );
 
-  Widget _buildSchedule() {
+  Widget _buildSchedule(BuildContext context) {
+    final online = context.select<AppConnectionCubit?, bool>(
+      (connection) => connection?.state == true,
+    );
     final isRoom = _category == BookingCategory.rooms;
     final assets = _isMine
         ? const <BookingAsset>[]
@@ -362,6 +381,11 @@ class _ScheduleViewState extends State<ScheduleView> {
                 _buildCategories(),
                 if ((_busy && !_loadFailed) || _saving)
                   const LinearProgressIndicator(),
+                if (online && isConnectionFailure(_loadFailure))
+                  TextButton(
+                    onPressed: _busy || _saving ? null : _refresh,
+                    child: const Text('Chưa tải được lịch. Thử lại'),
+                  ),
                 if (_hasVisibleData && _isMine)
                   ...buildMyBookingItems(
                     indices: bookingIndices,

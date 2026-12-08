@@ -107,13 +107,29 @@ class _ChatScreenState extends State<ChatScreen> {
     return true;
   }
 
-  Future<bool> _confirmClear({bool all = false}) async {
+  Future<bool> _clearSelectedHistory(Set<String> ids) async {
+    if (!await _confirmClear(selectedCount: ids.length) || !mounted) {
+      return false;
+    }
+    final clearsCurrent = ids.contains(_chat.currentConversationId);
+    _chat.clearConversations(ids);
+    if (clearsCurrent) _resetDraft();
+    return true;
+  }
+
+  Future<bool> _confirmClear({bool all = false, int? selectedCount}) async {
     return await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
             backgroundColor: Theme.of(context).colorScheme.surface,
             surfaceTintColor: Colors.transparent,
-            title: Text(all ? 'Xóa toàn bộ lịch sử?' : 'Xóa hội thoại?'),
+            title: Text(
+              all
+                  ? 'Xóa toàn bộ lịch sử?'
+                  : selectedCount == null
+                  ? 'Xóa hội thoại?'
+                  : 'Xóa $selectedCount cuộc trò chuyện?',
+            ),
             content: all
                 ? const Text(
                     'Tất cả cuộc trò chuyện, kể cả cuộc đang mở, sẽ bị xóa khỏi tài khoản.',
@@ -142,7 +158,9 @@ class _ChatScreenState extends State<ChatScreen> {
       builder: (_) => ChatHistorySheet(
         loadHistory: _chat.loadHistory,
         currentTitle: _chat.currentTitle,
+        currentId: _chat.currentConversationId,
         onClearAll: _clearAllHistory,
+        onClearSelected: _clearSelectedHistory,
       ),
     );
     if (!mounted || selected == null) return;
@@ -298,7 +316,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         : null,
                     onClearReply: () => _setReply(null),
                     image: draft.image,
-                    onPickPhoto: _pickPhoto,
+                    onPickPhoto: widget.isTechnician ? null : _pickPhoto,
                     onRemovePhoto: () => _setPhoto(null),
                     onSend: (text) => _send(text, attachImage: true),
                     onStop: conversation.isLoading ? _chat.stop : null,

@@ -36,8 +36,11 @@ giá trị `dart-define` được nhúng vào bản build kiểm thử. Bài nà
 đăng nhập và mở tab, chưa tạo hoặc hủy đơn, gửi báo cáo, gửi OTP hay push.
 
 Bộ kiểm thử cũng có ca UTH AI chỉ đọc dữ liệu. Khi có URL, khóa công khai và
-tài khoản sinh viên kiểm thử, ca này mở chat thật, dừng một lượt gọi, gửi lại
-để nhận câu trả lời qua Gemini và tra lịch theo ngày cụ thể. Project thử
+tài khoản sinh viên kiểm thử, ca này mở chat thật và dừng một lượt gọi. Sau đó
+kiểm tra nội dung và nguồn UTH cho bốn câu về số Văn thư, địa chỉ cơ sở 3,
+giảng đường ở cơ sở vừa hỏi và mã xét tuyển của chương trình CNTT bằng tiếng
+Anh. Hai câu tra lịch kiểm tra đúng ngày và đúng ca khi hỏi tiếp. Kết quả lỗi
+ghi lại câu hỏi, phản hồi và nguồn để đối chiếu. Project thử
 nghiệm cần triển khai `classify-uth-chat`, cấu hình khóa Gemini và có dữ liệu
 đăng nhập hợp lệ. Thao tác giữ micro và chất lượng nhận dạng tiếng Việt được
 kiểm tra thủ công trên thiết bị bằng câu “Lịch của mình thứ Sáu tuần sau có gì?”.

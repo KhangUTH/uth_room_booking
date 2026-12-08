@@ -10,12 +10,16 @@ class ChatHistorySheet extends StatefulWidget {
     super.key,
     required this.loadHistory,
     required this.onClearAll,
+    required this.onClearSelected,
+    required this.currentId,
     this.currentTitle,
   });
 
   final Future<ChatHistoryResult> Function({ChatHistoryCursor? before})
   loadHistory;
   final Future<bool> Function() onClearAll;
+  final Future<bool> Function(Set<String>) onClearSelected;
+  final String currentId;
   final String? currentTitle;
 
   @override
@@ -29,7 +33,9 @@ class _ChatHistorySheetState extends State<ChatHistorySheet> {
   bool _loading = true;
   bool _failed = false;
   bool _allSelected = false;
+  final _selected = <String>{};
   bool _confirming = false;
+  bool get _selecting => _allSelected || _selected.isNotEmpty;
 
   @override
   void initState() {
@@ -37,9 +43,11 @@ class _ChatHistorySheetState extends State<ChatHistorySheet> {
     unawaited(_load());
   }
 
-  Future<void> _clearAll() async {
+  Future<void> _deleteSelection() async {
     setState(() => _confirming = true);
-    final confirmed = await widget.onClearAll();
+    final confirmed = _allSelected
+        ? await widget.onClearAll()
+        : await widget.onClearSelected(Set.of(_selected));
     if (!mounted) return;
     if (confirmed) {
       Navigator.pop(context);
@@ -47,6 +55,27 @@ class _ChatHistorySheetState extends State<ChatHistorySheet> {
       setState(() => _confirming = false);
     }
   }
+
+  void _toggleSelection(String id) {
+    if (_confirming) return;
+    setState(() {
+      if (_allSelected) {
+        _allSelected = false;
+        _selected.addAll(_items.keys);
+        if (widget.currentTitle != null) _selected.add(widget.currentId);
+      }
+      if (!_selected.remove(id)) _selected.add(id);
+    });
+  }
+
+  Widget? _selectionMark(String id) => _selecting
+      ? Icon(
+          _allSelected || _selected.contains(id)
+              ? Icons.check_circle
+              : Icons.radio_button_unchecked,
+          color: AppColors.chatPrimary,
+        )
+      : null;
 
   Future<void> _load({ChatHistoryCursor? before}) async {
     setState(() => _loading = true);
@@ -58,7 +87,10 @@ class _ChatHistorySheetState extends State<ChatHistorySheet> {
         for (final item in result.items) {
           _items[item.id] = item;
         }
-        if (!result.syncFailed || result.next != null || before == null) {
+        if (!result.syncFailed ||
+            result.items.isNotEmpty ||
+            result.next != null ||
+            before == null) {
           _next = result.next;
         }
         _failed = result.syncFailed;
@@ -82,54 +114,66 @@ class _ChatHistorySheetState extends State<ChatHistorySheet> {
       shrinkWrap: true,
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       children: [
-        Text(
-          'Lịch sử trò chuyện',
-          style: Theme.of(context).textTheme.titleLarge,
-        ),
-        const SizedBox(height: 8),
-        if (_items.isNotEmpty || widget.currentTitle != null || _failed) ...[
-          CheckboxListTile(
-            value: _allSelected,
-            onChanged: _confirming
-                ? null
-                : (selected) =>
-                      setState(() => _allSelected = selected ?? false),
-            controlAffinity: ListTileControlAffinity.leading,
-            title: const Text('Chọn tất cả'),
-          ),
-          if (_allSelected)
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: TextButton.icon(
-                style: TextButton.styleFrom(
-                  foregroundColor: Theme.of(context).colorScheme.error,
-                ),
-                onPressed: _confirming ? null : _clearAll,
-                icon: const Icon(Icons.delete_outline),
-                label: const Text('Xóa tất cả'),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Lịch sử trò chuyện',
+                style: Theme.of(context).textTheme.titleLarge,
               ),
             ),
-        ],
+            if (_items.isNotEmpty || widget.currentTitle != null || _failed)
+              IconButton(
+                tooltip: _allSelected ? 'Bỏ chọn tất cả' : 'Chọn tất cả',
+                isSelected: _allSelected,
+                icon: const _SelectAllIcon(),
+                selectedIcon: const Icon(Icons.deselect_rounded),
+                color: AppColors.chatPrimary,
+                onPressed: _confirming
+                    ? null
+                    : () => setState(() {
+                        _allSelected = !_allSelected;
+                        _selected.clear();
+                      }),
+              ),
+            if (_selecting)
+              IconButton(
+                tooltip: _allSelected ? 'Xóa tất cả' : 'Xóa mục đã chọn',
+                color: Theme.of(context).colorScheme.error,
+                icon: const Icon(Icons.delete_outline),
+                onPressed: _confirming ? null : _deleteSelection,
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
         if (widget.currentTitle case final title?)
           ListTile(
-            selected: _allSelected,
+            selected: _allSelected || _selected.contains(widget.currentId),
             leading: const Icon(Icons.chat_bubble_outline),
             title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
             subtitle: const Text('Đang mở'),
             iconColor: AppColors.chatPrimary,
+            trailing: _selectionMark(widget.currentId),
+            onLongPress: () => _toggleSelection(widget.currentId),
+            onTap: _selecting ? () => _toggleSelection(widget.currentId) : null,
           ),
         for (final item in _items.values)
           ListTile(
-            selected: _allSelected,
+            selected: _allSelected || _selected.contains(item.id),
             leading: const Icon(Icons.history_rounded),
             title: Text(
               item.title,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
-            trailing: const Icon(Icons.chevron_right_rounded),
+            trailing:
+                _selectionMark(item.id) ??
+                const Icon(Icons.chevron_right_rounded),
             iconColor: AppColors.chatPrimary,
-            onTap: _allSelected ? null : () => Navigator.pop(context, item),
+            onLongPress: () => _toggleSelection(item.id),
+            onTap: _selecting
+                ? () => _toggleSelection(item.id)
+                : () => Navigator.pop(context, item),
           ),
         if (_loading)
           const LinearProgressIndicator()
@@ -140,13 +184,16 @@ class _ChatHistorySheetState extends State<ChatHistorySheet> {
               onPressed: () => _load(before: _failedBefore),
               child: const Text('Thử lại'),
             ),
-          )
-        else if (_next case final next?)
+          ),
+        if (!_loading && _next != _failedBefore && _next != null)
           TextButton(
-            onPressed: () => _load(before: next),
+            onPressed: () => _load(before: _next),
             child: const Text('Xem cuộc trò chuyện cũ hơn'),
           )
-        else if (_items.isEmpty && widget.currentTitle == null)
+        else if (!_loading &&
+            !_failed &&
+            _items.isEmpty &&
+            widget.currentTitle == null)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 12),
             child: Text('Bạn chưa có cuộc trò chuyện nào.'),
@@ -154,4 +201,59 @@ class _ChatHistorySheetState extends State<ChatHistorySheet> {
       ],
     ),
   );
+}
+
+class _SelectAllIcon extends StatelessWidget {
+  const _SelectAllIcon();
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    size: Size.square(IconTheme.of(context).size ?? 24),
+    painter: _SelectAllIconPainter(
+      IconTheme.of(context).color ?? AppColors.chatPrimary,
+    ),
+  );
+}
+
+class _SelectAllIconPainter extends CustomPainter {
+  const _SelectAllIconPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.width / 24, size.height / 24);
+    final fill = Paint()..color = color;
+    for (final offset in const [Offset(10, 2), Offset(6, 6)]) {
+      final path = Path()
+        ..moveTo(offset.dx, offset.dy)
+        ..relativeLineTo(12, 0)
+        ..relativeLineTo(0, 12)
+        ..relativeLineTo(-2.5, 0)
+        ..relativeLineTo(0, -9.5)
+        ..relativeLineTo(-9.5, 0)
+        ..close();
+      canvas.drawPath(path, fill);
+    }
+    canvas.drawRect(const Rect.fromLTWH(2, 10, 12, 12), fill);
+    final check = Path()
+      ..moveTo(4.8, 16.1)
+      ..lineTo(7, 18.5)
+      ..lineTo(11.2, 13.8);
+    canvas.drawPath(
+      check,
+      Paint()
+        ..color = Colors.white
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.45
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_SelectAllIconPainter oldDelegate) =>
+      color != oldDelegate.color;
 }

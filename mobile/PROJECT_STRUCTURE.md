@@ -242,6 +242,9 @@ mobile/
 │   │   │   ├── presentation/
 │   │   │   │   └── splash_screen.dart  —  Dựng màn khởi động và chuyển tiếp sau khi ứng dụng sẵn sàng.
 │   │   │   └── widgets/
+│   │   │       ├── splash_lab_illustration.dart  —  Hiển thị hình UTH Lab trên màn khởi động.
+│   │   │       ├── splash_lab_painter.dart  —  Vẽ và tạo chuyển động cho từng lớp của hình.
+│   │   │       ├── splash_lab_sprites.dart  —  Tọa độ các lớp trong atlas.
 │   │   │       └── splash_ring_painters.dart  —  Vẽ các vòng trang trí cho màn khởi động.
 │   │   ├── technician/
 │   │   │   ├── controllers/

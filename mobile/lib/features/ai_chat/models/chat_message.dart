@@ -125,8 +125,10 @@ class ChatMessage {
   });
 
   final String text;
-  final Uint8List? image;
+  Uint8List? image;
   final bool hadImage;
+  bool get needsImage => hadImage && image == null;
+
   final ChatRoom? room;
   final ChatReply? previousSchedule;
   final AvailabilitySearch? previousRoomSearch;
@@ -238,6 +240,7 @@ class ChatMessage {
       image == null &&
       RegExp(
         r'\b(?:lich (?:(?:dang ky|dat phong) )?cua (?:minh|toi|em)|'
+        r'lich ngay \d{1,2} \d{1,2}(?: \d{4})? cua (?:minh|toi|em)|'
         r'(?:minh|toi|em) (?:da )?(?:co|dat|dang ky) (?:lich|ca|dang ky)|'
         r'(?:da dat|da dang ky) (?:ca|phong|thiet bi) nao|'
         r'(?:hom nay|ngay mai|mai|ngay mot) co (?:lich|ca)|'

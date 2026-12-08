@@ -30,6 +30,13 @@ class LabHelpChatRepository implements ChatRepository {
               r'co (?:nhung )?(?:chuc nang|tinh nang|gi))\b',
             ).hasMatch(text) ||
             RegExp(
+              r'\b(?:(?:huong dan(?: (?:minh|toi|em))?(?: cach)?|cach) '
+              r'(?:su dung|dung) (?:ung dung |app )?uth lab|'
+              r'(?:su dung|dung) (?:ung dung |app )?uth lab (?:nhu the nao|the nao|ra sao)|'
+              r'uth lab (?:su dung|dung) (?:nhu the nao|the nao|ra sao))'
+              r'(?: (?:voi|minh|nhe|nha|a|duoc khong))*$',
+            ).hasMatch(text) ||
+            RegExp(
               r'^(?:tim hieu|tat ca|toan bo) (?:ve )?(?:ung dung |app )?uth lab$',
             ).hasMatch(text)) &&
         !RegExp(r'\b(?:so sanh|khac gi|phan biet)\b').hasMatch(text);
@@ -231,39 +238,38 @@ class LabHelpChatRepository implements ChatRepository {
   }
 
   ChatReply _overview({required bool detailed}) {
-    const introduction =
-        'UTH Lab là ứng dụng quản lý việc sử dụng phòng máy, thiết bị '
-        'và xử lý sự cố tại cơ sở 3 của UTH.';
-    if (!detailed) {
-      final summary = role == UserRole.technician
-          ? 'Bạn có thể nhận và xử lý sự cố, gửi đề xuất bảo trì, xem thông báo và hỏi UTH AI.'
-          : 'Bạn có thể đăng ký phòng máy hoặc thiết bị, gửi báo cáo sự cố, xem thông báo và hỏi UTH AI.';
-      return ChatReply(
-        ChatReplyType.text,
-        '$introduction $summary',
-        topic: ChatTopic.labHelp,
-      );
-    }
-    final features = switch (role) {
+    final booking = switch (role) {
       UserRole.student =>
-        '1. Lịch — Chọn ngày, ca và phòng hoặc thiết bị còn trống. '
-            'Đặt phòng máy cần nhóm từ ${BookingController.minimumStudentCount} người. '
-            'Xem kết quả duyệt ở Lịch → Của tôi.\n'
-            '2. Báo cáo — Gửi sự cố kèm ảnh nếu cần và theo dõi tiến độ xử lý.',
+        'Xem chỗ trống, đặt theo ca.'
+            '${detailed ? ' Đặt phòng máy cần nhóm từ ${BookingController.minimumStudentCount} người.' : ''}',
       UserRole.teacher =>
-        '1. Lịch — Chọn lớp học phần khi đăng ký phòng máy cho buổi thực hành. '
-            'Với thiết bị, chỉ cần chọn ngày, ca và thiết bị.\n'
-            '2. Báo cáo — Gửi sự cố và đánh dấu cần hỗ trợ ngay trong giờ dạy khi cần.',
-      UserRole.technician =>
-        '1. Công việc — Nhận báo cáo sự cố, xử lý và cập nhật hoàn tất.\n'
-            '2. Đề xuất bảo trì — Chọn phòng hoặc thiết bị, ghi lý do và theo dõi kết quả duyệt.',
+        'Xem chỗ trống, đặt phòng cho lớp học phần hoặc đặt thiết bị theo ca.',
+      UserRole.technician => null,
     };
+    final features = [
+      if (booking != null) ...[
+        'Đặt phòng & thiết bị — $booking',
+        'Lịch của tôi & lịch sử — Xem kết quả duyệt, hủy đơn, tra lượt đã dùng.',
+        'Báo cáo sự cố — Gửi mô tả kèm ảnh, theo dõi xử lý.'
+            '${detailed && role == UserRole.teacher ? ' Chọn cần hỗ trợ ngay nếu đang trong giờ dạy.' : ''}',
+      ] else ...[
+        'Công việc — Lọc, nhận và cập nhật tiến độ xử lý sự cố.',
+        'Phòng & thiết bị phụ trách — Xem danh mục tài sản từ Trang chủ.',
+        'Đề xuất bảo trì — Gửi đề xuất và theo dõi kết quả duyệt.',
+      ],
+      'Thông báo — Cập nhật về lịch, sự cố và công việc.',
+      'Cá nhân — Quản lý hồ sơ, mật khẩu, quyền và tùy chọn thông báo.',
+      'UTH AI — Hỏi hoặc dùng micro để tra cứu nhanh. Xem lại hội thoại trong menu chat.',
+    ];
     return ChatReply(
       ChatReplyType.text,
-      '$introduction\n\n'
-      '$features\n'
-      '3. Thông báo — Mở chuông để xem cập nhật liên quan đến tài khoản.\n'
-      '4. UTH AI — Tra cứu và hướng dẫn theo vai trò của bạn.',
+      [
+        'UTH Lab là ứng dụng quản lý phòng máy, thiết bị và sự cố tại cơ sở 3 của UTH.',
+        for (final (index, feature) in features.indexed)
+          '${index + 1}. $feature',
+        if (detailed && role == UserRole.technician)
+          '\nMở từng công việc để xem ảnh và chi tiết sự cố.',
+      ].join('\n'),
       topic: ChatTopic.labHelp,
     );
   }

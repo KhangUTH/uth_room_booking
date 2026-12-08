@@ -4,7 +4,7 @@ import 'dart:math' as math;
 import 'package:uth_room_booking/core/router/app_route.dart';
 import 'package:flutter/material.dart';
 
-import '../widgets/splash_greeting.dart';
+import '../widgets/splash_lab_illustration.dart';
 import '../widgets/splash_ring_painters.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -114,7 +114,7 @@ class _SplashScreenState extends State<SplashScreen>
                               _logoRings(ringSize),
                               SizedBox(width: math.min(width * .06, 48.0)),
                               Flexible(
-                                child: SplashGreeting(
+                                child: SplashLabIllustration(
                                   width: 400,
                                   height: contentHeight * .62,
                                 ),
@@ -138,7 +138,7 @@ class _SplashScreenState extends State<SplashScreen>
                       Expanded(
                         child: Padding(
                           padding: EdgeInsets.only(bottom: bottomClearance),
-                          child: SplashGreeting(
+                          child: SplashLabIllustration(
                             width: math.min(460.0, width * .90),
                             alignment: Alignment.bottomCenter,
                           ),

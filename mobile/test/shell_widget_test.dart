@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:uth_room_booking/core/router/app_route.dart';
 import 'package:uth_room_booking/core/router/app_router.dart';
 import 'package:uth_room_booking/core/realtime/foreground_realtime_refresh.dart';
 import 'package:uth_room_booking/features/auth/models/user_role.dart';
@@ -21,9 +22,11 @@ import 'package:uth_room_booking/features/booking/widgets/booking_calendar.dart'
 import 'package:uth_room_booking/features/notifications/data/notice_store.dart';
 import 'package:uth_room_booking/features/notifications/presentation/notifications_view.dart';
 import 'package:uth_room_booking/features/profile/presentation/app_permissions_page.dart';
+import 'package:uth_room_booking/features/room/presentation/room_list_page.dart';
 import 'package:uth_room_booking/shared/layouts/header.dart';
 import 'package:uth_room_booking/shared/layouts/main_shell.dart';
 import 'package:uth_room_booking/shared/widgets/connection_status_notice.dart';
+import 'package:uth_room_booking/shared/widgets/app_connection_notice.dart';
 
 import 'support/widget_test_helpers.dart';
 
@@ -74,6 +77,101 @@ class _ScheduleStore extends BookingStore {
 }
 
 void main() {
+  testWidgets('thông báo mạng dùng chung khi đổi tab và mở màn khác', (
+    tester,
+  ) async {
+    await useMobileScreen(tester);
+    const method = MethodChannel('uth_room_booking/network_status');
+    const events = MethodChannel('uth_room_booking/network_status/changes');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    var online = true;
+    messenger.setMockMethodCallHandler(method, (_) async => online);
+    messenger.setMockMethodCallHandler(events, (_) async => null);
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(method, null);
+      messenger.setMockMethodCallHandler(events, null);
+    });
+    Future<void> changeNetwork(bool value) async {
+      online = value;
+      await messenger.handlePlatformMessage(
+        events.name,
+        events.codec.encodeSuccessEnvelope(value),
+        null,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+    }
+
+    final client = (await tester.runAsync(
+      () async => SupabaseClient(
+        'https://example.com',
+        'test-key',
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+      ),
+    ))!;
+    addTearDown(() => tester.runAsync(client.dispose));
+    final slots = _ScheduleStore(client, captureTopics: true)
+      ..loadSlots = () async => throw http.ClientException('Stale slot error');
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navigator,
+        onGenerateRoute: AppRouter.onGenerateRoute,
+        builder: (_, child) => AppConnectionNotice(child: child!),
+        home: MainShell(
+          name: 'Sinh viên',
+          id: 'SV-NETWORK',
+          bookingStore: slots,
+          loadCatalog: () async => (
+            rooms: sampleBookingRooms,
+            equipment: sampleBookingEquipment,
+            roomsUnavailableToTeachers: {sampleLibraryRoomName},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final offline = find.text('Mất kết nối mạng');
+    final connected = find.text('Đã kết nối lại');
+    final close = find.byIcon(Icons.close_rounded);
+    await changeNetwork(false);
+    expect(offline, findsOneWidget);
+    expect(find.text('Thử lại ngay'), findsOneWidget);
+    expect(find.text('Tiếp tục sử dụng'), findsNothing);
+    expect(close, findsOneWidget);
+    await tester.tap(find.text('Lịch'));
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(offline, findsOneWidget);
+
+    await tester.tap(find.text('Báo cáo'));
+    await tester.pump();
+    await changeNetwork(true);
+    expect(offline, findsNothing);
+    expect(connected, findsOneWidget);
+    expect(close, findsNothing);
+    await tester.tap(find.text('Lịch'));
+    await tester.pump();
+    expect(connected, findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 1500));
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump();
+    expect(connected, findsNothing);
+    unawaited(navigator.currentState!.pushNamed<void>(AppRoute.rooms));
+    await tester.pumpAndSettle();
+    expect(find.byType(RoomListPage), findsOneWidget);
+    expect(offline, findsNothing);
+    expect(connected, findsNothing);
+    await changeNetwork(false);
+    expect(offline, findsOneWidget);
+    await tester.tap(close);
+    await tester.pumpAndSettle();
+    expect(offline, findsNothing);
+    expect(find.byType(RoomListPage), findsOneWidget);
+    await unmountApp(tester);
+  }, variant: const TargetPlatformVariant({TargetPlatform.android}));
+
   testWidgets('Lịch đọc độc lập ca trống và đăng ký cá nhân', (tester) async {
     await useMobileScreen(tester);
     final client = (await tester.runAsync(

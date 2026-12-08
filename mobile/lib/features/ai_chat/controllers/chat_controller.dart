@@ -68,6 +68,7 @@ class ChatController extends Cubit<ChatState> {
   bool get hasOlderTurns => _current.older != null;
   bool get loadingOlderTurns => _current.loadingOlder;
   String? get currentTitle => _current.title;
+  String get currentConversationId => _current.id;
 
   void _publish() {
     final messages = this.messages;
@@ -91,6 +92,7 @@ class ChatController extends Cubit<ChatState> {
           before: before,
           excludeId: _current.id,
         );
+        syncFailed = syncFailed || store.historyOffline;
         next = page.next;
         for (final entry in page.items) {
           rows[entry.id] = entry;
@@ -227,10 +229,12 @@ class ChatController extends Cubit<ChatState> {
     unawaited(_load(_current, turn));
   }
 
-  void retry(ChatMessage message) {
+  void retry(ChatMessage message, {Uint8List? image}) {
     if (!isLoading &&
         _messages.contains(message) &&
+        (!message.needsImage || image != null) &&
         message.reply?.type == ChatReplyType.error) {
+      if (image != null && message.needsImage) message.image = image;
       final turn = _current.turns.firstWhere((turn) => turn.message == message);
       unawaited(_load(_current, turn));
     }
@@ -283,6 +287,20 @@ class ChatController extends Cubit<ChatState> {
     _current = _Conversation(newChatHistoryId(), []);
     _store?.clearHistory();
     _publish();
+  }
+
+  void clearConversations(Set<String> ids) {
+    for (final id in ids) {
+      if (id == _current.id) {
+        clear();
+        continue;
+      }
+      final conversation = _history.remove(id);
+      final turns = conversation?.turns ?? const <ChatHistoryTurn>[];
+      _cancelPending(turns.map((turn) => turn.message));
+      _store?.clearConversation(id, turns);
+      conversation?.turns.clear();
+    }
   }
 
   void removeMessage(ChatMessage message) {

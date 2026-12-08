@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../core/network/app_connection_cubit.dart';
 import '../../../core/network/app_network_status.dart';
 import '../../../shared/widgets/connection_status_notice.dart';
 
@@ -39,7 +41,14 @@ class _IncidentReportConnectionState extends State<IncidentReportConnection> {
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(onResume: _checkConnectivity);
-    if (widget.active) unawaited(_checkConnectivity());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (widget.active && context.read<AppConnectionCubit?>() == null) {
+      unawaited(_checkConnectivity());
+    }
   }
 
   @override
@@ -57,7 +66,7 @@ class _IncidentReportConnectionState extends State<IncidentReportConnection> {
   }
 
   Future<void> _checkConnectivity({bool afterActivation = false}) async {
-    if (!widget.active) return;
+    if (!widget.active || context.read<AppConnectionCubit?>() != null) return;
     final request = ++_revision;
     final online = await _networkStatus.isOnline();
     if (!mounted || request != _revision || online == null) return;
@@ -95,7 +104,14 @@ class _IncidentReportConnectionState extends State<IncidentReportConnection> {
   }
 
   @override
-  Widget build(BuildContext context) => Stack(
+  Widget build(BuildContext context) {
+    if (context.watch<AppConnectionCubit?>() case final connection?) {
+      return widget.builder(widget.active && connection.state == false);
+    }
+    return _buildLocalNotice();
+  }
+
+  Widget _buildLocalNotice() => Stack(
     fit: StackFit.expand,
     children: [
       widget.builder(widget.active && _offline),

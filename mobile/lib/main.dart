@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:uth_room_booking/core/platform/app_permissions.dart';
+import 'package:uth_room_booking/shared/widgets/app_connection_notice.dart';
 import 'package:uth_room_booking/core/router/app_route.dart';
 import 'package:uth_room_booking/core/router/app_router.dart';
 import 'package:uth_room_booking/features/technician/data/demo_incident_queue.dart';
@@ -122,6 +123,7 @@ class _MyAppState extends State<MyApp> {
     return MaterialApp(
       theme: AppTheme.light,
       debugShowCheckedModeBanner: false,
+      builder: (_, child) => AppConnectionNotice(child: child!),
       navigatorObservers: [_navigation],
       onGenerateRoute: (settings) => AppRouter.onGenerateRoute(
         settings,

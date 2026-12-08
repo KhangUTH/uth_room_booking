@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../../../core/network/app_connection_cubit.dart';
+import '../../../core/network/connection_failure.dart';
 
 import '../../../shared/widgets/connection_status_notice.dart';
 import '../../../theme/app_colors.dart';
@@ -36,6 +40,9 @@ class TechnicianWorkView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final online = context.select<AppConnectionCubit?, bool>(
+      (connection) => connection?.state == true,
+    );
     final now = DateTime.now();
     final matchingJobs = jobs.where((task) => filter?.matches(task) ?? true);
     final datedJobs = filter == null
@@ -61,6 +68,11 @@ class TechnicianWorkView extends StatelessWidget {
         const SizedBox(height: 10),
         if (loading && loadFailure == null)
           const LinearProgressIndicator()
+        else if (online && isConnectionFailure(loadFailure))
+          TextButton(
+            onPressed: refreshing ? null : onRefresh,
+            child: const Text('Chưa tải được công việc. Thử lại'),
+          )
         else if (loadFailure == null && visible.isEmpty)
           const Center(child: Text('Không có công việc trong mục này')),
         for (final task in visible)

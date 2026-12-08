@@ -2,6 +2,7 @@ import "package:flutter/material.dart";
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:uth_room_booking/core/router/app_route.dart';
+import 'package:uth_room_booking/core/network/app_connection_cubit.dart';
 import 'package:uth_room_booking/core/platform/app_permissions.dart';
 import "package:uth_room_booking/shared/layouts/bottom_navigation_bar.dart";
 import "package:uth_room_booking/shared/layouts/header.dart";
@@ -286,7 +287,27 @@ class _MainShellState extends State<MainShell> {
   }
 
   @override
-  Widget build(BuildContext context) =>
+  Widget build(BuildContext context) {
+    final shell = _buildWithAvatar();
+    final connection = context.read<AppConnectionCubit?>();
+    if (connection == null) return shell;
+    return BlocListener<AppConnectionCubit, bool?>(
+      bloc: connection,
+      listenWhen: (previous, current) => previous == false && current == true,
+      listener: (_, _) {
+        _assetCatalog.reload();
+        if (_isTechnician) {
+          _workController.refresh();
+        } else if (_selectedTab != _ShellTab.schedule) {
+          _refreshHomeBookings();
+        }
+        widget.noticeStore?.refresh();
+      },
+      child: shell,
+    );
+  }
+
+  Widget _buildWithAvatar() =>
       BlocBuilder<ProfileAvatarController, ProfileAvatarState>(
         bloc: _avatar,
         builder: (context, avatar) => _isTechnician

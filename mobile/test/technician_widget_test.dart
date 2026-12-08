@@ -39,6 +39,7 @@ void main() {
     expect(find.text('Trợ lý UTH Lab'), findsOneWidget);
     expect(find.text('Xin chào, An'), findsOneWidget);
     expect(find.text('Chiều nay phòng máy nào còn trống?'), findsNothing);
+    expect(find.byTooltip('Thêm ảnh'), findsNothing);
 
     await tester.tap(find.text('Mình đang xử lý những việc nào?'));
     await tester.pumpAndSettle();

@@ -10,9 +10,9 @@ Lịch dùng ID Supabase để đối chiếu tài sản và ca bận. Màn Lị
 
 `BookingController` lọc danh mục theo vai trò và tính số tài sản còn trống theo ca. `ScheduleView` giữ lựa chọn ngày và ca. `ScheduleRefreshCubit` giữ trạng thái làm mới lịch cá nhân và ca trống.
 
-Màn Lịch và Công việc dùng chung `ConnectionStatusNotice` trong `shared/widgets/`. Khi tải thất bại, thông báo robot xuất hiện và giữ danh sách đã tải phía sau. Lối tắt **Lịch của tôi** mở lịch cá nhân và kiểm tra ngoại tuyến ngay cả khi danh mục chưa tải xong. Sau lần tải thành công, thông báo hiện xác nhận đồng bộ rồi bắt đầu mờ đi sau 1,5 giây.
+Ứng dụng dùng `AppConnectionCubit` và một hộp nổi chung đặt trên Navigator. Khi thiết bị mất mạng, hộp theo người dùng qua các tab và màn hình. Khi mạng trở lại, xác nhận xuất hiện một lần và bắt đầu mờ đi sau 1,5 giây. Android dùng trạng thái Internet đã được hệ điều hành xác thực. Lịch và Công việc giữ dữ liệu đã tải. Khi thiết bị online mà truy vấn vẫn lỗi kết nối, hai màn báo lỗi và cho thử lại ngay trong nội dung. Lối tắt **Lịch của tôi** vẫn mở lịch cá nhân khi danh mục đang tải.
 
-Form báo cáo của Sinh viên và Giảng viên dùng hộp robot khi thiết bị ở trạng thái ngoại tuyến, kể cả khi chưa tải được danh mục. Khi mạng trở lại, hộp hiện dấu tích xác nhận kết nối rồi tự đóng. Android dùng kết nối Internet đã được hệ điều hành xác thực để phân biệt còn sóng với còn Internet. Form có thể tiếp tục chỉnh sửa dữ liệu đã mở. Nếu thao tác gửi thất bại, form giữ nội dung, ảnh và hiện lỗi ngay dưới nút gửi. Lần gửi lại dùng cùng mã khi dữ liệu chưa thay đổi.
+Form Báo cáo dùng trạng thái mạng chung để khóa gửi khi ngoại tuyến. Người dùng có thể đóng hộp bằng dấu **×** ở góc trên bên phải và giữ bản nháp. Nếu thao tác gửi thất bại, form giữ nội dung, ảnh và hiện lỗi ngay dưới nút gửi. Lần gửi lại dùng cùng mã khi dữ liệu chưa thay đổi.
 
 `ai_chat/` tách giao diện, mô hình tin nhắn, điều phối hội thoại và `ChatRepository`. Cuộc trò chuyện đang mở được giữ khi app xuống nền. Khi khởi động lại app, UTH AI mở một cuộc mới và các cuộc đã lưu nằm trong menu Lịch sử trò chuyện. `ChatHistoryStore` dùng bộ lưu trữ bảo mật để giữ thay đổi chờ gửi và tự thử đồng bộ lại theo khoảng chờ tăng dần khi app ở tiền cảnh. Lịch sử lưu văn bản, thẻ kết quả và ngữ cảnh để hỏi tiếp. Ảnh đính kèm nằm trong phiên hiện tại. Khi xóa tin, Supabase bỏ nội dung của lượt đó và giữ dấu xóa để bỏ qua các bản ghi đến muộn. Tài khoản dùng Supabase mở trang Lịch hoặc form Báo cáo thật từ chat. Bản nháp sự cố chuyển mô tả và ảnh sang form để người dùng kiểm tra rồi gửi. Các thao tác mô phỏng chỉ dùng trong phiên demo.
 
@@ -20,7 +20,9 @@ Trong `ai_chat/widgets/`, `chat_avatar.dart` chứa robot, nút mở và hiệu 
 
 `ChatHistoryPrivacy` ẩn các mẫu thông tin nhạy cảm nhận diện được trước khi chuyển câu hỏi sang trợ lý hoặc ghi vào lịch sử. Supabase lọc lại khi nhận bản ghi từ app. Lịch sử mở với 20 cuộc gần nhất và 30 lượt gần nhất trong mỗi cuộc, tải trang kế tiếp theo thời điểm và ID khi người dùng chọn xem thêm.
 
-Trong Lịch sử trò chuyện, **Chọn tất cả → Xóa tất cả** xóa cả cuộc đang mở và các cuộc chưa tải của tài khoản sau khi xác nhận. Khi mất mạng, yêu cầu xóa được giữ để đồng bộ lại và dùng thời điểm xác nhận để giữ các cuộc mới tạo sau đó.
+`ChatHistoryStore` dùng bộ nhớ đệm bảo mật theo tài khoản để mở lại các trang đã tải và các lượt đã lưu trên thiết bị khi mất mạng. Khi thử lại một lượt từ phiên trước mà ảnh không còn, người dùng chọn lại ảnh trước khi gửi. Ô nhập của kỹ thuật viên hỗ trợ câu hỏi văn bản và giọng nói.
+
+Trong Lịch sử trò chuyện, nhấn giữ một cuộc để chọn, rồi chạm thêm các cuộc cần xóa. Biểu tượng chọn tất cả và thùng rác nằm cạnh tiêu đề. Chọn tất cả rồi xác nhận xóa sẽ xóa cả cuộc đang mở và các cuộc chưa tải của tài khoản. Khi mất mạng, yêu cầu xóa được giữ để đồng bộ lại và xóa tất cả dùng thời điểm xác nhận để giữ các cuộc mới tạo sau đó.
 
 Khi trợ lý đang soạn, nút Gửi đổi sang Dừng trả lời. Dừng sẽ hủy lượt đang chờ và yêu cầu mạng trên thiết bị, bỏ qua kết quả đến muộn, đồng thời giữ câu đang soạn trong ô nhập.
 
@@ -83,7 +85,7 @@ Bảng chi tiết mở từ hộp thư nằm trong `notifications/widgets/notice
 
 `technician/data/maintenance_proposal_store.dart` gửi đề xuất theo ID tài sản lấy từ danh mục Supabase. Controller giữ danh sách trong phiên và dữ liệu demo. Danh sách công việc và màn chi tiết chỉ tải định kỳ khi màn tương ứng đang hiện.
 
-Phần vẽ vòng trang trí màn hình khởi động nằm trong `splash/widgets/splash_ring_painters.dart`. Tranh trường và hiệu ứng mây, nắng, cờ được vẽ trong `splash/widgets/splash_campus_painter.dart`. `splash/widgets/splash_greeting.dart` điều phối chuyển động và vẽ cử nhân vẫy chào.
+Phần vẽ vòng trang trí màn hình khởi động nằm trong `splash/widgets/splash_ring_painters.dart`. `splash_lab_illustration.dart` nạp atlas hình UTH Lab và `splash_lab_painter.dart` tính chuyển động theo thời gian của từng khung Flutter. Khi hệ thống yêu cầu giảm chuyển động, màn khởi động dùng ảnh tĩnh `splash_lab.png`.
 
 App chỉ hỗ trợ Sinh viên, Giảng viên, Nhân viên kỹ thuật. Vai trò thật phải lấy từ backend đã xác thực. Xem `docs/PROJECT_AUDIT.md` để biết phạm vi còn thiếu.
 `UthCampusChatRepository` cũng trả lời về Hiệu trưởng theo [tin UTH ngày 19/11/2026](https://tuyensinh.ut.edu.vn/uth-dat-ten-giang-duong-vinh-danh-pgs-ts-dong-van-huong/) và các hướng đào tạo CNTT theo [công bố tuyển sinh chính quy 2026](https://tuyensinh.ut.edu.vn/thong-bao-diem-chuan-trung-tuyen-dai-hoc-chinh-quy-tai-uth-nam-2026/). Khi chưa xác minh được môn học hoặc khóa được hỏi, câu trả lời dự phòng dẫn đến [danh mục Phòng Đào tạo](https://daotao.ut.edu.vn/danh-sach-nganh-chuyen-nganh-dao-tao/).

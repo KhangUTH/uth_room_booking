@@ -241,18 +241,46 @@ void main() {
 
     await tester.tap(options);
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Cuộc trò chuyện mới'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Lịch của mình hôm nay?');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Gửi câu hỏi'));
+    await tester.pump(const Duration(milliseconds: 800));
+    await tester.pumpAndSettle();
+
+    await tester.tap(options);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Lịch sử trò chuyện'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Chọn tất cả'));
+    expect(find.byTooltip('Xóa mục đã chọn'), findsNothing);
+    final archived = find.widgetWithText(ListTile, 'Mai mình có ca nào không?');
+    await tester.longPress(archived);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Xóa tất cả'));
+    expect(tester.widget<ListTile>(archived).selected, isTrue);
+    await tester.tap(find.byTooltip('Xóa mục đã chọn'));
+    await tester.pumpAndSettle();
+    expect(find.text('Xóa 1 cuộc trò chuyện?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Xóa'));
+    await tester.pumpAndSettle();
+    expect(find.text('Lịch của mình hôm nay?'), findsOneWidget);
+
+    await tester.tap(options);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lịch sử trò chuyện'));
+    await tester.pumpAndSettle();
+    expect(archived, findsNothing);
+    expect(find.text('Chọn tất cả'), findsNothing);
+    await tester.tap(find.byTooltip('Chọn tất cả'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Xóa tất cả'));
     await tester.pumpAndSettle();
     expect(find.text('Xóa toàn bộ lịch sử?'), findsOneWidget);
     await tester.tap(find.text('Giữ lại'));
     await tester.pumpAndSettle();
     expect(find.text('Đang mở'), findsOneWidget);
 
-    await tester.tap(find.text('Xóa tất cả'));
+    await tester.tap(find.byTooltip('Xóa tất cả'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Xóa tất cả'));
     await tester.pumpAndSettle();

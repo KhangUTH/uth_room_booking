@@ -104,7 +104,7 @@ void main() {
 
   final aiStudent = _liveAccounts.first;
   testWidgets(
-    'Supabase và Gemini: hỏi, dừng, gửi lại và tra lịch theo ngày',
+    'UTH AI live: dữ kiện, nguồn và ngữ cảnh qua nhiều câu hỏi',
     (tester) async {
       final client = SupabaseClient(_supaUrl, _supaKey);
       try {
@@ -126,7 +126,8 @@ void main() {
           await tester.pump();
         }
 
-        const publicQuestion = 'UTH có bao nhiêu ngành đào tạo?';
+        // The local contact fallback has no Văn thư number.
+        const publicQuestion = 'Số điện thoại Văn thư của UTH là bao nhiêu?';
         await sendQuestion(publicQuestion);
         expect(stop, findsOneWidget);
         final pending = controller.messages.single;
@@ -135,24 +136,72 @@ void main() {
         expect(pending.isCancelled, isTrue);
         expect(controller.messages, isEmpty);
 
-        await sendQuestion(publicQuestion);
-        await _waitFor(tester, send);
-        final liveReply = controller.messages.single.reply;
-        expect(liveReply?.type, ChatReplyType.text);
-        expect(liveReply?.text, isNotEmpty);
+        // Four completed lookups plus the cancelled request fit the quota.
+        const contacts = 'https://erp.ut.edu.vn/contactus';
+        const campuses =
+            'https://tuyensinh.ut.edu.vn/wp-content/uploads/2024/07/'
+            'THONG-TIN-TUYEN-SINH_UTH.pdf';
+        const auditorium =
+            'https://tuyensinh.ut.edu.vn/'
+            'uth-dat-ten-giang-duong-vinh-danh-pgs-ts-dong-van-huong/';
+        const admissions =
+            'https://tuyensinh.ut.edu.vn/'
+            'thong-bao-diem-chuan-trung-tuyen-dai-hoc-chinh-quy-tai-uth-nam-2026/';
+        final publicCases = [
+          (publicQuestion, r'\b028[\s.-]*3899[\s.-]*1373\b', contacts),
+          ('Cho mình địa chỉ cơ sở 3 của UTH', r'\b70\b.{0,30}Tô Ký', campuses),
+          (
+            'Giảng đường ở đó được đặt theo tên ai?',
+            r'Đồng Văn Hướng',
+            auditorium,
+          ),
+          (
+            'Ma xet tuyen CNTT hoc hoan toan bang tieng Anh cua UTH nam 2026?',
+            r'\bUTHUIT05E\b',
+            admissions,
+          ),
+        ];
+        final failures = <String>[];
+        Future<ChatReply?> ask(String question) async {
+          final previousCount = controller.messages.length;
+          await sendQuestion(question);
+          await _waitFor(tester, send);
+          if (controller.messages.length != previousCount + 1) return null;
+          return controller.messages.last.reply;
+        }
+
+        for (final (question, answer, source) in publicCases) {
+          final reply = await ask(question);
+          if (reply?.type != ChatReplyType.text ||
+              !RegExp(answer, caseSensitive: false).hasMatch(reply!.text) ||
+              !reply.sources.any((item) => item.url == Uri.parse(source))) {
+            failures.add(
+              '“$question” — cần khớp $answer và dẫn $source. '
+              'Nhận ${reply?.type}: ${reply?.text}. '
+              'Nguồn: ${reply?.sources.map((item) => item.url).join(', ')}',
+            );
+          }
+        }
 
         final now = BookingStore.campusNow;
         final date = DateTime(now.year, now.month, now.day + 4);
         final day = '${date.day}/${date.month}/${date.year}';
-        await sendQuestion('Lịch của mình ngày $day có gì?');
-        await _waitFor(tester, send);
-        final schedule = controller.messages.last.reply;
-        expect(schedule?.type, ChatReplyType.schedule);
-        expect(schedule?.text, contains(day));
-        expect(
-          schedule!.bookings.every((booking) => booking.slot.date == date),
-          isTrue,
-        );
+        final schedule = await ask('Lịch của mình ngày $day có gì?');
+        if (schedule?.type != ChatReplyType.schedule ||
+            schedule?.scheduleDay != date ||
+            !schedule!.bookings.every((booking) => booking.slot.date == date)) {
+          failures.add('Lịch ngày $day — nhận ${schedule?.text}');
+        }
+        final shift = await ask('Còn ca 2?');
+        if (shift?.type != ChatReplyType.schedule ||
+            shift?.scheduleDay != date ||
+            !shift!.text.contains('ca 2') ||
+            !shift.bookings.every(
+              (booking) => booking.slot.date == date && booking.slot.index == 1,
+            )) {
+          failures.add('Hỏi tiếp ca 2 ngày $day — nhận ${shift?.text}');
+        }
+        expect(failures, isEmpty, reason: failures.join('\n'));
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
         await client.dispose();

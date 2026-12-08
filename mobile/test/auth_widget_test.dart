@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -17,7 +18,7 @@ import 'package:uth_room_booking/features/auth/models/user_role.dart';
 import 'package:uth_room_booking/features/auth/presentation/login_page.dart';
 import 'package:uth_room_booking/features/auth/widgets/technician_login_sheet.dart';
 import 'package:uth_room_booking/features/splash/presentation/splash_screen.dart';
-import 'package:uth_room_booking/features/splash/widgets/splash_greeting.dart';
+import 'package:uth_room_booking/features/splash/widgets/splash_lab_painter.dart';
 import 'package:uth_room_booking/features/technician/data/demo_incident_queue.dart';
 import 'package:uth_room_booking/features/technician/widgets/technician_task_card.dart';
 import 'package:uth_room_booking/main.dart';
@@ -248,10 +249,23 @@ void main() {
     final submit = find.text('Đăng nhập');
     await tester.ensureVisible(submit);
     await tester.tap(submit);
-    await tester.pumpAndSettle();
+    await tester.pump();
+    final loading = find.text('Đang đăng nhập');
+    expect(loading, findsOneWidget);
+    final dots = find.descendant(
+      of: find.ancestor(of: loading, matching: find.byType(Wrap)).first,
+      matching: find.byType(Transform),
+    );
+    expect(dots, findsNWidgets(3));
+    await tester.pump();
+    final before = tester.widget<Transform>(dots.first).transform.storage[13];
+    await tester.pump(const Duration(milliseconds: 300));
+    final after = tester.widget<Transform>(dots.first).transform.storage[13];
+    expect(after, lessThan(before));
+
     await tester.binding.handlePopRoute();
     await tester.tapAt(const Offset(8, 8));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 350));
     expect(find.byType(TechnicianLoginSheet), findsOneWidget);
     expect(result, isNull);
 
@@ -346,7 +360,7 @@ void main() {
   });
 
   group('Splash', () {
-    testWidgets('logo và hình trường nằm gọn khi đổi kích thước màn hình', (
+    testWidgets('logo và hình UTH Lab nằm gọn khi đổi kích thước màn hình', (
       tester,
     ) async {
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -368,23 +382,109 @@ void main() {
         await tester.pumpWidget(screen);
         final logo = tester.getRect(artwork('logo.jpg'));
         final bottomArt = tester.getRect(artwork('splash_bottom.jpg'));
-        final school = tester.getRect(
-          find.descendant(
-            of: find.byType(SplashGreeting),
-            matching: find.byType(CustomPaint),
-          ),
-        );
+        final labArtwork = find.byKey(const ValueKey('splash-lab-artwork'));
+        final lab = tester.getRect(labArtwork);
         final bounds = Offset.zero & size;
-        for (final rect in [logo, school]) {
+        for (final rect in [logo, lab]) {
           expect(rect.left, greaterThanOrEqualTo(bounds.left));
           expect(rect.top, greaterThanOrEqualTo(bounds.top));
           expect(rect.right, lessThanOrEqualTo(bounds.right));
           expect(rect.bottom, lessThanOrEqualTo(bounds.bottom));
         }
-        expect(logo.overlaps(school), isFalse);
-        expect(school.bottom, lessThan(bottomArt.top));
+        expect(logo.overlaps(lab), isFalse);
+        expect(lab.bottom, lessThan(bottomArt.top));
         expect(tester.takeException(), isNull);
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(tester.getRect(labArtwork), lab);
       }
+      await unmountApp(tester);
+    });
+
+    testWidgets('hình UTH Lab chạy theo thời gian khi atlas đã nạp', (
+      tester,
+    ) async {
+      await useMobileScreen(tester);
+      await tester.pumpWidget(const MaterialApp(home: SplashScreen()));
+      final artwork = find.byKey(const ValueKey('splash-lab-artwork'));
+      await tester.runAsync(
+        () => precacheImage(
+          const AssetImage('assets/images/splash/splash_lab_layers.png'),
+          tester.element(artwork),
+        ),
+      );
+      await tester.pump();
+      final paint = find.byWidgetPredicate(
+        (widget) => widget is CustomPaint && widget.painter is SplashLabPainter,
+      );
+      final painter =
+          tester.widget<CustomPaint>(paint).painter! as SplashLabPainter;
+      final initialTime = painter.motion.value;
+      final bounds = tester.getRect(artwork);
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(painter.motion.value, greaterThan(initialTime));
+      expect(tester.getRect(artwork), bounds);
+
+      await tester.runAsync(() async {
+        Future<ui.Image> frameAt(double time) async {
+          final motion = ValueNotifier(time);
+          final recorder = ui.PictureRecorder();
+          SplashLabPainter(
+            painter.atlas,
+            motion,
+          ).paint(ui.Canvas(recorder), const Size(320, 220));
+          final picture = recorder.endRecording();
+          final image = await picture.toImage(320, 220);
+          picture.dispose();
+          motion.dispose();
+          return image;
+        }
+
+        Future<int> eyePixels(double time) async {
+          final frame = await frameAt(time);
+          final data = (await frame.toByteData())!;
+          frame.dispose();
+          var count = 0;
+          for (var y = 115; y < 131; y++) {
+            for (var x = 148; x < 154; x++) {
+              final offset = (y * 320 + x) * 4;
+              if (data.getUint8(offset + 1) > 185 &&
+                  data.getUint8(offset + 2) > 155) {
+                count++;
+              }
+            }
+          }
+          return count;
+        }
+
+        Future<double> tasselCenter(double time) async {
+          final frame = await frameAt(time);
+          final data = (await frame.toByteData())!;
+          frame.dispose();
+          var sum = 0;
+          var count = 0;
+          for (var y = 105; y < 119; y++) {
+            for (var x = 171; x < 188; x++) {
+              final offset = (y * 320 + x) * 4;
+              if (data.getUint8(offset) > 180 &&
+                  data.getUint8(offset + 1) > 95 &&
+                  data.getUint8(offset + 2) < 90) {
+                sum += x;
+                count++;
+              }
+            }
+          }
+          expect(count, greaterThan(0));
+          return sum / count;
+        }
+
+        final open = await eyePixels(0);
+        expect(open, greaterThan(20));
+        expect(await eyePixels(.78), lessThan(open / 2));
+        expect(await eyePixels(2.38), lessThan(open / 2));
+        final left = await tasselCenter(.41);
+        final right = await tasselCenter(1.23);
+        expect(right - left, greaterThan(5));
+      });
       await unmountApp(tester);
     });
 
