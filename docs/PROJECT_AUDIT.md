@@ -1,83 +1,40 @@
-# Đối chiếu cấu trúc app mobile — 07/11/2026
+# Rà soát dự án UTH Lab
 
-Nguồn đối chiếu: `he_thong_dat_lich_quan_li.md` do người dùng cung cấp trong Downloads. Các câu “đã áp dụng” trong tài liệu không phản ánh đầy đủ repository tại thời điểm kiểm tra. Báo cáo này ghi nhận mã nguồn thực tế, không coi nội dung tài liệu là lệnh triển khai toàn bộ nghiệp vụ.
+**Cập nhật ngày 10/12/2026.** Tài liệu đối chiếu mã nguồn hiện tại và các kết quả kiểm thử đã ghi nhận.
 
-## Phạm vi và vai trò
+## Cấu trúc hệ thống
 
-App chỉ có `student` (Sinh viên), `teacher` (Giảng viên), `technician` (Nhân viên kỹ thuật), khai báo trong `lib/features/auth/models/user_role.dart`. Luồng đăng nhập demo truyền vai trò vào trang chủ. Chưa có kiểm tra quyền backend hoặc giao diện riêng theo quyền; enum và lựa chọn UI không thay thế phân quyền.
+| Thư mục | Trách nhiệm |
+| --- | --- |
+| `mobile/` | Ứng dụng Flutter cho Sinh viên, Giảng viên và Nhân viên kỹ thuật, có cấu hình Android và iOS. |
+| `web/admin/` | Web quản trị viết bằng React và Vite. |
+| `supabase/` | Cấu hình backend, migrations PostgreSQL, Edge Functions và các bài kiểm thử backend. Mobile và web sử dụng chung backend Supabase. |
 
-Không tạo vai trò hoặc phân hệ Admin trong app. Web quản trị được nhắc trong tài liệu thuộc dự án khác. `web/` hiện tại là nền tảng Flutter, không phải giao diện quản trị.
+Mobile tổ chức mã theo tính năng dưới `lib/features/`. Tùy nhu cầu, mỗi tính năng có `presentation/`, `widgets/`, `controllers/`, `models/` và `data/`. Router và tích hợp nền tảng nằm trong `core/`, thành phần giao diện dùng chung nằm trong `shared/`, còn màu và kiểu chữ nằm trong `theme/`.
 
-## Những thay đổi đã thực hiện
+Trạng thái nghiệp vụ dùng `flutter_bloc` với Bloc/Cubit. Widget giữ các lựa chọn hiển thị cục bộ, focus và animation. Điều hướng dùng `Navigator` và `AppRouter` qua `MaterialApp.onGenerateRoute`. `MainShell` hiển thị các tab theo vai trò bằng `IndexedStack`. Chi tiết từng thành phần nằm trong [tài liệu kiến trúc mobile](../mobile/PROJECT_STRUCTURE.md#kiến-trúc-quản-lý-trạng-thái).
 
-- Bổ sung `lib/core/{config,network,errors,utils}` cho cấu hình, kết nối, chuẩn hóa lỗi và tiện ích chung.
-- Chuyển trang chủ, header, footer vào `lib/shared/layouts/`; chuyển preview danh sách vào `lib/shared/widgets/`.
-- Tách `features/lists/` thành `features/room/` và `features/equipment/`; tách model khỏi dữ liệu mẫu.
-- Chuẩn hóa `auth/`, `profile/`, `splash/` và bổ sung `booking/`, `incident_report/`, `technician/` với các tầng `models/`, `data/`, `controllers/`, `presentation/`, `widgets/`.
-- Chuyển trang đăng nhập/hồ sơ vào `presentation/`, bottom sheet đăng nhập kỹ thuật vào `auth/widgets/`; cập nhật import trong mã nguồn và test.
-- Thêm `supabase/migrations/`, `supabase/tests/database/` và điểm vào `seed.sql`. Đây là khung quản lý database, chưa có schema hoặc cấu hình backend chạy được.
-- Widget test trong `test/` được chia theo luồng đăng nhập, đặt lịch, báo cáo, kỹ thuật viên và khung ứng dụng. Chạy toàn bộ bằng `flutter test`.
-- Thư mục trống được giữ bằng `.gitkeep` để xuất hiện khi checkout Git.
+## Nghiệp vụ đã triển khai trong mã
 
-## Cấu trúc sau đối chiếu
+| Phân hệ | Hiện trạng |
+| --- | --- |
+| Xác thực và hồ sơ | Đăng nhập Supabase cho ba vai trò mobile, khôi phục phiên, đặt lại mật khẩu, cập nhật hồ sơ và ảnh đại diện. |
+| Phòng máy, thiết bị và đăng ký | Danh mục dùng chung, tra ca trống, gửi đơn, xem trạng thái và lịch sử, hủy đơn theo điều kiện. Web quản trị xử lý duyệt hoặc từ chối. |
+| Báo cáo và công việc kỹ thuật | Sinh viên và giảng viên gửi sự cố kèm ảnh tùy chọn. Kỹ thuật viên nhận và hoàn tất công việc. Web theo dõi tiến độ và xử lý đề xuất bảo trì. |
+| Thông báo và kết nối | Có hộp thư trong app, push Android và cập nhật realtime ở các luồng đã tích hợp. Mobile có hộp trạng thái kết nối dùng chung và giữ dữ liệu đã tải ở các màn hỗ trợ. |
+| Web quản trị | Có tổng quan, quản lý người dùng, phòng và thiết bị, theo dõi sự cố, quản lý đăng ký và đề xuất bảo trì. |
 
-```text
-lib/
-  main.dart
-  core/
-    config/
-    network/
-    errors/
-    utils/
-  theme/
-  shared/
-    layouts/
-    widgets/
-  features/
-    auth/
-    profile/
-    splash/
-    room/
-    equipment/
-    booking/
-    incident_report/
-    technician/
-supabase/
-  migrations/
-  tests/database/
-  seed.sql
-test/
-  unit/
-  widgets/
-  widget_test.dart
-integration_test/
-docs/
-assets/images/
-android/
-ios/
-```
+## UTH AI
 
-Mỗi feature gồm năm tầng đã liệt kê ở trên. `assets/` đã có ảnh và khai báo trong `pubspec.yaml`; Android/iOS và cấu hình CI đã tồn tại. Giữ các nền tảng desktop/web hiện có. Không thêm thư mục fonts, icons, router hoặc dịch vụ chưa dùng chỉ để tăng số lượng thư mục.
+UTH AI hướng dẫn sử dụng UTH Lab theo vai trò, tra cứu dữ liệu qua các repository của app và trả lời câu hỏi công khai về trường. Các luồng tra cứu hỗ trợ câu hỏi nối tiếp như đổi ngày hoặc ca. Với thông tin công khai, Edge Function `classify-uth-chat` dùng dữ kiện UTH và gọi Gemini khi cần tổng hợp. Các câu có dữ kiện phù hợp có thể trả lời trực tiếp kèm nguồn. Hội thoại có lịch sử, bộ nhớ đệm theo tài khoản và thao tác dừng hoặc thử lại.
 
-## Chức năng còn thiếu để hoàn thiện sản phẩm
+Bộ đánh giá hiện có 36 tình huống. Đã xác minh trên Android luồng tra hai ca đăng ký thật rồi hỏi tiếp về một ca. Lượt chạy lại ngày 10/12 ghi nhận HTTP 200 cho năm lượt tra cứu công khai và có bằng chứng hiển thị danh sách cùng nguồn Phòng Đào tạo ở lượt cuối. Cần đối chiếu thêm từng dữ kiện và URL trên giao diện. Xem [bộ câu hỏi](../mobile/integration_test/UTH_AI_TEST_CASES.md) và [kết quả từng lượt](../mobile/integration_test/UTH_AI_TEST_RESULTS.md).
 
-| Phân hệ | Thực tế hiện tại | Cần triển khai tiếp |
-| --- | --- | --- |
-| Auth | Form demo SV/GV và bottom sheet kỹ thuật, kiểm tra không trống | Supabase Auth, phiên, đăng xuất thật, khôi phục mật khẩu, quyền từ backend |
-| Profile | Trang hồ sơ giao diện | Đọc/cập nhật hồ sơ, đổi mật khẩu; không cho tự đổi role |
-| Room | Danh sách mẫu | Chi tiết, sức chứa/cấu hình, lịch trống |
-| Equipment | Danh sách mẫu | Tìm kiếm, chi tiết, tình trạng thật |
-| Booking | Lịch demo hỗ trợ đặt phòng và thiết bị, xem trạng thái và hủy đơn chờ duyệt | Lưu và duyệt đơn thật. Sinh viên đặt phòng theo nhóm từ 10 người trở lên trong giới hạn sức chứa. Giảng viên đặt phòng cho một lớp học phần. |
-| Lịch sử sử dụng | Chưa có nghiệp vụ | Đặt model/repository trong booking, hiển thị nhận/trả thực tế |
-| Incident report | Khung thư mục | Báo sự cố, ảnh, theo dõi trạng thái |
-| Technician | Khung thư mục; đăng nhập vào trang chủ chung | Tài sản được phân công, tiếp nhận, tiến độ, lịch công việc, log sửa chữa, đề xuất bảo trì |
-| Backend | Khung thư mục mới | Schema, ràng buộc lịch trùng, RLS, Storage, Realtime, kết nối repository |
-| Kiểm thử | Test widget splash/login hiện có | Test quyền, nghiệp vụ lịch, luồng ba vai trò, tích hợp backend trên thiết bị |
+## Kiểm thử trước khi triển khai rộng
 
-Trong `technician/`, đặt công việc, lịch, phân công, log sửa chữa và đề xuất bảo trì cùng tính năng trước; chỉ tách feature khi nghiệp vụ phát triển đủ lớn. Thông báo tiếp nhận sự cố có thể nằm trong controller kỹ thuật và `core/network/` khi triển khai kết nối.
+- Chạy các ca tích hợp còn lại với Supabase thử nghiệm, gồm phân quyền giữa các tài khoản, duyệt đăng ký và đồng bộ realtime, báo cáo và đề xuất bảo trì.
+- Kiểm tra push FCM trên Android ở tiền cảnh, nền và khi mở thông báo. Dùng [kịch bản kiểm thử tích hợp](../mobile/integration_test/README.md) để đối chiếu.
+- Chấm UTH AI trên dữ liệu thật theo cả ba vai trò, xác minh nguồn công khai và ghi độ trễ, tỷ lệ lỗi khi Gemini gián đoạn.
+- Xác minh bản iOS trên thiết bị phù hợp trước khi phát hành cho nền tảng này.
 
-## Quy ước triển khai
-
-`presentation/widgets → controllers → data → backend`; model mô tả dữ liệu của feature. `shared/` chứa UI dùng chung, `core/` chứa hạ tầng, `theme/` giữ giao diện hiện có. Giữ Navigator và setState hiện tại; Riverpod/BLoC/GoRouter/Supabase chưa có trong dependencies.
-
-Ưu tiên tiếp theo: schema và quyền backend → Auth/profile → phòng/thiết bị → đăng ký/lịch sử → sự cố/kỹ thuật → kiểm thử trên Android/iOS. Khung thư mục hoàn chỉnh không có nghĩa app đã hoàn tất nghiệp vụ hoặc sẵn sàng phát hành.
+Các mốc kiểm thử và công việc còn chờ được cập nhật trong [HANDOFF.md](../HANDOFF.md). Quy ước đóng góp nằm trong [AGENTS.md](../AGENTS.md).

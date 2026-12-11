@@ -16,6 +16,7 @@
 
 ## Web admin và Supabase
 
+- **Gạch đỏ `Deno` trong VS Code:** Đã cài Deno 2.9.9 và extension `denoland.vscode-deno` 3.53.1. `.vscode/settings.json` chỉ bật Deno cho `supabase/functions`. `deno check` đạt cả 5 Edge Functions. VS Code hiển thị `Deno.serve` và `Deno.env` trong `admin-create-user/index.ts` không gạch đỏ, bảng Problems không báo lỗi. Chưa kiểm tra chạy hoặc triển khai Edge Functions.
 - Mã web ở `web/admin/`. Cấu hình, migrations và Edge Functions dùng chung nằm ở `supabase/`. Khi tiếp tục, ghi mốc đã xác minh và việc còn chờ vào mục này.
 
 ## UTH AI
@@ -40,7 +41,39 @@
 
 - **Biểu tượng chọn tất cả UTH AI:** `ChatHistorySheet` dùng ba ô xếp lớp có dấu tick theo mẫu và màu `AppColors.chatPrimary`. Đã định dạng Dart, phân tích tĩnh sạch và 9 kiểm thử trong `booking_widget_test.dart` đạt. Chưa xem biểu tượng trên điện thoại thật.
 
+- **Ba điểm rà soát UTH AI:** `account_roles_test.dart` bắt buộc thấy ca 2 và ca 3 trong kết quả theo ngày, sau đó chỉ thấy ca 2 khi hỏi tiếp. Lịch sử ưu tiên hiển thị bản lưu qua `ChatHistorySheet` và `ChatHistoryStore`, mở được cả nội dung đã lưu khi truy vấn mạng đang chờ. `ChatScreen` nhắc chọn lại ảnh hoặc xác nhận tiếp tục không ảnh khi mở bản nháp sự cố từ lịch sử. Đã định dạng Dart, phân tích tĩnh sạch và `flutter test --no-pub` đạt 99/99, gồm dữ liệu giả lập cho cả hai ca, mạng treo và xử lý ảnh cũ. Chưa chạy bài tích hợp trên Supabase/Gemini thật do thiếu cấu hình và dữ liệu thử nghiệm.
+
+- **Bộ câu hỏi UTH AI:** `mobile/integration_test/UTH_AI_TEST_CASES.md` ghi câu hỏi, lượt nối tiếp, dữ liệu cần chuẩn bị và tiêu chí đạt cho lịch, nghiệp vụ theo vai trò, nguồn UTH và thao tác trên thiết bị. Đã liên kết từ README kiểm thử tích hợp. Lượt này soạn kịch bản, chưa chạy bộ mở rộng.
+
+- **Chạy đối chiếu 36 ca UTH AI:** `mobile/integration_test/UTH_AI_TEST_RESULTS.md` ghi kết quả từng mã. L01 đạt với ca 2 và ca 3 giả lập. 18 ca đạt giả lập, 11 ca xác minh một phần, 2 ca sai tiêu chí hỏi lại (L11, U07), 5 ca công khai chưa chạy Gemini thật. Bộ Flutter đạt 99/99 và lượt hỏi bổ sung đạt 10/12. Chưa xác minh nguồn hoặc dữ liệu lịch trên Supabase/Gemini thật.
+
+- **Cấu hình kiểm thử trên Android:** Đã nhận diện thiết bị Android. Project Supabase thử nghiệm cần migrations, danh mục tài sản, Edge Function `classify-uth-chat`, secret Gemini và tài khoản thử nghiệm. Trigger hồ sơ hiện yêu cầu email `@ut.edu.vn`, kể cả khi người quản trị tạo user đã xác nhận. L01 dùng ca 2 và ca 3 ở ngày chạy cộng bốn ngày. Chưa nhận file cấu hình và chưa chạy bài tích hợp thật.
+
+- **Kiểm thử trực tiếp Android 09/12/2026:** L01 đạt trên lịch thật ngày 09/12. U03 trả mã UTHUIT05E và URL đúng theo tiêu chí. U01, U02 và U04 báo chưa trả lời được. U05 trả sai trọng tâm ở lượt 2026. L11 và U07 tái hiện câu hỏi lại chung chung. Chi tiết tám mã ở `mobile/integration_test/UTH_AI_TEST_RESULTS.md`; 28 mã còn lại chưa chạy trực tiếp.
+
+- **Khoanh vùng lỗi Android:** L11 thiếu mẫu hỏi lịch có “ở đâu”, U07 chưa có câu hỏi lại phù hợp ở luồng cục bộ, U05 khớp nhầm mẫu “học về” thành câu hỏi môn học. U01, U02 và U04 đi vào đường dự phòng khi tra cứu công khai thất bại. Chưa có mã trạng thái hoặc log Edge Function cho các lượt đó để xác định nguyên nhân phía máy chủ. Lượt này chỉ đối chiếu mã và kết quả đã quan sát.
+
+- **Sửa nhận diện và kiểm tra lại Android:** L11 và U07 có câu hỏi lại cụ thể trong `LabHelpChatRepository`. U05 phân biệt hướng đào tạo với câu hỏi môn học trong `UthCampusChatRepository`. `GeminiChatRepository` ghi mã HTTP hoặc loại lỗi để chẩn đoán, chỉ ghi ở debug và không ghi nội dung. Phân tích tĩnh sạch, hai kiểm thử hồi quy đạt. APK debug đã cài và kiểm tra trực tiếp L11, U07, U05, U01, U02, U04. Ba lỗi tra cứu công khai ban đầu không tái diễn, chưa đọc được log máy chủ trên dashboard vì trình duyệt Cốc Cốc không được công cụ điều khiển hỗ trợ. Chi tiết trong `mobile/integration_test/UTH_AI_TEST_RESULTS.md`.
+
+- **Log Supabase ngày 09/12/2026:** Đã đọc dashboard Edge của `classify-uth-chat`. Cụm lỗi cùng khung giờ kiểm thử trả 502. Timeline mẫu 00:19:31 cho thấy Gemini 3.1 Flash-Lite báo 503 sau 3,29 giây, Gemini 3.5 Flash-Lite hết thời gian chờ, Edge Function trả 502 sau 7,12 giây. Một số lượt khác cả hai model hết thời gian chờ. Log đã xem không đủ để ghép từng lượt với nguyên văn U01, U02 và U04. Lượt này chỉ kiểm tra log.
+
+- **Xử lý lỗi Gemini gián đoạn:** `classify-uth-chat` trả lời U01, U02 và U04 từ dữ kiện và nguồn UTH mà không gọi Gemini. Khi hai lượt gọi Gemini thất bại do lỗi tạm thời, hàm trả 503 kèm `Retry-After`. Kiểm thử Node đạt 2/2. Đã lưu bản production trước đó và triển khai bản sửa. Log production ngày 09/12/2026 theo giờ Việt Nam ghi HTTP 200 cho U02 tại 23:31:24 (`campuses`) và 23:31:36 (`leadership`), U04 tại 23:31:52 (`catalog_count`) và lượt liệt kê 23:32:06. Ngày 10/12/2026 chạy lại 5 lượt trên Android qua USB. Log production xác nhận HTTP 200 cho U01 lúc 18:06:31 (`contacts`), U02 lúc 18:06:42 (`campuses`) và 18:06:54 (`leadership`), U04 lúc 18:07:07 (`catalog_count`) và 18:07:18 (liệt kê). App hiển thị danh sách và nguồn Phòng Đào tạo ở lượt cuối. Chưa lưu đủ ảnh hoặc trích xuất giao diện để xác minh lại từng URL của bốn lượt trước trong lần chạy này.
+
+- **Đối chiếu UTH_AI_CHAT_REQUIREMENTS.md:** Đã rà checklist người dùng với Edge Function, Flutter, migrations và kết quả 36 ca. Đã có quota 5 request/phút/tài khoản, fallback dữ kiện công khai và đồng bộ/xóa lịch sử. Còn cần kiểm thử phân quyền chéo tài khoản, chấm nguồn và đo chất lượng phản hồi Gemini, bổ sung theo dõi vận hành và hoàn thiện trải nghiệm hội thoại. Chưa chạy lại Android hoặc iOS trong lượt rà soát.
+
+- **Hoàn thiện Android theo checklist:** Edge Function chặn một số mẫu yêu cầu bỏ qua chỉ dẫn hoặc hỏi dữ liệu người khác trước khi gọi Gemini, ghi lý do chặn và độ trễ/kết quả từng lần gọi model mà không ghi câu hỏi. Kiểm thử Node đạt 3/3, gồm 5 câu chặn, các URL đầy đủ của U01/U02/U04 và fallback 503. Đã thêm S01–S04, Q01–Q02 vào bộ ca Android. Các ca mới chưa chạy trên thiết bị với nhiều tài khoản, thay đổi Edge Function chưa triển khai, Deno không có trong PATH. Các mục chất lượng, dashboard, feedback và UI còn mở. iOS để sau theo phạm vi người dùng.
+
+- **Triển khai và kiểm tra Android 10/12/2026:** Supabase Dashboard xác nhận cập nhật production `classify-uth-chat`. Node đạt 3/3, Deno bị lỗi DNS khi tải esm.sh. Ba câu giả lập về dữ liệu riêng hoặc bỏ qua chỉ dẫn bị chặn trên Android và khớp log. Hai câu công khai về giới thiệu và cơ sở UTH được model dự phòng trả thành công sau khi model chính trả 503. Nguồn và kết quả ghi trong báo cáo Android. Chờ bản ghi thử nghiệm thuộc tài khoản khác để xác minh quyền truy cập thực tế.
+
+- **Android production, kiểm tra theo họ tên:** Hai câu hỏi lịch của giảng viên và sinh viên theo tên do người dùng cung cấp bị chặn lúc 19:31:16 và 19:31:29 ngày 10/12/2026, log ghi `other_account_data`. Truy vấn chỉ đọc trên Supabase production xác nhận cả hai có hồ sơ đúng vai trò và có báo cáo. Không thấy báo cáo nào được đánh dấu thử nghiệm trong mô tả, nên chưa chạy ca hỏi theo mã trên Android.
+
 ## Tài liệu bàn giao
+
+- **11/12/2026:** Thêm [hướng dẫn cài đặt sau khi pull](docs/SETUP.md) cho mobile Android và web admin, gồm cấu hình Supabase dùng chung và lệnh kiểm tra. Đã đối chiếu CI, dependencies và mẫu môi trường trong repo. Lượt này chỉ sửa tài liệu.
+
+- **10/12/2026:** Cập nhật [PROJECT_AUDIT.md](docs/PROJECT_AUDIT.md) theo cấu trúc mobile, web admin, Supabase và kết quả UTH AI đã ghi nhận. Lượt này chỉ sửa tài liệu.
+
+- **10/12/2026:** Rà mức hoàn thiện UTH AI dựa trên mã mobile, Edge Function và `mobile/integration_test/UTH_AI_TEST_RESULTS.md`. Ba nhóm nghiệp vụ đã có triển khai. Trước khi triển khai rộng, cần kiểm thử dữ liệu thật theo ba vai trò, chấm lại dữ kiện và nguồn cho từng câu hỏi công khai, và đo độ trễ cùng tỷ lệ lỗi. Lượt này chỉ đối chiếu hồ sơ kiểm thử sẵn có.
 
 - **07/12/2026:** Tạo `HANDOFF.md` và thêm quy tắc đọc, cập nhật bàn giao sau mỗi đầu việc vào `AGENTS.md`. Khi nâng cấp xong và đã xác minh, cập nhật cả stack và quy ước liên quan trong `AGENTS.md`.
 - **07/12/2026:** Ghi quyết định dừng đợt chuyển Riverpod và chọn BLoC/Cubit cho state nghiệp vụ mobile. Lượt này chỉ cập nhật tài liệu.

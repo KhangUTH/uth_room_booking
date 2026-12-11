@@ -81,18 +81,22 @@ class ChatController extends Cubit<ChatState> {
     ));
   }
 
-  Future<ChatHistoryResult> loadHistory({ChatHistoryCursor? before}) async {
+  Future<ChatHistoryResult> loadHistory({
+    ChatHistoryCursor? before,
+    bool cachedOnly = false,
+  }) async {
     final rows = <String, ChatHistorySummary>{};
     var syncFailed = false;
     ChatHistoryCursor? next;
     if (_store case final store?) {
-      if (before == null) syncFailed = !await store.flush();
+      if (before == null && !cachedOnly) syncFailed = !await store.flush();
       try {
         final page = await store.history(
           before: before,
           excludeId: _current.id,
+          cachedOnly: cachedOnly,
         );
-        syncFailed = syncFailed || store.historyOffline;
+        syncFailed = syncFailed || (!cachedOnly && store.historyOffline);
         next = page.next;
         for (final entry in page.items) {
           rows[entry.id] = entry;
@@ -101,7 +105,7 @@ class ChatController extends Cubit<ChatState> {
         syncFailed = true;
       }
     }
-    if (before == null && (_store == null || syncFailed)) {
+    if (before == null && (_store == null || syncFailed || cachedOnly)) {
       for (final conversation in _history.values) {
         if (conversation.title case final title?) {
           rows[conversation.id] = (
@@ -125,26 +129,37 @@ class ChatController extends Cubit<ChatState> {
     _publish();
   }
 
-  Future<bool> openConversation(String id, {String? title}) async {
+  Future<bool> openConversation(
+    String id, {
+    String? title,
+    bool preferCache = false,
+  }) async {
     if (id == _current.id) return true;
     final active = _current;
     var selected = _history[id];
     final store = _store;
-    if (store != null && (await store.flush() || selected == null)) {
+    if (store != null && (!preferCache || selected == null)) {
       try {
-        final page = await store.read(id);
+        var page = preferCache ? await store.read(id, cachedOnly: true) : null;
+        if (page == null || page.items.isEmpty) {
+          if (await store.flush() || selected == null) {
+            page = await store.read(id);
+          }
+        }
         final inMemory = {
           for (final turn in selected?.turns ?? const <ChatHistoryTurn>[])
             if (turn.message.image != null || turn.message.reply == null)
               turn.id: turn,
         };
-        if (page.items.isEmpty && page.next == null) return false;
-        selected = _Conversation(
-          id,
-          [for (final turn in page.items) inMemory[turn.id] ?? turn],
-          older: page.next,
-          savedTitle: title,
-        );
+        if (page != null) {
+          if (page.items.isEmpty && page.next == null) return false;
+          selected = _Conversation(
+            id,
+            [for (final turn in page.items) inMemory[turn.id] ?? turn],
+            older: page.next,
+            savedTitle: title,
+          );
+        }
       } catch (_) {
         if (selected == null) rethrow;
       }

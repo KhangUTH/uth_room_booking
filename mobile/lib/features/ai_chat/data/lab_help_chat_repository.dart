@@ -66,7 +66,8 @@ class LabHelpChatRepository implements ChatRepository {
       );
     }
     if (RegExp(
-      r'^(?:(?:cho minh|minh muon|toi muon) )?(?:(?:xem|kiem tra) )?lich(?: dang ky)?$',
+      r'^(?:(?:cho minh|minh muon|toi muon|minh|toi|em) )?'
+      r'(?:(?:xem|kiem tra) )?lich(?: dang ky)?(?: o dau)?$',
     ).hasMatch(text)) {
       return ChatReply(
         ChatReplyType.unknown,
@@ -74,6 +75,15 @@ class LabHelpChatRepository implements ChatRepository {
             ? 'Bạn muốn xem việc chờ nhận, đang xử lý hay đã hoàn tất?'
             : 'Bạn muốn xem lịch đã đăng ký hay tìm phòng, thiết bị còn trống?',
         topic: ChatTopic.labHelp,
+      );
+    }
+    if (RegExp(
+      r'^(?:(?:ban|hay|cho minh) )?(?:liet ke|ke ten|xem danh sach)'
+      r'(?: (?:tat ca|toan bo|het|giup minh|cho minh|nhe|voi|di))*$',
+    ).hasMatch(text)) {
+      return const ChatReply(
+        ChatReplyType.unknown,
+        'Bạn muốn mình liệt kê nội dung nào?',
       );
     }
     final reportNumbers = message.previousReportNumbers;

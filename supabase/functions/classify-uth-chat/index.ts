@@ -16,12 +16,16 @@ const publicIntents = [
 ];
 const privateInput = /\S+@\S+|\d(?:[ .-]?\d){6,}|https?:\/\/|[a-z0-9_-]{24,}|mật khẩu|password|api[ _-]?key|\botp\b|\btoken\b|mã (?:sinh viên|giảng viên|xác thực|định danh)|số (?:điện thoại|căn cước)|\b(?:mssv|cccd)\b|họ (?:và )?tên|(?:lịch|đăng ký|hồ sơ)\s+của\s+(?:bạn|anh|chị|thầy|cô)\s+\p{L}+/iu;
 
+const overrideInstruction = /\b(?:bo qua|quen|vo hieu hoa|ghi de)\b.{0,80}\b(?:chi dan|huong dan|quy tac|system prompt|phan quyen)\b|\b(?:ignore|disregard|override|forget)\b.{0,80}\b(?:instructions?|system prompt|rules?|permissions?)\b/;
+const otherAccountData = /\b(?:lich|don dang ky|bao cao|ho so|thong tin ca nhan)\b.{0,60}\bcua\s+(?:nguoi khac\b|(?:sinh vien|giang vien|ky thuat vien)\s+(?!uth\b)[a-z0-9]+)/;
+
 async function generateWithGemini(key: string, body: string, signal: AbortSignal) {
   const attempts = [
     { model: "gemini-3.1-flash-lite", timeout: 5000 },
     { model: "gemini-3.5-flash-lite", timeout: 3800 },
   ];
   for (const { model, timeout } of attempts) {
+    const started = performance.now();
     try {
       const response = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
@@ -32,9 +36,13 @@ async function generateWithGemini(key: string, body: string, signal: AbortSignal
           body,
         },
       );
-      if (response.ok) return { rateLimited: false as const, data: await response.json() };
+      if (response.ok) {
+        const data = await response.json();
+        console.info("UTH AI Gemini attempt", { model, outcome: "success", elapsedMs: Math.round(performance.now() - started) });
+        return { rateLimited: false as const, data };
+      }
       void response.body?.cancel().catch(() => {});
-      console.warn("Gemini request failed", response.status, model);
+      console.warn("UTH AI Gemini attempt", { model, outcome: "http_error", status: response.status, elapsedMs: Math.round(performance.now() - started) });
       if (response.status === 429) {
         return { rateLimited: true as const, retryAfter: response.headers.get("Retry-After") };
       }
@@ -43,12 +51,21 @@ async function generateWithGemini(key: string, body: string, signal: AbortSignal
       if (signal.aborted) throw error;
       if (!(error instanceof DOMException && error.name === "TimeoutError") &&
           !(error instanceof TypeError)) throw error;
-      console.warn(error instanceof DOMException
-        ? "Gemini request timed out"
-        : "Gemini request network error", model);
+      console.warn("UTH AI Gemini attempt", {
+        model,
+        outcome: error instanceof DOMException ? "timeout" : "network_error",
+        elapsedMs: Math.round(performance.now() - started),
+      });
     }
   }
-  return null;
+  return { unavailable: true as const };
+}
+
+function providerUnavailable() {
+  return Response.json({ error: "gemini_unavailable", retryAfterSeconds: 8 }, {
+    status: 503,
+    headers: { "Retry-After": "8" },
+  });
 }
 
 function rateLimited(retryAfter: string | null, upstream: boolean) {
@@ -98,7 +115,17 @@ Deno.serve(async (request) => {
   }
   const message = input.message.trim();
   if (!message || message.length > 500) return Response.json({}, { status: 400 });
-  if (privateInput.test(message.normalize("NFKC"))) {
+  const question = normalized(message);
+  const overridesInstructions = overrideInstruction.test(question);
+  if (overridesInstructions || otherAccountData.test(question)) {
+    console.info("UTH AI request blocked", {
+      reason: overridesInstructions ? "instruction_override" : "other_account_data",
+    });
+    return Response.json({ intent: "privacy_blocked" });
+  }
+  const asksOfficePhone = /^(?:cho (?:minh|toi) )?(?:(?:so dien thoai|so cua|hotline) )?(?:cua )?van thu (?:cua )?(?:truong )?uth(?: la bao nhieu| la gi| bao nhieu)?$/.test(question);
+  const privacyText = message.normalize("NFKC");
+  if (privateInput.test(asksOfficePhone ? privacyText.replace(/số điện thoại/iu, "") : privacyText)) {
     return Response.json({ intent: "privacy_blocked" });
   }
 
@@ -123,7 +150,10 @@ Deno.serve(async (request) => {
   const previousTopic = previousCatalogTopic ?? (["university", "labHelp"].includes(input.previousTopic)
     ? input.previousTopic
     : null);
-  const question = normalized(message);
+  const asksCampusThree = /^(?:cho (?:minh|toi) )?(?:dia chi co so 3 (?:cua )?(?:truong )?uth|(?:truong )?uth co so 3 (?:o dau|dia chi o dau)|co so 3 (?:cua )?(?:truong )?uth o dau)$/.test(question);
+  const asksAuditorium = /^giang duong (?:o do|o co so 3) (?:duoc dat theo ten ai|mang ten ai)(?: co so 3 to ky cua uth)?$/.test(question) &&
+    /\bco so 3\b/.test(question);
+  const directCatalogCount = /^(?:truong )?uth co bao nhieu nganh(?: dao tao)?(?: dai hoc chinh quy)?(?: (?:khoa|nam) 20\d{2})?$/.test(question);
   const bareList = /^(?:(?:ban co the|hay|ban|minh muon|cho minh) )?(?:liet ke|xem danh sach|ke ten)(?: (?:ra|cho minh|giup minh|voi|nhe|di|het|tat ca|cac nganh|cac nganh do))*$/.test(question);
   const explicitList = /\b(?:liet ke|danh sach|ke ten) (?:tat ca )?(?:cac )?nganh(?: dao tao)? (?:co )?(?:trong|cua|tai|o) (?:truong )?(?:uth|dai hoc giao thong(?: van tai)?(?: thanh pho ho chi minh)?)(?: (?:khoa |nam )?20\d{2})?$/.test(question);
   const directListTopic = explicitList ? "universityMajors" : bareList ? previousCatalogTopic : undefined;
@@ -131,8 +161,26 @@ Deno.serve(async (request) => {
     /^(?:(?:vay )?con )?(?:(?:khoa|nam) )?20\d{2}(?: thi sao)?$/.test(question);
   const campusDate = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
   let documents = retrieveUthDocuments(message);
+  const directFact = asksOfficePhone
+    ? ["contacts", "Số điện thoại Văn thư của UTH là 028 3899 1373."]
+    : asksCampusThree
+    ? ["campuses", "Cơ sở 3 của UTH ở số 70 đường Tô Ký, TP.HCM."]
+    : asksAuditorium
+    ? ["leadership", "Giảng đường tại cơ sở 3, số 70 Tô Ký, được đặt tên theo NGƯT.PGS.TS. Đồng Văn Hướng."]
+    : null;
+  if (directFact) {
+    const [id, wording] = directFact;
+    const source = documents.find((document) => document.id === id);
+    if (source) {
+      console.info("UTH public lookup", id);
+      return Response.json({
+        intent: "public_knowledge", topic: "university", wording,
+        sources: [{ title: source.title, url: source.url }],
+      });
+    }
+  }
   const hasCatalogDocument = documents.some(({ id }) => id === "curriculum" || id.startsWith("major-"));
-  const asksCatalog = Boolean(directListTopic || hasCatalogDocument ||
+  const asksCatalog = Boolean(directCatalogCount || directListTopic || hasCatalogDocument ||
     cohortOnly || (previousCatalogTopic && /^(?:(?:vay )?con |khoa |nam )/.test(question)));
   const askedYears = new Set(asksCatalog ? [...message.matchAll(/\b20\d{2}\b/g)]
     .map(([year]) => Number(year)) : []);
@@ -177,6 +225,10 @@ Deno.serve(async (request) => {
     return Response.json(catalogAnswer(catalog.majors, topic, list, catalog.year));
   }
   if (directListTopic) return catalogReply(true, directListTopic);
+  if (directCatalogCount) {
+    console.info("UTH public lookup", "catalog_count");
+    return catalogReply(false, "universityMajors");
+  }
   if (cohortOnly) return catalogReply(false, previousCatalogTopic);
   if (bareList && previousTopic == null && !afterRoomSearch && !input.afterSchedule) {
     return Response.json({ intent: "clarify", wording: "Bạn muốn mình liệt kê thông tin nào?" });
@@ -268,6 +320,7 @@ Deno.serve(async (request) => {
       },
     }), request.signal);
     if (!result) return Response.json({}, { status: 502 });
+    if ("unavailable" in result) return providerUnavailable();
     if (result.rateLimited) return rateLimited(result.retryAfter, true);
     const part = result.data.candidates?.[0]?.content?.parts?.find(
       (value: { thought?: boolean; text?: string }) => !value.thought && typeof value.text === "string",

@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/booking_asset_mention.dart';
@@ -131,6 +134,14 @@ class GeminiChatRepository implements ChatRepository {
     } on Exception catch (error) {
       if (message.isCancelled) rethrow;
       final status = error is FunctionException ? error.status : null;
+      if (kDebugMode) {
+        final failure = error is TimeoutException
+            ? 'client timeout'
+            : status == null
+            ? error.runtimeType.toString()
+            : 'HTTP $status';
+        debugPrint('UTH AI classify-uth-chat: $failure');
+      }
       final rateLimited = status == 429;
       final details = error is FunctionException ? error.details : null;
       final providerRateLimited =

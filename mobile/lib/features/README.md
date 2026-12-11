@@ -20,7 +20,7 @@ Trong `ai_chat/widgets/`, `chat_avatar.dart` chứa robot, nút mở và hiệu 
 
 `ChatHistoryPrivacy` ẩn các mẫu thông tin nhạy cảm nhận diện được trước khi chuyển câu hỏi sang trợ lý hoặc ghi vào lịch sử. Supabase lọc lại khi nhận bản ghi từ app. Lịch sử mở với 20 cuộc gần nhất và 30 lượt gần nhất trong mỗi cuộc, tải trang kế tiếp theo thời điểm và ID khi người dùng chọn xem thêm.
 
-`ChatHistoryStore` dùng bộ nhớ đệm bảo mật theo tài khoản để mở lại các trang đã tải và các lượt đã lưu trên thiết bị khi mất mạng. Khi thử lại một lượt từ phiên trước mà ảnh không còn, người dùng chọn lại ảnh trước khi gửi. Ô nhập của kỹ thuật viên hỗ trợ câu hỏi văn bản và giọng nói.
+`ChatHistoryStore` dùng bộ nhớ đệm bảo mật theo tài khoản để hiển thị các cuộc đã tải ngay khi mở lịch sử và làm mới ở nền. Có thể mở các lượt đã lưu trong lúc chờ mạng. Khi thử lại một lượt từ phiên trước mà ảnh không còn, người dùng chọn lại ảnh trước khi gửi. Khi mở bản nháp báo cáo từ lượt đã lưu, app cho chọn lại ảnh hoặc xác nhận tiếp tục không ảnh. Ô nhập của kỹ thuật viên hỗ trợ câu hỏi văn bản và giọng nói.
 
 Trong Lịch sử trò chuyện, nhấn giữ một cuộc để chọn, rồi chạm thêm các cuộc cần xóa. Biểu tượng chọn tất cả và thùng rác nằm cạnh tiêu đề. Chọn tất cả rồi xác nhận xóa sẽ xóa cả cuộc đang mở và các cuộc chưa tải của tài khoản. Khi mất mạng, yêu cầu xóa được giữ để đồng bộ lại và xóa tất cả dùng thời điểm xác nhận để giữ các cuộc mới tạo sau đó.
 

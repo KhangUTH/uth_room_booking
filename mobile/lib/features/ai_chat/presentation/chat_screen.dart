@@ -7,7 +7,6 @@ import '../../../theme/app_colors.dart';
 import '../../incident_report/widgets/incident_photo_picker.dart';
 import '../../incident_report/models/incident_report.dart';
 import '../controllers/chat_controller.dart';
-import '../models/chat_history_entry.dart';
 import '../models/chat_message.dart';
 import '../widgets/chat_header.dart';
 import '../widgets/chat_history_sheet.dart';
@@ -81,15 +80,20 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _pickPhoto() async {
+    final photo = await _choosePhoto();
+    if (mounted && photo != null) _setPhoto(photo);
+  }
+
+  Future<Uint8List?> _choosePhoto() async {
     try {
-      final photo = await pickIncidentPhoto(context);
-      if (mounted && photo != null) _setPhoto(photo);
+      return await pickIncidentPhoto(context);
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Không mở được ảnh. Vui lòng thử lại.')),
         );
       }
+      return null;
     }
   }
 
@@ -151,12 +155,13 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _openHistory() async {
-    final selected = await showModalBottomSheet<ChatHistorySummary>(
+    final selected = await showModalBottomSheet<ChatHistorySelection>(
       context: context,
       showDragHandle: true,
       backgroundColor: Colors.white,
       builder: (_) => ChatHistorySheet(
         loadHistory: _chat.loadHistory,
+        loadCachedHistory: () => _chat.loadHistory(cachedOnly: true),
         currentTitle: _chat.currentTitle,
         currentId: _chat.currentConversationId,
         onClearAll: _clearAllHistory,
@@ -165,7 +170,11 @@ class _ChatScreenState extends State<ChatScreen> {
     );
     if (!mounted || selected == null) return;
     try {
-      if (await _chat.openConversation(selected.id, title: selected.title)) {
+      if (await _chat.openConversation(
+        selected.item.id,
+        title: selected.item.title,
+        preferCache: selected.preferCache,
+      )) {
         if (mounted) _resetDraft();
         return;
       }
@@ -199,9 +208,36 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _editIncident(ChatMessage message) async {
     if (widget.live) {
+      var photo = message.image;
+      if (message.needsImage) {
+        final replace = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Ảnh cũ không còn trong phiên này'),
+            content: const Text(
+              'Bạn có thể chọn lại ảnh trước khi mở bản nháp báo cáo.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Tiếp tục không ảnh'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Chọn lại ảnh'),
+              ),
+            ],
+          ),
+        );
+        if (!mounted || replace == null) return;
+        if (replace) {
+          photo = await _choosePhoto();
+          if (!mounted || photo == null) return;
+        }
+      }
       final IncidentReportDraft draft = (
         description: message.text,
-        photo: message.image,
+        photo: photo,
       );
       Navigator.pop(context, draft);
       return;

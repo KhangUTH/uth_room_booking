@@ -335,6 +335,7 @@ class ChatHistoryStore {
   Future<ChatHistoryPage<ChatHistorySummary>> history({
     ChatHistoryCursor? before,
     String? excludeId,
+    bool cachedOnly = false,
   }) async {
     var query = _client
         .from('uth_chat_history')
@@ -351,6 +352,7 @@ class ChatHistoryStore {
       before,
       conversationId: '',
       excludeId: excludeId,
+      cachedOnly: cachedOnly,
     );
     return (
       items: [
@@ -374,6 +376,7 @@ class ChatHistoryStore {
   Future<ChatHistoryPage<ChatHistoryTurn>> read(
     String conversationId, {
     ChatHistoryCursor? before,
+    bool cachedOnly = false,
   }) async {
     var query = _client
         .from(_turns)
@@ -391,6 +394,7 @@ class ChatHistoryStore {
       _turnPageSize,
       before,
       conversationId: conversationId,
+      cachedOnly: cachedOnly,
     );
     final turns = <ChatHistoryTurn>[];
     for (final row in page.items.reversed) {
@@ -420,6 +424,7 @@ class ChatHistoryStore {
     ChatHistoryCursor? before, {
     required String conversationId,
     String? excludeId,
+    required bool cachedOnly,
   }) async {
     _checkAccount();
     if (before != null) {
@@ -432,36 +437,43 @@ class ChatHistoryStore {
     final key = _pageKey(conversationId, before);
     final revision = _cacheRevision;
     PostgrestList rows;
-    try {
-      rows = await query
-          .order(timeColumn, ascending: false)
-          .order(idColumn, ascending: false)
-          .limit(size + (conversationId.isEmpty ? 2 : 1))
-          .timeout(_timeout);
-      _checkAccount();
-      if (revision == _cacheRevision) {
-        _updateCache(
-          () => _putPage(key, [
-            for (final row in rows)
-              {
-                ...row,
-                if (row['payload'] case final Map<String, dynamic> payload)
-                  'payload': ChatHistoryPrivacy.scrub(payload),
-                if (row['title'] case final String title
-                    when ChatHistoryPrivacy.containsSensitiveText(title))
-                  'title': ChatHistoryPrivacy.hiddenText,
-              },
-          ]),
-        );
-        await _disk;
-      }
-      if (conversationId.isEmpty) historyOffline = false;
-    } catch (_) {
-      if (conversationId.isEmpty) historyOffline = true;
+    if (cachedOnly) {
       await _restored;
       await _disk;
-      _checkAccount();
-      rows = _cachedPages[key] ?? (throw StateError('No cached chat history'));
+      rows = _cachedPages[key] ?? [];
+    } else {
+      try {
+        rows = await query
+            .order(timeColumn, ascending: false)
+            .order(idColumn, ascending: false)
+            .limit(size + (conversationId.isEmpty ? 2 : 1))
+            .timeout(_timeout);
+        _checkAccount();
+        if (revision == _cacheRevision) {
+          _updateCache(
+            () => _putPage(key, [
+              for (final row in rows)
+                {
+                  ...row,
+                  if (row['payload'] case final Map<String, dynamic> payload)
+                    'payload': ChatHistoryPrivacy.scrub(payload),
+                  if (row['title'] case final String title
+                      when ChatHistoryPrivacy.containsSensitiveText(title))
+                    'title': ChatHistoryPrivacy.hiddenText,
+                },
+            ]),
+          );
+          await _disk;
+        }
+        if (conversationId.isEmpty) historyOffline = false;
+      } catch (_) {
+        if (conversationId.isEmpty) historyOffline = true;
+        await _restored;
+        await _disk;
+        _checkAccount();
+        rows =
+            _cachedPages[key] ?? (throw StateError('No cached chat history'));
+      }
     }
     _checkAccount();
     if (excludeId != null) {

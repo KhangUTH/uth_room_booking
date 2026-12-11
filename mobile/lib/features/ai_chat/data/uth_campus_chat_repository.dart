@@ -44,6 +44,9 @@ class UthCampusChatRepository implements ChatRepository {
   static final _specificCourseQuestion = RegExp(
     r'\b(?:co hoc|hoc ve|mon (?:hoc|nao|gi))\b',
   );
+  static final _asksProgramDirections = RegExp(
+    r'\b(?:huong (?:nao|gi|dao tao|chuyen sau)|chuyen nganh)\b',
+  );
   static final _programYear = RegExp(r'\b(?:19|20)\d{2}\b');
   static const _itCatalogYear = '2026';
   static final ChatSource _programCatalogSource = (
@@ -106,7 +109,8 @@ class UthCampusChatRepository implements ChatRepository {
             sources: [_programCatalogSource],
           );
         }
-        if (_specificCourseQuestion.hasMatch(normalized)) {
+        if (_specificCourseQuestion.hasMatch(normalized) &&
+            !_asksProgramDirections.hasMatch(normalized)) {
           return ChatReply(
             ChatReplyType.text,
             'Mình chưa xác minh được thông tin môn học này. Bạn có thể xem '

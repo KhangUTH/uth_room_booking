@@ -16,6 +16,9 @@ lần lượt đăng nhập Sinh viên, Giảng viên và Nhân viên kỹ thu�
 
 ## Kiểm tra với Supabase thử nghiệm
 
+Xem [bộ câu hỏi kiểm thử UTH AI](UTH_AI_TEST_CASES.md) để chuẩn bị dữ liệu,
+chấm theo từng vai trò và ghi lại câu trả lời hoặc nguồn sai.
+
 Chuẩn bị một project Supabase thử nghiệm đã có schema, dữ liệu danh mục, Edge
 Function `sign-in-by-code` nếu dùng mã và ba tài khoản có hồ sơ đúng vai trò.
 Tạo một file JSON ngoài repo chứa các biến sau:
@@ -39,7 +42,9 @@ Bộ kiểm thử cũng có ca UTH AI chỉ đọc dữ liệu. Khi có URL, kh�
 tài khoản sinh viên kiểm thử, ca này mở chat thật và dừng một lượt gọi. Sau đó
 kiểm tra nội dung và nguồn UTH cho bốn câu về số Văn thư, địa chỉ cơ sở 3,
 giảng đường ở cơ sở vừa hỏi và mã xét tuyển của chương trình CNTT bằng tiếng
-Anh. Hai câu tra lịch kiểm tra đúng ngày và đúng ca khi hỏi tiếp. Kết quả lỗi
+Anh. Hai câu tra lịch yêu cầu có ca 2 và ca 3 ở ngày chạy cộng bốn ngày theo
+giờ Việt Nam, sau đó hỏi tiếp để kiểm tra chỉ còn ca 2. Hãy chuẩn bị hai ca
+đó cho sinh viên thử nghiệm trước khi chạy. Kết quả lỗi
 ghi lại câu hỏi, phản hồi và nguồn để đối chiếu. Project thử
 nghiệm cần triển khai `classify-uth-chat`, cấu hình khóa Gemini và có dữ liệu
 đăng nhập hợp lệ. Thao tác giữ micro và chất lượng nhận dạng tiếng Việt được

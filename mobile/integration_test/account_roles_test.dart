@@ -187,15 +187,22 @@ void main() {
         final date = DateTime(now.year, now.month, now.day + 4);
         final day = '${date.day}/${date.month}/${date.year}';
         final schedule = await ask('Lịch của mình ngày $day có gì?');
+        final indexes = schedule?.bookings.map((row) => row.slot.index).toSet();
         if (schedule?.type != ChatReplyType.schedule ||
             schedule?.scheduleDay != date ||
+            indexes == null ||
+            !indexes.containsAll({1, 2}) ||
             !schedule!.bookings.every((booking) => booking.slot.date == date)) {
-          failures.add('Lịch ngày $day — nhận ${schedule?.text}');
+          failures.add(
+            'Lịch ngày $day cần có cả ca 2 và ca 3. '
+            'Nhận ${schedule?.text} · các ca ${indexes?.map((index) => index + 1).join(', ')}',
+          );
         }
         final shift = await ask('Còn ca 2?');
         if (shift?.type != ChatReplyType.schedule ||
             shift?.scheduleDay != date ||
             !shift!.text.contains('ca 2') ||
+            shift.bookings.isEmpty ||
             !shift.bookings.every(
               (booking) => booking.slot.date == date && booking.slot.index == 1,
             )) {

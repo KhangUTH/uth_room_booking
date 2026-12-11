@@ -5,10 +5,13 @@ import 'package:flutter/material.dart';
 import '../../../theme/app_colors.dart';
 import '../models/chat_history_entry.dart';
 
+typedef ChatHistorySelection = ({ChatHistorySummary item, bool preferCache});
+
 class ChatHistorySheet extends StatefulWidget {
   const ChatHistorySheet({
     super.key,
     required this.loadHistory,
+    required this.loadCachedHistory,
     required this.onClearAll,
     required this.onClearSelected,
     required this.currentId,
@@ -17,6 +20,7 @@ class ChatHistorySheet extends StatefulWidget {
 
   final Future<ChatHistoryResult> Function({ChatHistoryCursor? before})
   loadHistory;
+  final Future<ChatHistoryResult> Function() loadCachedHistory;
   final Future<bool> Function() onClearAll;
   final Future<bool> Function(Set<String>) onClearSelected;
   final String currentId;
@@ -40,7 +44,16 @@ class _ChatHistorySheetState extends State<ChatHistorySheet> {
   @override
   void initState() {
     super.initState();
-    unawaited(_load());
+    unawaited(_loadInitial());
+  }
+
+  Future<void> _loadInitial() async {
+    final cached = await widget.loadCachedHistory();
+    if (!mounted) return;
+    setState(() {
+      _items.addEntries(cached.items.map((item) => MapEntry(item.id, item)));
+    });
+    await _load();
   }
 
   Future<void> _deleteSelection() async {
@@ -87,6 +100,9 @@ class _ChatHistorySheetState extends State<ChatHistorySheet> {
         for (final item in result.items) {
           _items[item.id] = item;
         }
+        _selected.removeWhere(
+          (id) => id != widget.currentId && !_items.containsKey(id),
+        );
         if (!result.syncFailed ||
             result.items.isNotEmpty ||
             result.next != null ||
@@ -173,7 +189,10 @@ class _ChatHistorySheetState extends State<ChatHistorySheet> {
             onLongPress: () => _toggleSelection(item.id),
             onTap: _selecting
                 ? () => _toggleSelection(item.id)
-                : () => Navigator.pop(context, item),
+                : () => Navigator.pop<ChatHistorySelection>(context, (
+                    item: item,
+                    preferCache: _loading || _failed,
+                  )),
           ),
         if (_loading)
           const LinearProgressIndicator()

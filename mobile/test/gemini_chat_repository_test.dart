@@ -24,6 +24,7 @@ import 'package:uth_room_booking/features/ai_chat/widgets/chat_avatar.dart';
 import 'package:uth_room_booking/features/ai_chat/widgets/chat_bubble.dart';
 import 'package:uth_room_booking/features/auth/models/user_role.dart';
 import 'package:uth_room_booking/features/incident_report/data/incident_report_store.dart';
+import 'package:uth_room_booking/features/incident_report/models/incident_report.dart';
 import 'package:uth_room_booking/features/booking/data/booking_store.dart';
 import 'package:uth_room_booking/features/booking/data/sample_booking_data.dart';
 import 'package:uth_room_booking/features/booking/models/booking.dart';
@@ -64,8 +65,72 @@ class _PendingRepository implements ChatRepository {
   }
 }
 
+class _RestoredIncidentController extends ChatController {
+  _RestoredIncidentController()
+    : super(MockChatRepository(loadSchedule: (_) async => [])) {
+    final message = ChatHistoryEntry.decode({
+      'text': 'Máy chiếu không lên hình',
+      'hadImage': true,
+      'reply': {'type': 'incident', 'text': 'Kiểm tra bản nháp.'},
+    });
+    emit((
+      messages: [message],
+      hasOlderTurns: false,
+      loadingOlderTurns: false,
+      isLoading: false,
+      conversationKey: conversationKey,
+    ));
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('nhắc chọn lại ảnh khi mở bản nháp sự cố từ lịch sử', (
+    tester,
+  ) async {
+    final controller = _RestoredIncidentController();
+    addTearDown(controller.close);
+    IncidentReportDraft? draft;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async {
+              draft = await Navigator.push<IncidentReportDraft>(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ChatScreen(
+                    name: 'An',
+                    controller: controller,
+                    isTechnician: false,
+                    live: true,
+                  ),
+                ),
+              );
+            },
+            child: const Text('Mở chat'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Mở chat'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kiểm tra báo cáo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ảnh cũ không còn trong phiên này'), findsOneWidget);
+    await tester.tap(find.text('Chọn lại ảnh'));
+    await tester.pumpAndSettle();
+    expect(find.text('Chọn từ thư viện'), findsOneWidget);
+    await tester.tapAt(const Offset(8, 8));
+    await tester.pumpAndSettle();
+    expect(draft, isNull);
+    await tester.tap(find.text('Kiểm tra báo cáo'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tiếp tục không ảnh'));
+    await tester.pumpAndSettle();
+    expect(draft, (description: 'Máy chiếu không lên hình', photo: null));
+  });
 
   test(
     'syncs interrupted chat writes and starts empty after relaunch',
@@ -73,6 +138,7 @@ void main() {
       FlutterSecureStorage.setMockInitialValues({});
       final saved = <String, Map<String, dynamic>>{};
       var online = false;
+      Completer<void>? stalled;
       Completer<void>? resumedSync;
       Completer<void>? failedSync;
       final turnReads = <Uri>[];
@@ -81,6 +147,7 @@ void main() {
         'test-key',
         authOptions: const AuthClientOptions(autoRefreshToken: false),
         httpClient: MockClient((request) async {
+          await stalled?.future;
           if (!online) {
             if (failedSync case final signal? when !signal.isCompleted) {
               signal.complete();
@@ -226,11 +293,22 @@ void main() {
       online = false;
       final offlineStore = ChatHistoryStore(client, 'chat-user');
       final offline = ChatController(repository, historyStore: offlineStore);
-      final cached = await offline.loadHistory();
-      expect(cached.syncFailed, isTrue);
+      final network = stalled = Completer<void>();
+      final refresh = offline.loadHistory();
+      final cached = await offline.loadHistory(cachedOnly: true);
       expect(cached.items.single.title, 'Đơn H509 hôm nay');
-      expect(await offline.openConversation(cached.items.single.id), isTrue);
+      expect(
+        await offline.openConversation(
+          cached.items.single.id,
+          preferCache: true,
+        ),
+        isTrue,
+      );
       expect(offline.messages.single.reply?.text, 'Đơn đã bị từ chối.');
+      expect(network.isCompleted, isFalse);
+      stalled = null;
+      network.complete();
+      expect((await refresh).syncFailed, isTrue);
       final restored = offline.messages.single;
       restored.reply = const ChatReply(ChatReplyType.error, 'Chưa hoàn tất');
       offline.retry(restored);
@@ -1382,6 +1460,48 @@ void main() {
     expect(requests, 3);
   });
 
+  test(
+    'UTH AI làm rõ câu hỏi lịch và yêu cầu liệt kê thiếu đối tượng',
+    () async {
+      final repository = LabHelpChatRepository(
+        MockChatRepository(loadSchedule: (_) async => []),
+        UserRole.student,
+      );
+      final schedule = await repository.replyTo(
+        ChatMessage('Mình xem lịch ở đâu?'),
+      );
+      expect(schedule.text, contains('lịch đã đăng ký hay tìm phòng'));
+      final listing = await repository.replyTo(
+        ChatMessage('Liệt kê tất cả giúp mình'),
+      );
+      expect(listing.text, 'Bạn muốn mình liệt kê nội dung nào?');
+    },
+  );
+
+  test('câu hỏi các hướng CNTT giữ trọng tâm khi Edge Function lỗi', () async {
+    final client = SupabaseClient(
+      'https://example.supabase.co',
+      'test-key',
+      httpClient: MockClient((_) async => http.Response('{}', 502)),
+    );
+    addTearDown(client.dispose);
+    final repository = GeminiChatRepository(
+      client,
+      UthCampusChatRepository(
+        MockChatRepository(loadSchedule: (_) async => []),
+      ),
+    );
+    final directions = await repository.replyTo(
+      ChatMessage('Chuong trinh CNTT khoa 2026 hoc ve nhung huong nao'),
+    );
+    expect(directions.text, contains('Khoa học dữ liệu và AI'));
+    expect(directions.text, contains('Smart Logistics'));
+    final course = await repository.replyTo(
+      ChatMessage('Chương trình CNTT khóa 2026 có học về IoT không?'),
+    );
+    expect(course.text, contains('chưa xác minh được thông tin môn học'));
+  });
+
   test('keeps UTH Lab introductions and short follow-ups on the app', () async {
     var classifierCalls = 0;
     final client = SupabaseClient(
@@ -1665,18 +1785,25 @@ void main() {
           status: BookingStatus.approved,
         );
         final expected = booking(date, expectedShift);
+        final sameDay = [
+          for (final index in {1, 2, expectedShift}) booking(date, index),
+        ];
+        var reads = 0;
         final repository = MockChatRepository(
           loadSchedule: (_) async => [],
-          loadScheduleForDate: (_) async => [
-            expected,
-            booking(date, 0),
-            booking(otherDay, expectedShift),
-          ],
+          loadScheduleForDate: (day) async {
+            expect(day, date);
+            return [
+              ...sameDay,
+              if (reads++ > 0) booking(otherDay, expectedShift),
+            ];
+          },
         );
 
         final first = await repository.replyTo(ChatMessage(question));
         expect(first.type, ChatReplyType.schedule);
         expect(first.scheduleDay, date);
+        expect(first.bookings, sameDay);
         final next = await repository.replyTo(
           ChatMessage(shiftQuestion, previousSchedule: first),
         );
