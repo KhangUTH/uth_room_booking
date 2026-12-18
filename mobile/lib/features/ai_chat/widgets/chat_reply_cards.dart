@@ -7,11 +7,13 @@ import '../controllers/chat_controller.dart';
 import '../models/chat_message.dart';
 import 'chat_incident_draft_dialog.dart';
 import 'chat_room_card.dart';
+import 'chat_room_suggestions.dart';
 
 class ChatReplyCards extends StatelessWidget {
   const ChatReplyCards({
     super.key,
     required this.message,
+    this.animateAvailability = false,
     required this.controller,
     required this.onSend,
     required this.onOpenSchedule,
@@ -23,6 +25,7 @@ class ChatReplyCards extends StatelessWidget {
   });
 
   final ChatMessage message;
+  final bool animateAvailability;
   final ChatController controller;
   final void Function(String, {ChatRoom? room}) onSend;
   final VoidCallback onOpenSchedule;
@@ -37,6 +40,21 @@ class ChatReplyCards extends StatelessWidget {
     final reply = message.reply!;
     final colors = Theme.of(context).colorScheme;
     return switch (reply.type) {
+      ChatReplyType.availability
+          when reply.availableAssets.isNotEmpty &&
+              reply.availableAssets.every(
+                (entry) => entry.asset.capacity > 0,
+              ) =>
+        ChatRoomSuggestions(
+          key: ObjectKey(reply),
+          assets: reply.availableAssets,
+          animate: animateAvailability,
+          onOpen: (slot, asset) => onOpenAvailability((
+            slot: slot,
+            isEquipment: false,
+            studentCount: reply.roomSearch?.people,
+          )),
+        ),
       ChatReplyType.availability => Column(
         spacing: 8,
         children: [
@@ -47,6 +65,9 @@ class ChatReplyCards extends StatelessWidget {
               onOpen: () => onOpenAvailability((
                 slot: slot,
                 isEquipment: asset.capacity == 0,
+                studentCount: asset.capacity == 0
+                    ? null
+                    : reply.roomSearch?.people,
               )),
             ),
         ],

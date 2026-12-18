@@ -71,30 +71,35 @@ class BookingSlotPicker extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: () => onSelected(index),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 3),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  'Ca ${index + 1}',
-                  style: TextStyle(
-                    color: selected ? Colors.white : _headingColor,
-                    fontWeight: FontWeight.w700,
+          child: Ink(
+            decoration: BoxDecoration(
+              gradient: selected ? AppColors.primaryGradient : null,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 3),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    'Ca ${index + 1}',
+                    style: TextStyle(
+                      color: selected ? Colors.white : _headingColor,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                ),
-                Text(
-                  '${bookingStartTimes[index]}–${bookingEndTimes[index]}',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: color, fontSize: 10),
-                ),
-                const SizedBox(height: 5),
-                BookingStatusBadge(
-                  '$available trống',
-                  color: color,
-                  background: selected ? Colors.white24 : _pale,
-                ),
-              ],
+                  Text(
+                    '${bookingStartTimes[index]}–${bookingEndTimes[index]}',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: color, fontSize: 10),
+                  ),
+                  const SizedBox(height: 5),
+                  BookingStatusBadge(
+                    '$available trống',
+                    color: color,
+                    background: selected ? Colors.white24 : _pale,
+                  ),
+                ],
+              ),
             ),
           ),
         ),

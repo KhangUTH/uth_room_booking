@@ -44,7 +44,7 @@ class PillTabs<T> extends StatelessWidget {
                   heightFactor: 1,
                   child: const DecoratedBox(
                     decoration: ShapeDecoration(
-                      color: AppColors.primary,
+                      gradient: AppColors.primaryGradient,
                       shape: StadiumBorder(),
                     ),
                   ),

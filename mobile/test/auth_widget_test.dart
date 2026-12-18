@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -26,6 +27,14 @@ import 'package:uth_room_booking/shared/layouts/main_shell.dart';
 import 'package:uth_room_booking/theme/app_theme.dart';
 
 import 'support/widget_test_helpers.dart';
+
+void _mockFirstLaunchPermissions(WidgetTester tester) {
+  const channel = MethodChannel('uth_room_booking/app_settings');
+  final messenger = tester.binding.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(channel, (_) async => true);
+  addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+}
 
 final _testSession = Session(
   accessToken: 'test-access-token',
@@ -490,9 +499,11 @@ void main() {
 
     testWidgets('mở đúng Trang chủ khi khôi phục được hồ sơ', (tester) async {
       await useMobileScreen(tester);
+      final permissions = Completer<void>();
       await tester.pumpWidget(
         MaterialApp(
           home: SplashScreen(
+            initialPermissions: permissions.future,
             restoreSession: () async => (
               name: 'Giảng viên kiểm thử',
               id: 'GV01',
@@ -504,6 +515,9 @@ void main() {
         ),
       );
       await tester.pump(const Duration(seconds: 3));
+      expect(find.byType(SplashScreen), findsOneWidget);
+      expect(find.byType(MainShell), findsNothing);
+      permissions.complete();
       await tester.pumpAndSettle();
       expect(find.byType(MainShell), findsOneWidget);
       expect(find.text('Xin chào, Giảng viên'), findsOneWidget);
@@ -512,8 +526,9 @@ void main() {
 
     testWidgets('application starts on the splash screen', (tester) async {
       await useMobileScreen(tester);
-
+      _mockFirstLaunchPermissions(tester);
       await tester.pumpWidget(const MyApp());
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pump();
 
       expect(find.byType(SplashScreen), findsOneWidget);
@@ -534,7 +549,9 @@ void main() {
     ) async {
       await useMobileScreen(tester);
       addTearDown(tester.view.resetViewInsets);
+      _mockFirstLaunchPermissions(tester);
       await tester.pumpWidget(const MyApp());
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pump();
       await tester.pump(const Duration(seconds: 10));
       await tester.pump(const Duration(seconds: 1));

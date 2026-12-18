@@ -17,7 +17,8 @@ class AvailabilityChatRepository implements ChatRepository {
   static final _followUp = RegExp(
     r'^(?:(?:ban hay|hay|the|vay|con|doi sang|chuyen sang|chuyen qua)\s+){0,2}'
     r'(?:(?:minh|toi|em)\s+)?(?:muon\s+)?(?:(?:xem|chon|doi sang)\s+)?'
-    r'(?:ca\s*\d|ca cuoi|luot cuoi|(?:(?:buoi|ca)\s+)?(?:sang|trua|chieu)|ngay|mai|hom nay|thu|chu nhat|\d+\s*(?:nguoi|ban))',
+    r'(?:ca\s*\d|ca cuoi|luot cuoi|(?:(?:buoi|ca)\s+)?(?:sang|trua|chieu)|ngay|mai|hom nay|thu|chu nhat|'
+    r'(?:nhom (?:minh|toi|em) )?(?:co )?\d+\s*(?:nguoi|ban))',
   );
   static final _unfinishedRequest = RegExp(
     r'^(?:(?:minh|toi|em)\s+)?muon(?:\s+(?:xem|chon))?[?.!… ]*$',
@@ -208,6 +209,13 @@ class AvailabilityChatRepository implements ChatRepository {
     if (date == null || shift == null) {
       return clarify(query);
     }
+    if (!isEquipment && people == null) {
+      return ChatReply(
+        ChatReplyType.unknown,
+        'Nhóm bạn có bao nhiêu người để mình lọc phòng đủ chỗ?',
+        roomSearch: query,
+      );
+    }
     final shifts = switch (shift) {
       RoomSearchShift.all => [0, 1, 2, 3],
       RoomSearchShift.morning => [0, 1],
@@ -293,7 +301,9 @@ class AvailabilityChatRepository implements ChatRepository {
       'Bạn muốn tìm ${query.isEquipment ? 'thiết bị' : 'phòng'} ngày nào và ca mấy?',
     (null, _) =>
       'Bạn muốn tìm ${query.isEquipment ? 'thiết bị' : 'phòng'} ngày nào?',
-    (_, null) => 'Bạn muốn xem ca sáng, trưa, chiều hay cả ngày?',
+    (_, null) =>
+      'Bạn muốn xem ca sáng, trưa, chiều hay cả ngày? '
+          'Bạn cũng có thể nói số ca, ví dụ “ca 3”.',
     _ =>
       query.isEquipment
           ? 'Bạn muốn đổi thiết bị, ngày hay ca?'

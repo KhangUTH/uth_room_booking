@@ -6,6 +6,7 @@ import '../controllers/incident_submission_cubit.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/platform/app_permissions.dart';
+import '../../../shared/widgets/animated_status_label.dart';
 import '../../../theme/app_colors.dart';
 import '../../auth/models/user_role.dart';
 import '../../booking/data/sample_booking_data.dart';
@@ -377,22 +378,23 @@ class _IncidentReportFormState extends State<IncidentReportForm> {
                 ),
               ],
               const SizedBox(height: 16),
-              FilledButton.icon(
-                onPressed: _pickingPhotos || _submitting || widget.offline
-                    ? null
-                    : _submit,
-                icon: const Icon(Icons.send_outlined, size: 18),
-                label: Text(_submitting ? 'Đang gửi…' : 'Gửi báo cáo'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
-                  disabledBackgroundColor: _submitting
-                      ? AppColors.primary
-                      : null,
-                  disabledForegroundColor: _submitting ? Colors.white : null,
-                  minimumSize: const Size.fromHeight(46),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: FilledButton.icon(
+                  onPressed: _pickingPhotos || _submitting || widget.offline
+                      ? null
+                      : _submit,
+                  icon: const Icon(Icons.send_outlined, size: 18),
+                  label: _submitting
+                      ? const AnimatedStatusLabel('Đang gửi')
+                      : const Text('Gửi báo cáo'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size.fromHeight(46),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
                   ),
                 ),
               ),

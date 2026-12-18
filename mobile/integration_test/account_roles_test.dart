@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:integration_test/integration_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uth_room_booking/core/router/app_route.dart';
@@ -13,6 +14,7 @@ import 'package:uth_room_booking/features/auth/widgets/technician_login_sheet.da
 import 'package:uth_room_booking/features/booking/data/booking_store.dart';
 import 'package:uth_room_booking/features/booking/models/booking.dart';
 import 'package:uth_room_booking/features/booking/presentation/schedule_view.dart';
+import 'package:uth_room_booking/features/booking/widgets/booking_confirmation_sheet.dart';
 import 'package:uth_room_booking/features/booking/widgets/booking_history_card.dart';
 import 'package:uth_room_booking/features/incident_report/presentation/incident_report_view.dart';
 import 'package:uth_room_booking/features/profile/presentation/profile_view.dart';
@@ -29,6 +31,40 @@ const _supaKey = String.fromEnvironment('TEST_SUPABASE_PUBLISHABLE_KEY');
 const _adminEmail = String.fromEnvironment('TEST_ADMIN_EMAIL');
 const _adminPassword = String.fromEnvironment('TEST_ADMIN_PASSWORD');
 const _allowTestWrites = bool.fromEnvironment('TEST_ALLOW_WRITES');
+
+class _ModelOutageClient extends http.BaseClient {
+  final _delegate = http.Client();
+  int failedCalls = 0;
+  bool modelsDown = false;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    if (request.url.path.endsWith('/functions/v1/classify-uth-chat')) {
+      if (!modelsDown) {
+        return http.StreamedResponse(
+          Stream.value('{"intent":"university_overview"}'.codeUnits),
+          200,
+          request: request,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      failedCalls++;
+      return http.StreamedResponse(
+        Stream.value(
+          '{"error":"gemini_unavailable","retryAfterSeconds":8}'.codeUnits,
+        ),
+        503,
+        request: request,
+        headers: {'content-type': 'application/json', 'retry-after': '8'},
+      );
+    }
+    return _delegate.send(request);
+  }
+
+  @override
+  void close() => _delegate.close();
+}
+
 const _liveAccounts = <_Account>[
   (
     role: UserRole.student,
@@ -80,20 +116,27 @@ void main() {
   });
 
   testWidgets(
-    'Supabase: đăng nhập thật theo ba vai trò và mở các tab chính',
+    'Supabase thử nghiệm: tra cứu theo ba vai trò khi toàn bộ model AI lỗi',
     (tester) async {
-      final client = SupabaseClient(_supaUrl, _supaKey);
+      final transport = _ModelOutageClient();
+      final client = SupabaseClient(_supaUrl, _supaKey, httpClient: transport);
       try {
         await _exerciseRoles(
           tester,
           LoginPage(supabase: client),
           _liveAccounts,
           client: client,
+          outage: transport,
         );
         expect(client.auth.currentSession, isNull);
+        expect(
+          transport.failedCalls,
+          greaterThanOrEqualTo(_liveAccounts.length),
+        );
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
         await client.dispose();
+        transport.close();
       }
     },
     skip:
@@ -328,6 +371,7 @@ Future<void> _exerciseRoles(
   LoginPage login,
   List<_Account> accounts, {
   SupabaseClient? client,
+  _ModelOutageClient? outage,
 }) async {
   await _mountLogin(tester, login, client);
 
@@ -335,6 +379,67 @@ Future<void> _exerciseRoles(
     await _signIn(tester, account);
     final shell = tester.widget<MainShell>(find.byType(MainShell));
     expect(shell.role, account.role);
+
+    if (client != null) {
+      await _tap(tester, find.byTooltip('Mở UTH AI'));
+      final chat = find.byType(ChatScreen);
+      final controller = tester.widget<ChatScreen>(chat).controller;
+      Future<ChatReply> ask(String question) async {
+        await tester.enterText(
+          find.descendant(of: chat, matching: find.byType(TextField)),
+          question,
+        );
+        await _tap(tester, find.byTooltip('Gửi câu hỏi'));
+        await _waitFor(tester, find.byTooltip('Gửi câu hỏi'));
+        return controller.messages.last.reply!;
+      }
+
+      outage?.modelsDown = false;
+      await ask('Hãy giới thiệu về trường UTH');
+      outage?.modelsDown = true;
+      await ask('Trường UTH được thành lập năm nào?');
+      final contact = await ask('Liên hệ tuyển sinh UTH');
+      expect(contact.sources.single.url.host, 'erp.ut.edu.vn');
+
+      if (account.role == UserRole.student) {
+        final clarification = await ask(
+          'Ngày mai nhóm mình có 15 người, còn phòng máy nào trống?',
+        );
+        expect(clarification.text, contains('ca 3'));
+        final result = await ask('Còn ca 3?');
+        final now = BookingStore.campusNow;
+        final day = DateTime(now.year, now.month, now.day + 1);
+        expect(result.roomSearch?.date, day);
+        expect(result.roomSearch?.people, 15);
+        expect(result.roomSearch?.shift, RoomSearchShift.ca3);
+        final busy = await shell.bookingStore!.busySlots(day);
+        expect(
+          result.availableAssets,
+          isNotEmpty,
+          reason:
+              'Chuẩn bị một phòng máy trống ca 3 ngày mai cho nhóm 15 người.',
+        );
+        final selected = result.availableAssets.first;
+        expect(busy, isNot(contains(selected.slot)));
+        expect(selected.asset.capacity, greaterThanOrEqualTo(15));
+        await _tap(tester, find.text('Mở ca trong Lịch').first);
+        await _dismissBookingHint(tester);
+        final confirmation = find.byType(BookingConfirmationSheet);
+        await _waitFor(tester, confirmation);
+        final view = tester.widget<BookingConfirmationSheet>(confirmation);
+        expect(view.asset.bookingKey, selected.asset.bookingKey);
+        expect(view.initialStudentCount, 15);
+        expect(view.slot, (
+          date: day,
+          asset: selected.asset.bookingKey,
+          index: 2,
+        ));
+        Navigator.of(tester.element(confirmation)).pop();
+        await tester.pumpAndSettle();
+      } else {
+        await _tap(tester, find.byTooltip('Back'));
+      }
+    }
 
     if (client == null && account.role == UserRole.student) {
       await _tap(tester, find.byTooltip('Mở UTH AI'));
@@ -351,7 +456,7 @@ Future<void> _exerciseRoles(
       await tester.tap(find.byTooltip('Gửi câu hỏi'));
       await tester.pump();
       await _waitFor(tester, find.byTooltip('Gửi câu hỏi'));
-      final schedule = controller.messages.single.reply;
+      final schedule = controller.messages.last.reply;
       expect(schedule?.type, ChatReplyType.schedule);
       expect(schedule?.text, contains(day));
       await _tap(tester, find.byTooltip('Back'));

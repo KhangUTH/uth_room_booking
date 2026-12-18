@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import '../../../core/text/vietnamese_text.dart';
 import '../../booking/models/booking.dart';
+import '../../incident_report/models/incident_report.dart';
 import 'booking_asset_mention.dart';
 
 enum RoomSearchShift { all, morning, afternoon, ca1, ca2, ca3, ca4 }
@@ -33,6 +34,14 @@ enum ChatTopic {
 
 typedef ChatSource = ({String title, Uri url});
 
+typedef ChatReportStatus = ({
+  int number,
+  String title,
+  IncidentStatus status,
+  String asset,
+  DateTime submittedAt,
+});
+
 class AvailabilitySearch {
   const AvailabilitySearch({
     this.date,
@@ -51,7 +60,11 @@ class AvailabilitySearch {
   final String? assetName;
 }
 
-typedef ChatAvailabilitySlot = ({BookingSlot slot, bool isEquipment});
+typedef ChatAvailabilitySlot = ({
+  BookingSlot slot,
+  bool isEquipment,
+  int? studentCount,
+});
 
 typedef ChatRoom = ({
   String name,
@@ -88,6 +101,7 @@ class ChatReply {
     this.needsBookingSelection = false,
     this.scheduleDay,
     this.reportNumbers = const [],
+    this.reportStatus,
     this.campusNumber,
     this.catalogYear,
   });
@@ -105,6 +119,7 @@ class ChatReply {
   final bool needsBookingSelection;
   final DateTime? scheduleDay;
   final List<int> reportNumbers;
+  final ChatReportStatus? reportStatus;
   final int? campusNumber;
   final int? catalogYear;
 }

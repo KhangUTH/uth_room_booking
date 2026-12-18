@@ -12,10 +12,12 @@ void main() {
   ) async {
     const channel = MethodChannel('plugin.csdcorp.com/speech_to_text');
     final calls = <String>[];
+    var permitted = false;
     final messenger = tester.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call.method);
       return switch (call.method) {
+        'has_permission' => permitted,
         'initialize' || 'listen' => true,
         _ => null,
       };
@@ -67,6 +69,7 @@ void main() {
         ),
       ),
     );
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Nhập bằng giọng nói'));
     await tester.pumpAndSettle();
     expect(find.text('Giữ để nói'), findsOneWidget);
@@ -84,6 +87,19 @@ void main() {
     expect(find.byTooltip('Đóng bảng micro'), findsOneWidget);
     expect(calls, isEmpty);
 
+    final deniedGesture = await tester.startGesture(
+      tester.getCenter(find.byIcon(Icons.mic_rounded)),
+    );
+    await tester.pump();
+    expect(calls, ['has_permission']);
+    expect(
+      find.text('Hãy cấp quyền micro và nhận dạng giọng nói trong Cài đặt.'),
+      findsOneWidget,
+    );
+    await deniedGesture.up();
+    await tester.pump();
+    permitted = true;
+
     final gesture = await tester.startGesture(
       tester.getCenter(find.byIcon(Icons.mic_rounded)),
     );
@@ -94,12 +110,20 @@ void main() {
     await platformEvent('notifyStatus', 'listening');
     await platformEvent('soundLevelChange', 1.0);
     expect(find.text('Đang nghe · Thả để gửi'), findsOneWidget);
+    final waves = find.ancestor(
+      of: find.byIcon(Icons.mic_rounded),
+      matching: find.byWidgetPredicate(
+        (widget) => widget is CustomPaint && widget.painter != null,
+      ),
+    );
+    expect(waves, findsOneWidget);
     await recognize('Mai mình có', isFinal: false);
     expect(find.text('Mai mình có'), findsOneWidget);
     expect(sent, isEmpty);
 
     await gesture.up();
     await tester.pump();
+    expect(waves, findsNothing);
     expect(calls, isNot(contains('stop')));
     await tester.pump(const Duration(milliseconds: 180));
     expect(calls, contains('stop'));

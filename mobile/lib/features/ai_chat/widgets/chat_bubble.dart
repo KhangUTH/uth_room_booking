@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../theme/app_colors.dart';
 import 'chat_avatar.dart';
+import 'chat_surface.dart';
 
 class ChatBubble extends StatelessWidget {
   const ChatBubble({
@@ -11,15 +12,67 @@ class ChatBubble extends StatelessWidget {
     required this.child,
     this.user = false,
     this.onLongPressStart,
+    this.onTap,
+    this.footer,
+    this.below,
+    this.onTapOutside,
   });
 
   final Widget child;
   final bool user;
   final GestureLongPressStartCallback? onLongPressStart;
+  final VoidCallback? onTap;
+  final Widget? footer;
+  final Widget? below;
+  final TapRegionCallback? onTapOutside;
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final surface = TapRegion(
+      onTapOutside: onTapOutside,
+      child: Stack(
+        fit: below == null ? StackFit.loose : StackFit.passthrough,
+        alignment: AlignmentDirectional.bottomEnd,
+        children: [
+          Padding(
+            padding: EdgeInsets.only(bottom: footer == null ? 0 : 26),
+            child: GestureDetector(
+              onTap: onTap,
+              onLongPressStart: onLongPressStart,
+              child: Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: user ? 14 : 16,
+                  vertical: user ? 10 : 14,
+                ),
+                decoration: BoxDecoration(
+                  gradient: user ? ChatSurface.primary : ChatSurface.ai,
+                  border: Border.all(
+                    color: user
+                        ? const Color(0xFF0A6F72)
+                        : ChatSurface.aiBorder,
+                  ),
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: DefaultTextStyle.merge(
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: user ? Colors.white : ChatSurface.ink,
+                  ),
+                  child: child,
+                ),
+              ),
+            ),
+          ),
+          if (footer != null)
+            Align(
+              alignment: AlignmentDirectional.bottomEnd,
+              widthFactor: 1,
+              heightFactor: 1,
+              child: footer,
+            ),
+        ],
+      ),
+    );
     return Align(
       alignment: user
           ? AlignmentDirectional.centerEnd
@@ -39,36 +92,19 @@ class ChatBubble extends StatelessWidget {
           children: [
             if (!user) const UthAiAvatar(size: 26),
             Flexible(
-              child: GestureDetector(
-                onLongPressStart: onLongPressStart,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: user ? AppColors.chatPrimary : Colors.white,
-                    border: user
-                        ? null
-                        : Border.all(
-                            color: AppColors.chatPrimary.withValues(alpha: .24),
-                          ),
-                    borderRadius: BorderRadiusDirectional.only(
-                      topStart: const Radius.circular(16),
-                      topEnd: const Radius.circular(16),
-                      bottomStart: Radius.circular(user ? 16 : 4),
-                      bottomEnd: Radius.circular(user ? 4 : 16),
+              child: below == null
+                  ? surface
+                  : IntrinsicWidth(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: 2,
+                        children: [
+                          surface,
+                          // The bubble defines the width. Suggestions wrap within it.
+                          SizedBox(width: 0, child: below),
+                        ],
+                      ),
                     ),
-                  ),
-                  child: DefaultTextStyle.merge(
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: user ? colors.onPrimary : colors.onSurface,
-                    ),
-                    child: child,
-                  ),
-                ),
-              ),
             ),
           ],
         ),

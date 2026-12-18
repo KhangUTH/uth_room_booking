@@ -12,11 +12,13 @@ class ChatVoiceInput {
     required this.onError,
     required this.onListening,
     required this.onTranscript,
+    this.onSoundLevel,
   });
 
   final void Function(String) onError;
   final void Function() onListening;
   final void Function(String, bool) onTranscript;
+  final void Function(double)? onSoundLevel;
   final _speech = SpeechToText();
   Future<bool>? _starting;
   Completer<void>? _finalResult;
@@ -76,20 +78,19 @@ class ChatVoiceInput {
   Future<bool> _listen(int request) async {
     bool canStart() => !_disposed && !_released && request == _request;
     try {
+      final permitted = await _speech.hasPermission;
+      if (!canStart()) return false;
+      if (!permitted) {
+        onError('Hãy cấp quyền micro và nhận dạng giọng nói trong Cài đặt.');
+        return false;
+      }
       final available = await _speech.initialize(
         finalTimeout: Duration.zero,
         options: [SpeechToText.androidNoBluetooth],
       );
       if (!canStart()) return false;
       if (!available) {
-        final permitted = await _speech.hasPermission;
-        if (canStart()) {
-          onError(
-            permitted
-                ? 'Dịch vụ nhận dạng giọng nói trên thiết bị chưa sẵn sàng.'
-                : 'Hãy cấp quyền micro và nhận dạng giọng nói trong cài đặt.',
-          );
-        }
+        onError('Dịch vụ nhận dạng giọng nói trên thiết bị chưa sẵn sàng.');
         return false;
       }
 
@@ -127,7 +128,10 @@ class ChatVoiceInput {
           pauseFor: const Duration(seconds: 5),
           partialResults: true,
         ),
-        onSoundLevelChange: (_) => notifyListening(),
+        onSoundLevelChange: (level) {
+          notifyListening();
+          if (canStart() && !completed.isCompleted) onSoundLevel?.call(level);
+        },
         onResult: (result) {
           if (_disposed || request != _request) return;
           notifyListening();

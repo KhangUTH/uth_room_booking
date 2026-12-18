@@ -21,6 +21,13 @@ class TechnicianPanel extends StatelessWidget {
       side: BorderSide(color: featured ? AppColors.primary : _line),
     ),
     clipBehavior: Clip.antiAlias,
-    child: child,
+    child: featured
+        ? Ink(
+            decoration: const BoxDecoration(
+              gradient: AppColors.primaryGradient,
+            ),
+            child: child,
+          )
+        : child,
   );
 }

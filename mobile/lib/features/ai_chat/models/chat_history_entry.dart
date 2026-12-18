@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import '../../booking/models/booking.dart';
+import '../../incident_report/models/incident_report.dart';
 import 'chat_history_privacy.dart';
 import 'chat_message.dart';
 
@@ -97,6 +98,14 @@ abstract final class ChatHistoryEntry {
     if (reply.scheduleDay case final day?)
       'day': day.toIso8601String().split('T').first,
     if (reply.reportNumbers.isNotEmpty) 'reports': reply.reportNumbers,
+    if (reply.reportStatus case final report?)
+      'reportStatus': {
+        'number': report.number,
+        'title': report.title,
+        'status': report.status.name,
+        'asset': report.asset,
+        'submittedAt': report.submittedAt.toIso8601String(),
+      },
     'campus': ?reply.campusNumber,
     'catalogYear': ?reply.catalogYear,
     if (reply.sources.isNotEmpty)
@@ -135,6 +144,7 @@ abstract final class ChatHistoryEntry {
         data['reports'],
         legacyText: data['text'] as String?,
       ),
+      reportStatus: _reportStatusFromJson(data['reportStatus']),
       campusNumber: data['campus'] as int?,
       catalogYear: data['catalogYear'] as int?,
       sources: [
@@ -150,6 +160,29 @@ abstract final class ChatHistoryEntry {
       ],
       roomSearch: _searchFromJson(data['search']),
     );
+  }
+
+  static ChatReportStatus? _reportStatusFromJson(Object? value) {
+    if (value case {
+      'number': final int number,
+      'title': final String title,
+      'status': final String statusName,
+      'asset': final String asset,
+      'submittedAt': final String submittedAtText,
+    }) {
+      final status = IncidentStatus.values.asNameMap()[statusName];
+      final submittedAt = DateTime.tryParse(submittedAtText);
+      if (number > 0 && status != null && submittedAt != null) {
+        return (
+          number: number,
+          title: title,
+          status: status,
+          asset: asset,
+          submittedAt: submittedAt,
+        );
+      }
+    }
+    return null;
   }
 
   static List<int> _reportNumbers(Object? value, {String? legacyText}) {

@@ -7,11 +7,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:uth_room_booking/core/router/app_route.dart';
 import 'package:uth_room_booking/core/router/app_router.dart';
 import 'package:uth_room_booking/core/realtime/foreground_realtime_refresh.dart';
 import 'package:uth_room_booking/features/auth/models/user_role.dart';
+import 'package:uth_room_booking/features/ai_chat/data/gemini_chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/presentation/chat_screen.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_room_suggestions.dart';
 import 'package:uth_room_booking/features/booking/controllers/booking_controller.dart';
 import 'package:uth_room_booking/features/booking/data/asset_catalog.dart';
 import 'package:uth_room_booking/features/booking/data/booking_store.dart';
@@ -19,6 +23,7 @@ import 'package:uth_room_booking/features/booking/data/sample_booking_data.dart'
 import 'package:uth_room_booking/features/booking/models/booking.dart';
 import 'package:uth_room_booking/features/booking/presentation/schedule_view.dart';
 import 'package:uth_room_booking/features/booking/widgets/booking_calendar.dart';
+import 'package:uth_room_booking/features/booking/widgets/booking_confirmation_sheet.dart';
 import 'package:uth_room_booking/features/notifications/data/notice_store.dart';
 import 'package:uth_room_booking/features/notifications/presentation/notifications_view.dart';
 import 'package:uth_room_booking/features/profile/presentation/app_permissions_page.dart';
@@ -990,6 +995,165 @@ void main() {
       }
     }
   });
+  testWidgets(
+    'giữ ngày và nhóm khi model lỗi rồi mở xác nhận đúng phòng ca 3',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'booking_usage_notice_v1.student.test-user': true,
+      });
+      await useMobileScreen(tester);
+      final tomorrow = DateUtils.dateOnly(
+        BookingStore.campusNow.add(const Duration(days: 1)),
+      );
+      var modelsDown = false;
+      var calls = 0;
+      final client = (await tester.runAsync(
+        () async => SupabaseClient(
+          'https://example.supabase.co',
+          'test-key',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          httpClient: MockClient((request) async {
+            expect(request.url.path, '/functions/v1/classify-uth-chat');
+            calls++;
+            return http.Response(
+              modelsDown
+                  ? '{"error":"gemini_unavailable"}'
+                  : '{"intent":"university_overview"}',
+              modelsDown ? 503 : 200,
+              request: request,
+              headers: {'content-type': 'application/json'},
+            );
+          }),
+        ),
+      ))!;
+      addTearDown(() => tester.runAsync(client.dispose));
+      final room = sampleBookingRooms.first;
+      final occupied = sampleBookingRooms.last;
+      final store = _ScheduleStore(client, captureTopics: true)
+        ..loadSlots = () async => {
+          (date: tomorrow, asset: occupied.bookingKey, index: 2),
+        };
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MainShell(
+            name: 'Sinh viên',
+            id: 'test-user',
+            bookingStore: store,
+            connectChat: (local) => GeminiChatRepository(client, local),
+            loadCatalog: () async => (
+              rooms: [room, occupied],
+              equipment: <BookingAsset>[],
+              roomsUnavailableToTeachers: <String>{},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Mở UTH AI'));
+      await tester.pumpAndSettle();
+      final chat = tester
+          .widget<ChatScreen>(find.byType(ChatScreen))
+          .controller;
+      Future<void> ask(String question) async {
+        await tester.runAsync(() async {
+          chat.send(question);
+          while (chat.isLoading) {
+            await Future<void>.delayed(Duration.zero);
+          }
+        });
+        await tester.pumpAndSettle();
+      }
+
+      await ask('Hãy giới thiệu về trường UTH');
+      expect(calls, 1);
+      modelsDown = true;
+      await ask('Lien he tuyen sinh UTH');
+      expect(calls, 2);
+      expect(
+        chat.messages.last.reply?.sources.single.url.host,
+        'erp.ut.edu.vn',
+      );
+      await ask('Ngày mai nhóm mình có 15 người, còn phòng máy nào trống?');
+      expect(chat.messages.last.reply?.text, contains('ca 3'));
+      await ask('Còn ca 3?');
+      final reply = chat.messages.last.reply!;
+      expect(reply.roomSearch?.people, 15);
+      expect(reply.availableAssets.single.slot, (
+        date: tomorrow,
+        asset: room.bookingKey,
+        index: 2,
+      ));
+      expect(calls, 2);
+      final open = find.text('Mở ca trong Lịch');
+      await tester.ensureVisible(open);
+      await tester.tap(open);
+      await tester.pumpAndSettle();
+      final notice = find.text('Đã hiểu');
+      if (notice.evaluate().isNotEmpty) {
+        await tester.tap(notice);
+        await tester.pumpAndSettle();
+      }
+      final confirmationFinder = find.byType(BookingConfirmationSheet);
+      expect(
+        confirmationFinder,
+        findsOneWidget,
+        reason:
+            'Đã tải lịch ${store.calls} lần. Màn Lịch: '
+            '${find.byType(ScheduleView).evaluate().length}',
+      );
+      final confirmation = tester.widget<BookingConfirmationSheet>(
+        confirmationFinder,
+      );
+      expect(confirmation.asset.bookingKey, room.bookingKey);
+      expect(confirmation.slot, reply.availableAssets.single.slot);
+      expect(confirmation.initialStudentCount, 15);
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '15'))
+            .selected,
+        isTrue,
+      );
+
+      for (final count in [18, 16, 23]) {
+        Navigator.of(tester.element(confirmationFinder)).pop();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Trang chủ'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Mở UTH AI'));
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<ChatRoomSuggestions>(
+                find.byType(ChatRoomSuggestions).first,
+              )
+              .animate,
+          isFalse,
+        );
+        await ask('Nhóm mình có $count người');
+        final result = chat.messages.last.reply!;
+        expect(result.roomSearch?.people, count);
+        expect(
+          result.availableAssets.single.slot,
+          reply.availableAssets.single.slot,
+        );
+        final next = find.text('Mở ca trong Lịch').first;
+        await tester.ensureVisible(next);
+        await tester.tap(next);
+        await tester.pumpAndSettle();
+        final sheet = tester.widget<BookingConfirmationSheet>(
+          confirmationFinder,
+        );
+        expect(sheet.slot, reply.availableAssets.single.slot);
+        expect(sheet.initialStudentCount, count);
+        final field = find.descendant(
+          of: confirmationFinder,
+          matching: find.byType(TextFormField),
+        );
+        expect(field, findsOneWidget);
+        expect(tester.widget<TextFormField>(field).initialValue, '$count');
+      }
+    },
+  );
 }
 
 class _PushTestNoticeStore extends NoticeStore {

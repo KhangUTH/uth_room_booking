@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' as ui;
 
@@ -18,6 +19,7 @@ import 'package:uth_room_booking/features/incident_report/widgets/incident_repor
 import 'package:uth_room_booking/features/technician/data/demo_incident_queue.dart';
 import 'package:uth_room_booking/features/technician/widgets/technician_task_card.dart';
 import 'package:uth_room_booking/shared/layouts/main_shell.dart';
+import 'package:uth_room_booking/shared/widgets/animated_status_label.dart';
 
 import 'support/widget_test_helpers.dart';
 
@@ -48,6 +50,7 @@ class _RetryReportStore extends IncidentReportStore {
   _RetryReportStore(SupabaseClient client) : super(client, 'test-user');
 
   final attempts = <String>[];
+  Completer<void>? pendingSubmit;
   StoredIncidentReport? stored;
 
   @override
@@ -60,6 +63,7 @@ class _RetryReportStore extends IncidentReportStore {
     void Function(bool)? onPhotoUploadChanged,
   }) async {
     attempts.add(submissionId);
+    await pendingSubmit?.future;
     if (attempts.length < 4) throw http.ClientException('Offline');
     return stored = (
       id: submissionId,
@@ -352,7 +356,19 @@ void main() {
       expect(find.text('Đã kết nối lại'), findsNothing);
       expect(store.attempts, isEmpty);
 
+      final pending = store.pendingSubmit = Completer<void>();
       await tester.tap(submit);
+      await tester.pump();
+      expect(find.byType(AnimatedStatusLabel), findsOneWidget);
+      expect(find.text('Đang gửi'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Đang gửi'))
+            .onPressed,
+        isNull,
+      );
+      pending.complete();
+      store.pendingSubmit = null;
       await tester.pumpAndSettle();
       final sendError = find.text('Không gửi được báo cáo. Vui lòng thử lại.');
       expect(offline, findsNothing);

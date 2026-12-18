@@ -28,7 +28,10 @@ class AppTheme {
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ),
+      ).copyWith(backgroundBuilder: primaryButtonBackground),
+    ),
+    filledButtonTheme: const FilledButtonThemeData(
+      style: ButtonStyle(backgroundBuilder: primaryButtonBackground),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(foregroundColor: AppColors.primary),
@@ -53,4 +56,30 @@ class AppTheme {
       ),
     ),
   );
+
+  static Widget primaryButtonBackground(
+    BuildContext context,
+    Set<WidgetState> states,
+    Widget? child,
+  ) {
+    if (states.contains(WidgetState.disabled)) return child!;
+    return Builder(
+      builder: (context) {
+        final shape =
+            context.findAncestorWidgetOfExactType<Material>()?.shape ??
+            const RoundedRectangleBorder(
+              borderRadius: BorderRadius.all(Radius.circular(14)),
+            );
+        return Ink(
+          decoration: ShapeDecoration(
+            gradient: AppColors.primaryGradient,
+            shape: shape is OutlinedBorder
+                ? shape.copyWith(side: BorderSide.none)
+                : shape,
+          ),
+          child: child,
+        );
+      },
+    );
+  }
 }

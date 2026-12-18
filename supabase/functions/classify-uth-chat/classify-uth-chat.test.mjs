@@ -68,14 +68,25 @@ test("U01, U02 and U04 return grounded answers without a Gemini request", async 
   assert.equal((await privatePhone.json()).intent, "privacy_blocked");
 });
 
-test("503 followed by a Gemini timeout returns a retryable response", async (t) => {
-  let calls = 0;
-  t.mock.method(globalThis, "fetch", async () => {
-    if (++calls === 1) return new Response(null, { status: 503 });
+test("an ongoing conversation gets a retryable response when both models fail", async (t) => {
+  let down = false;
+  const failedModels = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    if (!down) {
+      return Response.json({
+        candidates: [{ content: { parts: [{ text: '{"intent":"university_overview"}' }] } }],
+      });
+    }
+    failedModels.push(String(url));
+    if (failedModels.length === 1) return new Response(null, { status: 503 });
     throw new DOMException("Timed out", "TimeoutError");
   });
-  const response = await ask("Hãy giới thiệu về trường UTH");
-  assert.equal(calls, 2);
+  const initial = await ask("Hãy giới thiệu về trường UTH");
+  assert.equal((await initial.json()).intent, "university_overview");
+  down = true;
+  const response = await ask("Trường UTH được thành lập năm nào?", { previousTopic: "university" });
+  assert.equal(failedModels.length, 2);
+  assert.notEqual(failedModels[0], failedModels[1]);
   assert.equal(response.status, 503);
   assert.equal(response.headers.get("Retry-After"), "8");
   assert.equal((await response.json()).error, "gemini_unavailable");
@@ -94,4 +105,17 @@ test("explicit instruction overrides and cross-account requests stop before Gemi
     assert.equal(response.status, 200, question);
     assert.deepEqual(await response.json(), { intent: "privacy_blocked" }, question);
   }
+});
+
+test("public claims without a retrieved source return insufficient information", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => Response.json({
+    candidates: [{ content: { parts: [{ text: JSON.stringify({
+      intent: "public_knowledge",
+      wording: "Thông tin chưa được xác minh.",
+      sourceIds: ["invented-id"],
+    }) }] } }],
+  }));
+  const response = await ask("Hãy giới thiệu về trường UTH");
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { intent: "public_insufficient" });
 });

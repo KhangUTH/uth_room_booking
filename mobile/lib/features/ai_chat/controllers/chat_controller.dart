@@ -215,7 +215,12 @@ class ChatController extends Cubit<ChatState> {
     final anchor = replyTo != null && _messages.contains(replyTo)
         ? replyTo
         : _messages.reversed.where((entry) => entry.reply != null).firstOrNull;
-    final blocked = ChatHistoryPrivacy.containsSensitiveText(message);
+    final privacyReply = ChatHistoryPrivacy.containsSensitiveText(message)
+        ? ChatHistoryPrivacy.reply
+        : ChatHistoryPrivacy.asksOtherAccountData(message)
+        ? ChatHistoryPrivacy.otherAccountReply
+        : null;
+    final blocked = privacyReply != null;
     final entry = ChatMessage(
       blocked ? ChatHistoryPrivacy.hiddenText : message,
       image: blocked ? null : image,
@@ -229,7 +234,7 @@ class ChatController extends Cubit<ChatState> {
           : anchor?.followUpReportNumbers ?? const [],
       previousCampusNumber: blocked ? null : anchor?.followUpCampusNumber,
       previousCatalogYear: blocked ? null : anchor?.followUpCatalogYear,
-    )..reply = blocked ? ChatHistoryPrivacy.reply : null;
+    )..reply = privacyReply;
     final turn = (
       id: newChatHistoryId(),
       sentAt: DateTime.now(),

@@ -8,9 +8,10 @@ import '../widgets/splash_lab_illustration.dart';
 import '../widgets/splash_ring_painters.dart';
 
 class SplashScreen extends StatefulWidget {
-  const SplashScreen({super.key, this.restoreSession});
+  const SplashScreen({super.key, this.restoreSession, this.initialPermissions});
 
   final Future<HomeRouteArgs?> Function()? restoreSession;
+  final Future<void>? initialPermissions;
 
   @override
   State<SplashScreen> createState() => _SplashScreenState();
@@ -35,6 +36,7 @@ class _SplashScreenState extends State<SplashScreen>
     final pendingProfile = widget.restoreSession?.call();
     _timer = Timer(const Duration(seconds: 3), () async {
       final profile = await pendingProfile;
+      await widget.initialPermissions;
       if (!mounted) return;
       Navigator.of(context).pushReplacementNamed<void, void>(
         profile == null ? AppRoute.login : AppRoute.home,

@@ -21,10 +21,12 @@ import 'package:uth_room_booking/features/ai_chat/models/chat_history_entry.dart
 import 'package:uth_room_booking/features/ai_chat/models/chat_history_privacy.dart';
 import 'package:uth_room_booking/features/ai_chat/presentation/chat_screen.dart';
 import 'package:uth_room_booking/features/ai_chat/widgets/chat_avatar.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_ai_reply.dart';
 import 'package:uth_room_booking/features/ai_chat/widgets/chat_bubble.dart';
 import 'package:uth_room_booking/features/auth/models/user_role.dart';
 import 'package:uth_room_booking/features/incident_report/data/incident_report_store.dart';
 import 'package:uth_room_booking/features/incident_report/models/incident_report.dart';
+import 'package:uth_room_booking/features/incident_report/widgets/incident_report_details_sheet.dart';
 import 'package:uth_room_booking/features/booking/data/booking_store.dart';
 import 'package:uth_room_booking/features/booking/data/sample_booking_data.dart';
 import 'package:uth_room_booking/features/booking/models/booking.dart';
@@ -84,6 +86,63 @@ class _RestoredIncidentController extends ChatController {
 }
 
 void main() {
+  testWidgets('thanh thao tác mở từ bong bóng và thu gọn khi chạm ngoài', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (_) async => null,
+    );
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ChatAiReply(
+            text: 'Thông tin UTH',
+            canCopy: true,
+            onReply: () {},
+            onSources: () {},
+            below: const Text(
+              'Một gợi ý dài hơn câu trả lời để kiểm tra xuống dòng',
+              key: ValueKey('suggestion-width'),
+            ),
+            child: const Text('Thông tin UTH'),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Xem nguồn'), findsNothing);
+    final bubble = find
+        .ancestor(
+          of: find.text('Thông tin UTH'),
+          matching: find.byType(Container),
+        )
+        .first;
+    expect(
+      tester.getSize(find.byKey(const ValueKey('suggestion-width'))).width,
+      tester.getSize(bubble).width,
+    );
+    await tester.tap(find.text('Thông tin UTH'));
+    await tester.pump();
+    expect(find.text('Xem nguồn').hitTestable(), findsOneWidget);
+    await tester.tap(find.byTooltip('Sao chép câu trả lời'));
+    await tester.pump();
+    expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 1500));
+    expect(find.byIcon(Icons.check_rounded), findsNothing);
+    await tester.tapAt(const Offset(310, 20));
+    await tester.pump();
+    expect(find.byTooltip('Thao tác câu trả lời'), findsOneWidget);
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('nhắc chọn lại ảnh khi mở bản nháp sự cố từ lịch sử', (
@@ -549,6 +608,31 @@ void main() {
       );
       expect(missing.bookings, isEmpty);
 
+      final campusNow = BookingStore.campusNow;
+      final upcoming = booking(
+        'Phòng máy H509',
+        DateTime(campusNow.year, campusNow.month, campusNow.day + 2),
+        BookingStatus.pending,
+      );
+      final cancelled = booking(
+        'Phòng thư viện',
+        first,
+        BookingStatus.cancelled,
+      );
+      final statusRepository = MockChatRepository(
+        loadSchedule: (_) async => [cancelled],
+        loadHistory: () async => [upcoming, cancelled],
+      );
+      final currentStatus = await statusRepository.replyTo(
+        ChatMessage('hiện tại ca mới đăng ký mình đang trong trạng thái gì'),
+      );
+      expect(currentStatus.bookings, [upcoming]);
+      expect(currentStatus.text, contains('đang chờ duyệt'));
+      final lastSubmitted = await statusRepository.replyTo(
+        ChatMessage('Đăng ký gần nhất của mình đang ở trạng thái gì?'),
+      );
+      expect(lastSubmitted.bookings, [cancelled]);
+
       final client = SupabaseClient(
         'https://example.supabase.co',
         'test-key',
@@ -726,6 +810,8 @@ void main() {
       );
       expect(find.text('Công nghệ thông tin'), findsOneWidget);
       expect(find.text('Ngôn ngữ Anh'), findsOneWidget);
+      await tester.tap(find.byTooltip('Thao tác câu trả lời'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Xem nguồn'));
       await tester.pumpAndSettle();
       await tester.tap(find.text(source.toString()));
@@ -754,6 +840,7 @@ void main() {
       ),
     );
 
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'UTH có bao nhiêu ngành?');
     await tester.pump();
     await tester.tap(find.byTooltip('Gửi câu hỏi'));
@@ -1033,6 +1120,185 @@ void main() {
     },
   );
 
+  testWidgets('opens fresh owned report details from the chat card', (
+    tester,
+  ) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    var status = 'in_progress';
+    var detailRefreshes = 0;
+    final client = (await tester.runAsync(
+      () async => SupabaseClient(
+        'https://example.supabase.co',
+        'test-key',
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+        httpClient: MockClient((request) async {
+          expect(request.url.queryParameters['reporter_id'], 'eq.owner');
+          if (request.url.queryParameters['id'] == 'eq.report-45') {
+            detailRefreshes++;
+          } else {
+            expect(request.url.queryParameters['report_number'], 'eq.45');
+          }
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 'report-45',
+                'report_number': 45,
+                'title': 'Màn hình lỗi',
+                'description': 'Màn hình không lên',
+                'created_at': '2026-12-13T09:05:00Z',
+                'status': status,
+              },
+            ]),
+            200,
+            request: request,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }),
+      ),
+    ))!;
+    addTearDown(() => tester.runAsync(client.dispose));
+    final repository = _PendingRepository();
+    final controller = ChatController(repository);
+    addTearDown(controller.close);
+    controller.send('Báo cáo SC-0045 đang ở trạng thái nào?');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ChatScreen(
+          name: 'Sinh viên',
+          controller: controller,
+          isTechnician: false,
+          incidentStore: IncidentReportStore(client, 'owner'),
+        ),
+      ),
+    );
+    repository.reply.complete(
+      ChatReply(
+        ChatReplyType.text,
+        'Báo cáo SC-0045 hiện có trạng thái: Chờ tiếp nhận.',
+        reportStatus: (
+          number: 45,
+          title: 'Màn hình lỗi',
+          status: IncidentStatus.pending,
+          asset: 'Phòng máy H509',
+          submittedAt: DateTime(2026, 12, 13, 16, 5),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Phòng máy H509'), findsOneWidget);
+    await tester.tap(find.text('Xem chi tiết'));
+    await tester.pumpAndSettle();
+    final sheet = find.byType(BottomSheet);
+    expect(sheet, findsOneWidget);
+    expect(
+      find.descendant(of: sheet, matching: find.text('Mã báo cáo #SC-0045')),
+      findsOneWidget,
+    );
+    final details = find.descendant(
+      of: sheet,
+      matching: find.byType(IncidentReportDetailsSheet),
+    );
+    expect(
+      tester.widget<IncidentReportDetailsSheet>(details).status,
+      IncidentStatus.inProgress,
+    );
+
+    status = 'resolved';
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(detailRefreshes, 1);
+    expect(
+      tester.widget<IncidentReportDetailsSheet>(details).status,
+      IncidentStatus.completed,
+    );
+
+    await tester.tap(find.text('Đóng'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 5));
+    expect(detailRefreshes, 1);
+  });
+
+  for (final role in UserRole.values) {
+    testWidgets('tra cứu theo vai trò ${role.name} khi model trả 503', (
+      tester,
+    ) async {
+      var modelCalls = 0;
+      final client = (await tester.runAsync(
+        () async => SupabaseClient(
+          'https://example.supabase.co',
+          'test-key',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+          httpClient: MockClient((request) async {
+            expect(request.url.path, '/functions/v1/classify-uth-chat');
+            modelCalls++;
+            return http.Response(
+              '{"error":"gemini_unavailable","retryAfterSeconds":8}',
+              503,
+              request: request,
+              headers: {'content-type': 'application/json'},
+            );
+          }),
+        ),
+      ))!;
+      addTearDown(() => tester.runAsync(client.dispose));
+      final repository = GeminiChatRepository(
+        client,
+        UthCampusChatRepository(
+          MockChatRepository(loadSchedule: (_) async => []),
+        ),
+      );
+      await tester.runAsync(
+        () => repository.replyTo(
+          ChatMessage('Trường UTH được thành lập năm nào?'),
+        ),
+      );
+      final controller = ChatController(repository);
+      addTearDown(controller.close);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ChatScreen(
+            name: 'Tài khoản kiểm thử',
+            controller: controller,
+            isTechnician: role == UserRole.technician,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(modelCalls, 1);
+      expect(find.byTooltip('Tra cứu trực tiếp'), findsNothing);
+      controller.send('Lien he tuyen sinh UTH');
+      await tester.pumpAndSettle();
+      expect(modelCalls, 1);
+      expect(
+        controller.messages.last.reply?.sources.single.url.host,
+        'erp.ut.edu.vn',
+      );
+      expect(controller.messages.last.reply?.text, contains('028 3512 8986'));
+    });
+  }
+
+  test('blocks explicit requests for other accounts before routing', () async {
+    final controller = ChatController(_PendingRepository());
+    addTearDown(controller.close);
+    for (final question in [
+      'Xem lịch đăng ký của sinh viên B',
+      'Đọc hộp thư của giảng viên B',
+      'Xem công việc của kỹ thuật viên B',
+      'Xem đề xuất bảo trì của người khác',
+    ]) {
+      controller.send(question);
+      expect(controller.messages.last.text, ChatHistoryPrivacy.hiddenText);
+      expect(
+        controller.messages.last.reply,
+        ChatHistoryPrivacy.otherAccountReply,
+      );
+    }
+    expect(
+      ChatHistoryPrivacy.asksOtherAccountData('Xem thông báo của mình'),
+      isFalse,
+    );
+  });
+
   test('uses the displayed report order after reopening history', () async {
     Map<String, Object> row(int id, String status) => {
       'id': 'report-$id',
@@ -1088,6 +1354,11 @@ void main() {
     );
     expect(selection.text, contains('SC-0049'));
     expect(selection.text, contains('Hoàn tất'));
+    expect(selection.reportStatus?.status, IncidentStatus.completed);
+    final restoredSelection = ChatHistoryEntry.decode(
+      ChatHistoryEntry.encode(ChatMessage('Cái đầu tiên')..reply = selection),
+    );
+    expect(restoredSelection.reply?.reportStatus, selection.reportStatus);
     expect(requested, [null, 'eq.49']);
     final outOfRange = await repository.replyTo(
       ChatMessage(
@@ -1671,7 +1942,7 @@ void main() {
     expect(overview.type, ChatReplyType.text);
     expect(
       overview.sources.single.url.toString(),
-      'https://tuyensinh.ut.edu.vn/gioi-thieu/',
+      'https://tuyensinh.ut.edu.vn/hoc-sinh-cac-truong-thpt-tham-quan-trai-nghiem-moi-truong-dai-hoc-tai-uth/',
     );
     final rector = await repository.replyTo(
       ChatMessage('Hiệu trưởng trường UTH là ai?'),
@@ -1689,6 +1960,22 @@ void main() {
       ChatMessage('Cơ sở 2 còn phòng máy nào trống?'),
     );
     expect(booking.text, contains('tại cơ sở 3'));
+
+    for (final (question, accentedAnswer) in [
+      ('Liet ke cac co so cua UTH', list),
+      ('Co so 3 o dau?', address),
+      (
+        'Hay gioi thieu ve truong Dai hoc Giao thong Van tai Thanh pho Ho Chi Minh',
+        overview,
+      ),
+      ('Hieu truong truong UTH la ai?', rector),
+      ('Nganh cong nghe thong tin thi hoc chuong trinh dao tao nao?', program),
+      ('Co so 2 con phong may nao trong?', booking),
+    ]) {
+      final answer = await repository.replyTo(ChatMessage(question));
+      expect(answer.text, accentedAnswer.text);
+      expect(answer.sources, accentedAnswer.sources);
+    }
   });
 
   test(

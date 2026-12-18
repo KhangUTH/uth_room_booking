@@ -240,10 +240,15 @@ class LabHelpChatRepository implements ChatRepository {
     final row = rows.single;
     return ChatReply(
       ChatReplyType.text,
-      'Báo cáo ${reportCode(row.report.id)} · ${row.report.title}\n'
-      '${row.status.label}.\n\n'
-      'Xem chi tiết trong Báo cáo → Báo cáo của tôi.',
+      'Báo cáo ${reportCode(row.report.id)} hiện có trạng thái: ${row.status.label}.',
       reportNumbers: [row.report.id],
+      reportStatus: (
+        number: row.report.id,
+        title: row.report.title,
+        status: row.status,
+        asset: row.report.asset.trim(),
+        submittedAt: row.report.submittedAt,
+      ),
     );
   }
 

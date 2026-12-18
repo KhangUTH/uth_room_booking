@@ -32,6 +32,7 @@ abstract final class AppRouter {
     DemoIncidentQueue? incidentQueue,
     SupabaseClient? supabase,
     RememberedSessionStorage? sessionStorage,
+    Future<void>? initialPermissions,
   }) {
     if (settings.name == AppRoute.home &&
         supabase != null &&
@@ -44,6 +45,7 @@ abstract final class AppRouter {
     }
     final page = switch ((settings.name, settings.arguments)) {
       (AppRoute.splash, _) => SplashScreen(
+        initialPermissions: initialPermissions,
         restoreSession: supabase == null
             ? null
             : () => restoreRememberedLogin(supabase),

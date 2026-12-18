@@ -53,7 +53,7 @@ class TechnicianDashboard extends StatelessWidget {
             height: 32,
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: AppColors.appBar,
+                gradient: AppColors.appBarGradient,
                 borderRadius: BorderRadius.vertical(
                   bottom: Radius.circular(24),
                 ),

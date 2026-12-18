@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_entrance.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -10,6 +11,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uth_room_booking/core/router/app_router.dart';
 import 'package:uth_room_booking/features/ai_chat/data/mock_chat_repository.dart';
 import 'package:uth_room_booking/features/ai_chat/models/chat_message.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_welcome.dart';
 import 'package:uth_room_booking/features/auth/models/user_role.dart';
 import 'package:uth_room_booking/features/booking/controllers/booking_controller.dart';
 import 'package:uth_room_booking/features/booking/data/sample_booking_data.dart';
@@ -140,6 +142,38 @@ void main() {
     expect(reply.text, contains('đã hoàn tất'));
   });
 
+  testWidgets('lời chào, giới thiệu và gợi ý xuất hiện lần lượt', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ChatWelcome(name: 'An', onSend: (_) {}, isTechnician: false),
+        ),
+      ),
+    );
+    final cards = find.byType(ChatEntrance);
+    double opacity(int index) => tester
+        .widget<Opacity>(
+          find
+              .descendant(of: cards.at(index), matching: find.byType(Opacity))
+              .first,
+        )
+        .opacity;
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(opacity(0), greaterThan(0));
+    expect(opacity(1), 0);
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(opacity(1), greaterThan(0));
+    expect(opacity(2), 0);
+    await tester.pump(const Duration(milliseconds: 105));
+    expect(opacity(2), greaterThan(0));
+    expect(opacity(3), 0);
+    await tester.pump(const Duration(milliseconds: 90));
+    expect(opacity(2), greaterThan(opacity(3)));
+    expect(opacity(3), greaterThan(0));
+  });
+
   testWidgets('UTH AI giữ và mở lại cuộc trò chuyện từ lịch sử', (
     tester,
   ) async {
@@ -185,6 +219,8 @@ void main() {
     await tester.tap(find.text('Sao chép'));
     await tester.pumpAndSettle();
     expect(copied, 'Mai mình có ca nào không?');
+    await tester.tap(find.byTooltip('Thao tác câu trả lời'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Hỏi tiếp câu này'));
     await tester.pumpAndSettle();
     expect(find.byTooltip('Bỏ câu đang trả lời'), findsOneWidget);
@@ -218,9 +254,26 @@ void main() {
     final options = find.byTooltip('Tùy chọn hội thoại');
     await tester.tap(options);
     await tester.pumpAndSettle();
+    final composerEntrance = find.ancestor(
+      of: find.byType(TextField),
+      matching: find.byType(ChatEntrance),
+    );
+    final previousEntrance = tester.element(composerEntrance);
     await tester.tap(find.text('Cuộc trò chuyện mới'));
     await tester.pumpAndSettle();
+    expect(tester.element(composerEntrance), isNot(same(previousEntrance)));
+    final fade = find
+        .descendant(of: composerEntrance, matching: find.byType(Opacity))
+        .first;
+    expect(tester.widget<Opacity>(fade).opacity, 1);
     expect(find.text('Gợi ý nhanh'), findsOneWidget);
+    expect(
+      find.ancestor(
+        of: find.text('Chiều nay phòng máy nào còn trống?'),
+        matching: find.byType(ChatEntrance),
+      ),
+      findsOneWidget,
+    );
 
     await tester.tap(options);
     await tester.pumpAndSettle();
@@ -230,6 +283,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Hôm nay có ca không?'), findsOneWidget);
     expect(find.text('Mai mình có ca nào không?'), findsOneWidget);
+    await tester.tap(find.byTooltip('Thao tác câu trả lời').first);
+    await tester.pumpAndSettle();
     final repliesBefore = find.byTooltip('Sao chép câu trả lời');
     expect(repliesBefore, findsOneWidget);
     await tester.longPress(find.text('Hôm nay có ca không?'));
@@ -543,9 +598,34 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Phòng B1-201'));
     await tester.pumpAndSettle();
+    final studentCount = find.byType(TextFormField);
+    expect(find.text('ĐẶT PHÒNG MÁY'), findsOneWidget);
+    expect(find.text('Tòa B1 · Tầng 2'), findsOneWidget);
+    expect(find.text('50 máy'), findsNothing);
+    await tester.tap(find.widgetWithText(ChoiceChip, '15'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextFormField>(studentCount).controller!.text, '15');
+    await tester.tap(find.byTooltip('Tăng số người'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextFormField>(studentCount).controller!.text, '16');
+    expect(
+      tester
+          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Khác'))
+          .selected,
+      isTrue,
+    );
+    await tester.tap(find.byTooltip('Giảm số người'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '15')).selected,
+      isTrue,
+    );
     await tester.tap(find.text('Khác'));
     await tester.pumpAndSettle();
-    final studentCount = find.byType(TextFormField);
+    expect(
+      tester.widget<TextFormField>(studentCount).controller!.selection,
+      const TextSelection(baseOffset: 0, extentOffset: 2),
+    );
     await tester.enterText(studentCount, '9');
     await tester.tap(find.text('Đặt phòng'));
     await tester.pumpAndSettle();

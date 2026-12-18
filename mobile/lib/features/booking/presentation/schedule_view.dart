@@ -38,7 +38,12 @@ class ScheduleView extends StatefulWidget {
   });
 
   final BookingController bookings;
-  final ({BookingCategory category, int sequence, BookingSlot? slot})?
+  final ({
+    BookingCategory category,
+    int sequence,
+    BookingSlot? slot,
+    int? studentCount,
+  })?
   categoryRequest;
   final AssetCatalog? catalog;
   final Widget? catalogUnavailable;
@@ -80,6 +85,7 @@ class _ScheduleViewState extends State<ScheduleView> {
   ForegroundRealtimeRefresh? _historyRealtime;
   ForegroundRealtimeRefresh? _slotsRealtime;
   bool _checkingNotice = false;
+  int? _openedRequest;
 
   @override
   void initState() {
@@ -107,6 +113,7 @@ class _ScheduleViewState extends State<ScheduleView> {
         );
       } finally {
         _checkingNotice = false;
+        if (mounted) _openRequestedBooking();
       }
     });
   }
@@ -157,6 +164,7 @@ class _ScheduleViewState extends State<ScheduleView> {
       _refreshHistory(silent: _bookings.hasHistory, checkConnection: _isMine),
       if (!_isMine) _refreshSlots(silent: _slotsDay == _date),
     ]);
+    if (mounted) _openRequestedBooking();
   }
 
   Future<void> _refreshHistory({
@@ -202,13 +210,52 @@ class _ScheduleViewState extends State<ScheduleView> {
     } else if (changedCategory || catalogLoaded) {
       _watchSlots();
     }
-    if (widget.active && (changedSource || changedActivation)) {
+    if (widget.active &&
+        (changedSource ||
+            changedActivation ||
+            ((changedCategory || catalogLoaded) && request?.slot != null))) {
       _refresh();
     } else if (widget.active && changedCategory && _isMine) {
       _refreshHistory(silent: _bookings.hasHistory, checkConnection: true);
     } else if (widget.active && (changedCategory || catalogLoaded)) {
       _refreshSlots(silent: _slotsDay == _date);
     }
+  }
+
+  void _openRequestedBooking() {
+    final request = widget.categoryRequest;
+    final slot = request?.slot;
+    final catalog = widget.catalog;
+    if (request == null ||
+        slot == null ||
+        catalog == null ||
+        _openedRequest == request.sequence ||
+        !widget.active ||
+        _checkingNotice ||
+        _busy ||
+        _loadFailed ||
+        _refreshState.state.history.loading ||
+        _refreshState.state.history.failure != null ||
+        _slotsDay != slot.date ||
+        _date != slot.date ||
+        _slotIndex != slot.index ||
+        _category != request.category) {
+      return;
+    }
+    _openedRequest = request.sequence;
+    final asset = _bookings
+        .assetsFor(catalog, isRoom: request.category == BookingCategory.rooms)
+        .where((asset) => asset.bookingKey == slot.asset)
+        .firstOrNull;
+    if (asset == null ||
+        _bookings.hasStarted(slot.date, slot.index) ||
+        _bookings.statusFor(slot.date, asset, slot.index) != SlotStatus.free ||
+        (asset.capacity > 0 &&
+            _bookings.hasStudentRoomBooking(slot.date, slot.index))) {
+      _message('Ca đã chọn không còn trống. Bạn chọn ca khác nhé.');
+      return;
+    }
+    _openBooking(asset, initialStudentCount: request.studentCount);
   }
 
   void _chooseDate(DateTime date) {
@@ -224,7 +271,10 @@ class _ScheduleViewState extends State<ScheduleView> {
     }
   }
 
-  Future<void> _openBooking(BookingAsset asset) async {
+  Future<void> _openBooking(
+    BookingAsset asset, {
+    int? initialStudentCount,
+  }) async {
     if (_busy || _saving || _loadFailed) return;
     if (asset.capacity > 0 &&
         _bookings.hasStudentRoomBooking(_date, _slotIndex)) {
@@ -239,14 +289,14 @@ class _ScheduleViewState extends State<ScheduleView> {
       try {
         courses = await liveCourses;
       } catch (_) {
-        if (mounted) _message('Không tải được lớp học phần. Vui lòng thử lại.');
+        if (mounted) _message('Chưa tải được lớp học phần. Thử lại.');
         return;
       } finally {
         if (mounted) setState(() => _saving = false);
       }
       if (!mounted) return;
       if (courses.isEmpty) {
-        _message('Tài khoản chưa được phân công lớp học phần.');
+        _message('Bạn chưa được phân công lớp.');
         return;
       }
     }
@@ -256,6 +306,7 @@ class _ScheduleViewState extends State<ScheduleView> {
       asset: asset,
       role: _bookings.role,
       courses: courses,
+      initialStudentCount: initialStudentCount,
     );
     if (!mounted || selection == null) return;
     await _save(
@@ -265,12 +316,10 @@ class _ScheduleViewState extends State<ScheduleView> {
         section: selection.section,
         studentCount: selection.studentCount,
       ),
+      live ? 'Đã gửi · Chờ duyệt' : 'Đăng ký mẫu · Chờ duyệt',
       live
-          ? 'Đã gửi đăng ký. Trạng thái: Chờ duyệt.'
-          : 'Đã tạo đăng ký mẫu. Trạng thái: Chờ duyệt.',
-      live
-          ? 'Không thể đăng ký. Ca có thể đã được đặt hoặc đã bắt đầu.'
-          : 'Ca này hiện không thể đăng ký.',
+          ? 'Ca có thể đã có người đặt hoặc đã bắt đầu.'
+          : 'Không thể đăng ký ca này.',
     );
   }
 
@@ -358,7 +407,7 @@ class _ScheduleViewState extends State<ScheduleView> {
           height: 28,
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: AppColors.appBar,
+              gradient: AppColors.appBarGradient,
               borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
             ),
           ),
@@ -480,7 +529,7 @@ class _ScheduleViewState extends State<ScheduleView> {
     await _save(
       () => _bookings.cancelBooking(booking, bookingId),
       'Đã hủy đăng ký.',
-      'Không thể hủy. Đơn có thể đã đổi trạng thái.',
+      'Đơn có thể đã đổi trạng thái.',
     );
   }
 }

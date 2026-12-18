@@ -126,7 +126,12 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> {
   _ShellTab _selectedTab = _ShellTab.home;
-  ({BookingCategory category, int sequence, BookingSlot? slot})?
+  ({
+    BookingCategory category,
+    int sequence,
+    BookingSlot? slot,
+    int? studentCount,
+  })?
   _bookingCategoryRequest;
   final _readNotices = <int>{};
   final _savedNotices = <int>{};
@@ -258,6 +263,7 @@ class _MainShellState extends State<MainShell> {
     _ShellTab tab, {
     BookingCategory? bookingCategory,
     BookingSlot? slot,
+    int? studentCount,
   }) {
     if (tab == _ShellTab.work) _workController.refresh();
     FocusManager.instance.primaryFocus?.unfocus();
@@ -268,6 +274,7 @@ class _MainShellState extends State<MainShell> {
           category: bookingCategory,
           sequence: (_bookingCategoryRequest?.sequence ?? 0) + 1,
           slot: slot,
+          studentCount: studentCount,
         );
       }
       _showTechnicianAssets = false;
@@ -538,6 +545,7 @@ class _MainShellState extends State<MainShell> {
           controller: chat,
           isTechnician: _isTechnician,
           live: widget.connectChat != null,
+          incidentStore: _isTechnician ? null : widget.incidentStore,
         ),
       ),
     );
@@ -549,6 +557,7 @@ class _MainShellState extends State<MainShell> {
             ? BookingCategory.equipment
             : BookingCategory.rooms,
         slot: choice.slot,
+        studentCount: choice.studentCount,
       );
     }
     if (destination == ChatDestination.schedule) _openMySchedule();

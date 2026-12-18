@@ -53,42 +53,47 @@ class HomeActionCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: featured ? Colors.white24 : _paleTeal,
-                  borderRadius: BorderRadius.circular(12),
+        child: Ink(
+          decoration: BoxDecoration(
+            gradient: featured ? AppColors.primaryGradient : null,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: featured ? Colors.white24 : _paleTeal,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(
+                    icon,
+                    size: 21,
+                    color: featured ? Colors.white : AppColors.primary,
+                  ),
                 ),
-                child: Icon(
-                  icon,
-                  size: 21,
-                  color: featured ? Colors.white : AppColors.primary,
+                const SizedBox(height: 12),
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: AppTextSizes.action,
+                    fontWeight: FontWeight.w700,
+                    color: featured ? Colors.white : null,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                title,
-                style: TextStyle(
-                  fontSize: AppTextSizes.action,
-                  fontWeight: FontWeight.w700,
-                  color: featured ? Colors.white : null,
+                const SizedBox(height: 4),
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    fontSize: AppTextSizes.caption,
+                    color: featured ? Colors.white : _muted,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                subtitle,
-                style: TextStyle(
-                  fontSize: AppTextSizes.caption,
-                  color: featured ? Colors.white : _muted,
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

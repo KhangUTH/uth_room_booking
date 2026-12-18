@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../theme/app_colors.dart';
+
 import '../data/sample_devices.dart';
 
 class DeviceListPage extends StatelessWidget {
@@ -8,7 +10,14 @@ class DeviceListPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Danh sách thiết bị')),
+      appBar: AppBar(
+        backgroundColor: AppColors.appBar,
+        foregroundColor: Colors.white,
+        flexibleSpace: const DecoratedBox(
+          decoration: BoxDecoration(gradient: AppColors.appBarGradient),
+        ),
+        title: const Text('Danh sách thiết bị'),
+      ),
       body: ListView.separated(
         padding: const EdgeInsets.all(16),
         itemCount: sampleDevices.length,

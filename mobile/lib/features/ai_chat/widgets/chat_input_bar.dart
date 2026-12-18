@@ -4,7 +4,17 @@ import 'package:flutter/material.dart';
 
 import '../../../theme/app_colors.dart';
 import '../controllers/chat_voice_input.dart';
+import 'chat_entrance.dart';
 import 'chat_voice_sheet.dart';
+import 'chat_surface.dart';
+
+const _composerTextMuted = Color(0xFF4A6B6B);
+const _composerIcon = Color(0xFF006D6F);
+const _composerGradient = LinearGradient(
+  begin: Alignment.bottomLeft,
+  end: Alignment.topRight,
+  colors: [Color(0xFFFEFEFE), Color(0xFFEEF7FB)],
+);
 
 class ChatInputBar extends StatelessWidget {
   const ChatInputBar({
@@ -39,8 +49,9 @@ class ChatInputBar extends StatelessWidget {
       enableDrag: false,
       constraints: const BoxConstraints(maxWidth: double.infinity),
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
       ),
+      clipBehavior: Clip.antiAlias,
       backgroundColor: Colors.white,
       builder: (_) => const ChatVoiceSheet(),
     );
@@ -63,51 +74,109 @@ class ChatInputBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(28),
+      borderRadius: BorderRadius.circular(100),
       borderSide: BorderSide.none,
     );
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(top: BorderSide(color: AppColors.chatBorder)),
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final composer = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: _composerGradient,
+        border: Border.all(color: ChatSurface.aiBorder),
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x1A163D48),
+            offset: Offset(0, 8),
+            blurRadius: 24,
+          ),
+        ],
       ),
-      child: SafeArea(
-        top: false,
-        minimum: const EdgeInsets.fromLTRB(12, 12, 12, 14),
+      child: Padding(
+        padding: const EdgeInsets.all(8),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (replyPreview case final preview?)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Material(
-                  color: AppColors.chatTint,
-                  borderRadius: BorderRadius.circular(12),
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.only(start: 12),
-                    child: Row(
-                      spacing: 8,
-                      children: [
-                        const Icon(
-                          Icons.reply_rounded,
-                          size: 18,
-                          color: AppColors.chatPrimary,
-                        ),
-                        Expanded(
-                          child: Text(
-                            preview,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.bodySmall,
+              TweenAnimationBuilder<double>(
+                key: ValueKey(preview),
+                tween: Tween(begin: 0, end: 1),
+                duration: reduceMotion
+                    ? Duration.zero
+                    : const Duration(milliseconds: 300),
+                curve: Curves.easeOut,
+                builder: (context, value, child) => Opacity(
+                  opacity: value,
+                  child: Transform.translate(
+                    offset: Offset(0, 12 * (1 - value)),
+                    child: child,
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.fromSTEB(
+                        14,
+                        10,
+                        0,
+                        10,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              spacing: 2,
+                              children: [
+                                const Text(
+                                  'Trả lời UTH AI',
+                                  style: TextStyle(
+                                    color: _composerIcon,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                Text(
+                                  preview,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: _composerTextMuted,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                        IconButton(
-                          tooltip: 'Bỏ câu đang trả lời',
-                          icon: const Icon(Icons.close_rounded, size: 18),
-                          onPressed: onClearReply,
-                        ),
-                      ],
+                          IconButton(
+                            tooltip: 'Bỏ câu đang trả lời',
+                            onPressed: onClearReply,
+                            constraints: const BoxConstraints.tightFor(
+                              width: 44,
+                              height: 44,
+                            ),
+                            style: IconButton.styleFrom(
+                              fixedSize: const Size.square(44),
+                              minimumSize: const Size.square(44),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            padding: EdgeInsets.zero,
+                            visualDensity: VisualDensity.standard,
+                            icon: const CircleAvatar(
+                              radius: 12,
+                              backgroundColor: Color(0xFFE0F1EF),
+                              foregroundColor: Color(0xFF163D48),
+                              child: Icon(Icons.close_rounded, size: 16),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -123,21 +192,37 @@ class ChatInputBar extends StatelessWidget {
                 Expanded(
                   child: TextField(
                     controller: input,
+                    style: const TextStyle(color: ChatSurface.ink),
                     focusNode: focusNode,
                     minLines: 1,
                     maxLines: 4,
                     maxLength: 500,
                     decoration: InputDecoration(
-                      hintText: 'Hỏi UTH AI…',
-                      hintStyle: const TextStyle(color: AppColors.textMuted),
+                      hintText: replyPreview == null
+                          ? 'Hỏi UTH AI…'
+                          : 'Hỏi tiếp về câu này…',
+                      hintStyle: const TextStyle(
+                        color: _composerTextMuted,
+                        fontSize: 14,
+                      ),
+                      hintMaxLines: 1,
                       counterText: '',
                       filled: true,
-                      fillColor: AppColors.feedbackBackground,
+                      fillColor: const Color(0xFFE8F4F4),
+                      constraints: const BoxConstraints(minHeight: 48),
+                      prefixIconConstraints: const BoxConstraints.tightFor(
+                        width: 48,
+                        height: 48,
+                      ),
+                      suffixIconConstraints: const BoxConstraints.tightFor(
+                        width: 48,
+                        height: 48,
+                      ),
                       contentPadding: EdgeInsetsDirectional.fromSTEB(
                         onPickPhoto == null ? 16 : 0,
-                        11,
+                        10,
                         0,
-                        11,
+                        10,
                       ),
                       border: border,
                       enabledBorder: border,
@@ -150,11 +235,11 @@ class ChatInputBar extends StatelessWidget {
                               tooltip: 'Thêm ảnh',
                               onPressed: onPickPhoto,
                               icon: const Icon(Icons.add_rounded, size: 19),
-                              color: AppColors.chatPrimary,
+                              color: _composerIcon,
                             ),
                       suffixIcon: IconButton(
                         tooltip: 'Nhập bằng giọng nói',
-                        color: AppColors.chatPrimary,
+                        color: _composerIcon,
                         onPressed: onStop == null
                             ? () => _showVoice(context)
                             : null,
@@ -166,45 +251,80 @@ class ChatInputBar extends StatelessWidget {
                 const SizedBox(width: 8),
                 ValueListenableBuilder(
                   valueListenable: input,
-                  builder: (context, value, _) => IconButton.filled(
-                    tooltip: onStop == null ? 'Gửi câu hỏi' : 'Dừng trả lời',
-                    style: IconButton.styleFrom(
-                      minimumSize: const Size.square(44),
-                      shape: const CircleBorder(),
-                      backgroundColor: AppColors.chatPrimary,
-                      foregroundColor: Colors.white,
-                      disabledBackgroundColor: AppColors.chatPrimary,
-                      disabledForegroundColor: Colors.white,
+                  builder: (context, value, _) => DecoratedBox(
+                    decoration: const BoxDecoration(
+                      gradient: ChatSurface.primary,
+                      shape: BoxShape.circle,
                     ),
-                    onPressed:
-                        onStop ??
-                        (value.text.trim().isEmpty && image == null
-                            ? null
-                            : () => onSend(value.text)),
-                    icon: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 160),
-                      child: Icon(
-                        onStop == null
-                            ? Icons.arrow_upward_rounded
-                            : Icons.stop_rounded,
-                        key: ValueKey(onStop != null),
-                        size: 20,
+                    child: SizedBox.square(
+                      dimension: 48,
+                      child: IconButton(
+                        tooltip: onStop == null
+                            ? 'Gửi câu hỏi'
+                            : 'Dừng trả lời',
+                        color: Colors.white,
+                        disabledColor: Colors.white,
+                        padding: EdgeInsets.zero,
+                        onPressed:
+                            onStop ??
+                            (value.text.trim().isEmpty && image == null
+                                ? null
+                                : () => onSend(value.text)),
+                        icon: AnimatedSwitcher(
+                          duration: reduceMotion
+                              ? Duration.zero
+                              : const Duration(milliseconds: 160),
+                          child: Icon(
+                            onStop == null
+                                ? Icons.arrow_upward_rounded
+                                : Icons.stop_rounded,
+                            key: ValueKey(onStop != null),
+                            size: 20,
+                          ),
+                        ),
                       ),
                     ),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 6),
-            const Center(
-              child: Text(
-                'UTH AI có thể sai. Hãy kiểm tra thông tin quan trọng.',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 11, color: AppColors.textMuted),
-              ),
-            ),
           ],
         ),
+      ),
+    );
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 6,
+        children: [
+          ChatEntrance(
+            child: ListenableBuilder(
+              listenable: focusNode ?? input,
+              child: composer,
+              builder: (context, child) => TweenAnimationBuilder<double>(
+                tween: Tween(
+                  end: !reduceMotion && focusNode?.hasFocus == true ? -4 : 0,
+                ),
+                duration: reduceMotion
+                    ? Duration.zero
+                    : const Duration(milliseconds: 200),
+                curve: Curves.easeOut,
+                child: child,
+                builder: (context, offset, child) => Transform.translate(
+                  offset: Offset(0, offset),
+                  child: child,
+                ),
+              ),
+            ),
+          ),
+          const Text(
+            'UTH AI có thể sai. Hãy kiểm tra thông tin quan trọng.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 11, color: _composerTextMuted),
+          ),
+        ],
       ),
     );
   }

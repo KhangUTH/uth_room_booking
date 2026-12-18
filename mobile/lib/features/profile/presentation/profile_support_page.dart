@@ -77,6 +77,9 @@ class ProfileSupportPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
+      flexibleSpace: const DecoratedBox(
+        decoration: BoxDecoration(gradient: AppColors.appBarGradient),
+      ),
       title: Text(terms ? termsTitle : helpTitle),
       backgroundColor: AppColors.primary,
       foregroundColor: Colors.white,

@@ -2,8 +2,10 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../../../core/realtime/foreground_realtime_refresh.dart';
 import '../../../shared/widgets/evidence_photos.dart';
 
+import '../data/incident_report_store.dart';
 import '../models/incident_report.dart';
 import 'incident_report_labels.dart';
 import 'incident_report_progress.dart';
@@ -12,6 +14,80 @@ import 'package:uth_room_booking/theme/app_colors.dart';
 
 const _line = Color(0xFFD6E6E7);
 const _muted = Color(0xFF526E74);
+
+class LiveIncidentReportDetails extends StatefulWidget {
+  const LiveIncidentReportDetails({
+    super.key,
+    required this.store,
+    required this.initial,
+  });
+
+  final IncidentReportStore store;
+  final StoredIncidentReport initial;
+
+  @override
+  State<LiveIncidentReportDetails> createState() =>
+      _LiveIncidentReportDetailsState();
+}
+
+class _LiveIncidentReportDetailsState extends State<LiveIncidentReportDetails> {
+  late StoredIncidentReport? _current = widget.initial;
+  late final ForegroundRealtimeRefresh _realtime;
+  Future<Uint8List?>? _evidence;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initial.hasPhoto) _evidence = _loadEvidence();
+    _realtime = widget.store.watchChanges(_refresh);
+  }
+
+  Future<Uint8List?> _loadEvidence() =>
+      widget.store.loadPhoto(widget.initial.id).catchError((Object _) => null);
+
+  Future<void> _refresh() async {
+    try {
+      final current = await widget.store.reportById(widget.initial.id);
+      if (!mounted) return;
+      setState(() {
+        if (current?.hasPhoto != true) {
+          _evidence = null;
+        } else if (_current?.hasPhoto != true) {
+          _evidence = _loadEvidence();
+        }
+        _current = current;
+      });
+    } on Exception {
+      // Keep the last successful snapshot while the connection recovers.
+    }
+  }
+
+  @override
+  void dispose() {
+    _realtime.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final current = _current;
+    if (current == null) {
+      return const SafeArea(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text('Báo cáo không còn trong tài khoản của bạn.'),
+        ),
+      );
+    }
+    return IncidentReportDetailsSheet(
+      report: current.report,
+      status: current.status,
+      updatedAt: current.updatedAt,
+      canCancel: false,
+      evidence: _evidence,
+    );
+  }
+}
 
 class IncidentReportDetailsSheet extends StatelessWidget {
   const IncidentReportDetailsSheet({

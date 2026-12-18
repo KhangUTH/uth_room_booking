@@ -82,6 +82,7 @@ class _MyAppState extends State<MyApp> {
   final _navigation = _AppNavigationObserver();
   StreamSubscription<AuthState>? _authSubscription;
   late final AppLifecycleListener _lifecycle;
+  final _initialPermissions = Completer<void>();
   bool _requestedPermissions = false;
 
   @override
@@ -105,10 +106,14 @@ class _MyAppState extends State<MyApp> {
     });
   }
 
-  void _requestPermissions() {
+  Future<void> _requestPermissions() async {
     if (!mounted || _requestedPermissions) return;
     _requestedPermissions = true;
-    AppPermissions.requestOnFirstLaunch();
+    try {
+      await AppPermissions.requestOnFirstLaunch();
+    } finally {
+      _initialPermissions.complete();
+    }
   }
 
   @override
@@ -127,6 +132,7 @@ class _MyAppState extends State<MyApp> {
       navigatorObservers: [_navigation],
       onGenerateRoute: (settings) => AppRouter.onGenerateRoute(
         settings,
+        initialPermissions: _initialPermissions.future,
         incidentQueue: _incidentQueue,
         supabase: widget.supabase,
         sessionStorage: widget.sessionStorage,

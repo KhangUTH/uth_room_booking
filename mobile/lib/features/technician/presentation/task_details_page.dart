@@ -130,6 +130,9 @@ class _TaskDetailsPageState extends State<TaskDetailsPage> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        flexibleSpace: const DecoratedBox(
+          decoration: BoxDecoration(gradient: AppColors.appBarGradient),
+        ),
         centerTitle: false,
         backgroundColor: AppColors.appBar,
         foregroundColor: Colors.white,

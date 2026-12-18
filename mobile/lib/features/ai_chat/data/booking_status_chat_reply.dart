@@ -91,8 +91,11 @@ Future<ChatReply> answerBookingStatus(
     }
   }
 
-  final wantsLatest = RegExp(r'\b(?:gan nhat|moi nhat|vua dang ky)\b')
-      .hasMatch(normalized);
+  final wantsLatest = RegExp(
+    r'\b(?:gan nhat|moi nhat|vua dang ky|moi dang ky)\b',
+  ).hasMatch(normalized);
+  final wantsCurrent =
+      !specific && RegExp(r'\b(?:hien tai|bay gio)\b').hasMatch(normalized);
   if (namedBooking &&
       date == null &&
       shift == null &&
@@ -121,7 +124,21 @@ Future<ChatReply> answerBookingStatus(
       retainsContext: true,
     );
   }
-  final selected = matches.firstOrNull;
+  final current = wantsCurrent
+      ? matches.where((row) {
+          if (!row.status.holdsSlot || row.slot.date.isBefore(today)) {
+            return false;
+          }
+          if (row.slot.date.isAfter(today)) return true;
+          if (row.slot.index < 0 || row.slot.index >= bookingEndTimes.length) {
+            return false;
+          }
+          final end = bookingEndTimes[row.slot.index].split(':');
+          return campusNow.hour * 60 + campusNow.minute <
+              int.parse(end[0]) * 60 + int.parse(end[1]);
+        }).firstOrNull
+      : null;
+  final selected = current ?? matches.firstOrNull;
   final status = switch (selected?.status) {
     BookingStatus.pending => 'đang chờ duyệt',
     BookingStatus.approved => 'đã được duyệt',
@@ -136,6 +153,11 @@ Future<ChatReply> answerBookingStatus(
         ? 'Mình chưa tìm thấy đăng ký nào phù hợp của bạn.'
         : specific
         ? 'Đơn đăng ký ${selected!.asset.name} $status.'
+        : current != null
+        ? 'Đăng ký hiện tại của bạn $status.'
+        : wantsCurrent
+        ? 'Mình chưa thấy ca nào đang sử dụng hoặc sắp tới. '
+              'Đăng ký gần nhất trong lịch sử của bạn $status.'
         : 'Đăng ký gần nhất của bạn $status.',
     bookings: [?selected],
   );

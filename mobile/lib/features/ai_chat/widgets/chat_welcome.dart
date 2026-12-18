@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../theme/app_colors.dart';
 import 'chat_avatar.dart';
+import 'chat_entrance.dart';
 
 List<(IconData, String)> chatSuggestions({required bool isTechnician}) =>
     isTechnician
@@ -38,23 +39,36 @@ class ChatWelcome extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
       children: [
-        const Center(child: ChatHero()),
-        const SizedBox(height: 10),
-        Text(
-          givenName.isEmpty ? 'Xin chào!' : 'Xin chào, $givenName',
-          textAlign: TextAlign.center,
-          style: theme.textTheme.titleLarge?.copyWith(
-            fontWeight: FontWeight.w700,
+        ChatEntrance(
+          delay: Duration.zero,
+          distance: 12,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 10,
+            children: [
+              const Center(child: ChatHero()),
+              Text(
+                givenName.isEmpty ? 'Xin chào!' : 'Xin chào, $givenName',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
           ),
         ),
         const SizedBox(height: 6),
-        Text(
-          isTechnician
-              ? 'Mình là UTH AI. Hỏi mình về sự cố và công việc kỹ thuật.'
-              : 'Mình là UTH AI. Hỏi mình về phòng máy, thiết bị và báo cáo sự cố.',
-          textAlign: TextAlign.center,
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: colors.onSurfaceVariant,
+        ChatEntrance(
+          delay: const Duration(milliseconds: 120),
+          distance: 12,
+          child: Text(
+            isTechnician
+                ? 'Mình là UTH AI. Hỏi mình về sự cố và công việc kỹ thuật.'
+                : 'Mình là UTH AI. Hỏi mình về phòng máy, thiết bị và báo cáo sự cố.',
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
           ),
         ),
         const SizedBox(height: 20),
@@ -87,11 +101,14 @@ class ChatWelcome extends StatelessWidget {
                           index++
                         )
                           Expanded(
-                            child: _SuggestionCard(
-                              question: suggestions[index].$2,
-                              icon: suggestions[index].$1,
-                              highlighted: index == 0,
-                              onTap: () => onSend(suggestions[index].$2),
+                            child: ChatEntrance(
+                              delay: Duration(milliseconds: 240 + index * 90),
+                              child: _SuggestionCard(
+                                question: suggestions[index].$2,
+                                icon: suggestions[index].$1,
+                                highlighted: index == 0,
+                                onTap: () => onSend(suggestions[index].$2),
+                              ),
                             ),
                           ),
                       ],

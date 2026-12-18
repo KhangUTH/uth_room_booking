@@ -52,7 +52,7 @@ class BookingUsageNotice extends StatelessWidget {
         Image.asset('assets/images/logo/logo.jpg', height: 36),
         const SizedBox(height: 14),
         Text(
-          'Lưu ý khi sử dụng phòng và thiết bị',
+          'Lưu ý khi sử dụng\nphòng và thiết bị',
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.titleLarge,
         ),
@@ -82,6 +82,11 @@ class BookingUsageNotice extends StatelessWidget {
     actions: [
       FilledButton(
         onPressed: () => Navigator.pop(context, true),
+        style: FilledButton.styleFrom(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+        ),
         child: const Text('Đã hiểu'),
       ),
     ],

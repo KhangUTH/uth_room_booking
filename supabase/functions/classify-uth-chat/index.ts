@@ -342,7 +342,8 @@ Deno.serve(async (request) => {
         : {};
       if (intent === "public_insufficient") return Response.json({ intent, sources, ...catalogContext });
       const wording = typeof output.wording === "string" ? output.wording.trim() : "";
-      return wording.length > 0 && wording.length <= 1000 && sources.length > 0 && !/https?:\/\/|\S+@\S+/.test(wording)
+      if (sources.length === 0) return Response.json({ intent: "public_insufficient" });
+      return wording.length > 0 && wording.length <= 1000 && !/https?:\/\/|\S+@\S+/.test(wording)
         ? Response.json({ intent, wording, sources, ...catalogContext })
         : Response.json({ intent: "unknown" });
     }

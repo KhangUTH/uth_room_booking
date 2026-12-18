@@ -66,6 +66,9 @@ class _AppPermissionsPageState extends State<AppPermissionsPage>
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: AppColors.background,
     appBar: AppBar(
+      flexibleSpace: const DecoratedBox(
+        decoration: BoxDecoration(gradient: AppColors.appBarGradient),
+      ),
       title: const Text('Cài đặt cấp quyền'),
       backgroundColor: AppColors.primary,
       surfaceTintColor: Colors.transparent,

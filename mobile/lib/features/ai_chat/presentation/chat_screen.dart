@@ -3,7 +3,8 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../../theme/app_colors.dart';
+import '../../incident_report/data/incident_report_store.dart';
+import '../../incident_report/widgets/incident_report_details_sheet.dart';
 import '../../incident_report/widgets/incident_photo_picker.dart';
 import '../../incident_report/models/incident_report.dart';
 import '../controllers/chat_controller.dart';
@@ -13,6 +14,7 @@ import '../widgets/chat_history_sheet.dart';
 import '../widgets/chat_input_bar.dart';
 import '../widgets/chat_incident_draft_dialog.dart';
 import '../widgets/chat_turn.dart';
+import '../widgets/chat_surface.dart';
 import '../widgets/chat_welcome.dart';
 
 enum ChatDestination { schedule, rooms, reports, notices, maintenance }
@@ -26,12 +28,14 @@ class ChatScreen extends StatefulWidget {
     required this.controller,
     required this.isTechnician,
     this.live = false,
+    this.incidentStore,
   });
 
   final String name;
   final ChatController controller;
   final bool isTechnician;
   final bool live;
+  final IncidentReportStore? incidentStore;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -40,9 +44,49 @@ class ChatScreen extends StatefulWidget {
 class _ChatScreenState extends State<ChatScreen> {
   final _input = TextEditingController();
   final _inputFocus = FocusNode();
+  int _entranceSequence = 0;
+  ChatReply? _newAvailabilityReply;
   final _scroll = ScrollController();
   _ChatDraft _draft = (image: null, replyTo: null);
   ChatController get _chat => widget.controller;
+
+  bool _openingReport = false;
+
+  Future<void> _openReport(int number) async {
+    final store = widget.incidentStore;
+    if (store == null || _openingReport) return;
+    _openingReport = true;
+    try {
+      final saved = await store.reportByNumber(number);
+      if (!mounted) return;
+      if (saved == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Không tìm thấy báo cáo trong tài khoản của bạn.'),
+          ),
+        );
+        return;
+      }
+      await showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        useSafeArea: true,
+        isScrollControlled: true,
+        backgroundColor: Colors.white,
+        builder: (_) => LiveIncidentReportDetails(store: store, initial: saved),
+      );
+    } on Exception {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Chưa mở được báo cáo. Bạn thử lại nhé.'),
+          ),
+        );
+      }
+    } finally {
+      _openingReport = false;
+    }
+  }
 
   void _setPhoto(Uint8List? photo) =>
       setState(() => _draft = (image: photo, replyTo: _draft.replyTo));
@@ -196,6 +240,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   void _startNewConversation() {
     _chat.startNewConversation();
+    _entranceSequence++;
     _resetDraft();
   }
 
@@ -250,8 +295,18 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => BlocBuilder<ChatController, ChatState>(
+  Widget build(BuildContext context) => BlocConsumer<ChatController, ChatState>(
     bloc: _chat,
+    listenWhen: (previous, current) =>
+        previous.conversationKey == current.conversationKey &&
+        previous.isLoading &&
+        !current.isLoading,
+    listener: (_, conversation) {
+      final reply = conversation.messages.lastOrNull?.reply;
+      _newAvailabilityReply = reply?.type == ChatReplyType.availability
+          ? reply
+          : null;
+    },
     builder: (_, conversation) => _buildChat(conversation),
   );
 
@@ -259,9 +314,15 @@ class _ChatScreenState extends State<ChatScreen> {
     final draft = _draft;
     final messages = conversation.messages;
     return Scaffold(
-      backgroundColor: AppColors.chatBackground,
-      body: ColoredBox(
-        color: AppColors.chatBackground,
+      backgroundColor: ChatSurface.background,
+      body: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFFFBFCFE), Color(0xFFF3F7FA)],
+          ),
+        ),
         child: SafeArea(
           top: false,
           bottom: false,
@@ -306,10 +367,20 @@ class _ChatScreenState extends State<ChatScreen> {
                               }
                               final message =
                                   messages[messages.length - 1 - index];
+                              final animateAvailability =
+                                  _newAvailabilityReply != null &&
+                                  identical(
+                                    message.reply,
+                                    _newAvailabilityReply,
+                                  );
+                              if (animateAvailability) {
+                                _newAvailabilityReply = null;
+                              }
                               return ChatTurn(
                                 key: ObjectKey(message),
                                 message: message,
                                 latest: index == 0,
+                                animateAvailability: animateAvailability,
                                 isTechnician: widget.isTechnician,
                                 live: widget.live,
                                 controller: _chat,
@@ -328,6 +399,9 @@ class _ChatScreenState extends State<ChatScreen> {
                                   context,
                                   ChatDestination.reports,
                                 ),
+                                onOpenReport: widget.incidentStore == null
+                                    ? null
+                                    : _openReport,
                                 onOpenActivity: (topic) => Navigator.pop(
                                   context,
                                   topic.isLabNotice
@@ -344,7 +418,7 @@ class _ChatScreenState extends State<ChatScreen> {
                           ),
                   ),
                   ChatInputBar(
-                    key: ObjectKey(conversation.conversationKey),
+                    key: ValueKey(_entranceSequence),
                     input: _input,
                     focusNode: _inputFocus,
                     replyPreview: messages.contains(draft.replyTo)

@@ -19,7 +19,9 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private val settingsRequestCode = 12061
+    private val firstLaunchPermissionsRequestCode = 1001
     private var settingsResult: MethodChannel.Result? = null
+    private var firstLaunchPermissionsResult: MethodChannel.Result? = null
     private var notificationChannel: MethodChannel? = null
     private var networkStatus: AndroidNetworkStatus? = null
 
@@ -79,16 +81,15 @@ class MainActivity : FlutterActivity() {
                         "microphone" to if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
                                 PackageManager.PERMISSION_GRANTED) "granted" else "denied"
                     ))
-                    "requestOnFirstLaunch" -> {
-                        requestFirstLaunchPermissions()
-                        result.success(true)
-                    }
+                    "requestOnFirstLaunch" -> requestFirstLaunchPermissions(result)
                     else -> result.notImplemented()
                 }
             }
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        firstLaunchPermissionsResult?.success(false)
+        firstLaunchPermissionsResult = null
         networkStatus?.dispose()
         networkStatus = null
         super.cleanUpFlutterEngine(flutterEngine)
@@ -157,20 +158,44 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun requestFirstLaunchPermissions() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == firstLaunchPermissionsRequestCode) {
+            firstLaunchPermissionsResult?.success(true)
+            firstLaunchPermissionsResult = null
+        }
+    }
+
+    private fun requestFirstLaunchPermissions(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            result.success(true)
+            return
+        }
         val preferences = getSharedPreferences("app_permissions", MODE_PRIVATE)
         val firstLaunchKey = "initial_permissions_requested"
-        if (preferences.getBoolean(firstLaunchKey, false)) return
+        if (preferences.getBoolean(firstLaunchKey, false)) {
+            result.success(true)
+            return
+        }
 
         val permissions = buildList {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 add(Manifest.permission.POST_NOTIFICATIONS)
             }
             add(Manifest.permission.CAMERA)
+            add(Manifest.permission.RECORD_AUDIO)
         }.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
 
-        if (permissions.isNotEmpty()) requestPermissions(permissions.toTypedArray(), 1001)
         preferences.edit().putBoolean(firstLaunchKey, true).apply()
+        if (permissions.isEmpty()) {
+            result.success(true)
+        } else {
+            firstLaunchPermissionsResult = result
+            requestPermissions(permissions.toTypedArray(), firstLaunchPermissionsRequestCode)
+        }
     }
 }

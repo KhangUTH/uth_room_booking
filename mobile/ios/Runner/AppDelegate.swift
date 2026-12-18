@@ -1,6 +1,7 @@
 import AVFoundation
 import Flutter
 import Photos
+import Speech
 import UIKit
 import UserNotifications
 
@@ -82,6 +83,16 @@ import UserNotifications
     }
     if AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined {
       _ = await AVCaptureDevice.requestAccess(for: .video)
+    }
+    if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+      _ = await AVCaptureDevice.requestAccess(for: .audio)
+    }
+    if SFSpeechRecognizer.authorizationStatus() == .notDetermined {
+      await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+        SFSpeechRecognizer.requestAuthorization { _ in
+          continuation.resume()
+        }
+      }
     }
   }
 }

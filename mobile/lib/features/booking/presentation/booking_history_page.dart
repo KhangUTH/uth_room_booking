@@ -52,6 +52,9 @@ class _BookingHistoryPageState extends State<BookingHistoryPage> {
 
     return Scaffold(
       appBar: AppBar(
+        flexibleSpace: const DecoratedBox(
+          decoration: BoxDecoration(gradient: AppColors.appBarGradient),
+        ),
         title: const Text('Lịch sử đăng ký'),
         backgroundColor: AppColors.appBar,
         foregroundColor: Colors.white,

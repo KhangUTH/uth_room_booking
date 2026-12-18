@@ -20,6 +20,13 @@ class GeminiChatRepository implements ChatRepository {
   static bool _isUniversityTopic(ChatTopic? topic) =>
       topic == ChatTopic.university || topic?.isUniversityCatalog == true;
 
+  static bool _hasLocalAnswer(ChatReply reply) =>
+      reply.topic != null ||
+      reply.roomSearch != null ||
+      reply.type == ChatReplyType.schedule ||
+      reply.reportNumbers.isNotEmpty ||
+      reply.reportStatus != null;
+
   static final _publicTerms = RegExp(
     r'\b(?:uth|dai hoc giao thong(?: van tai)?|truong minh|hieu truong|'
     r'ban giam hieu|tuyen sinh|xet tuyen|diem chuan|chuong trinh dao tao|'
@@ -236,7 +243,7 @@ class GeminiChatRepository implements ChatRepository {
     final fallback = await local.replyTo(
       query == null ? message : ChatMessage(query),
     );
-    if (_isUniversityTopic(fallback.topic)) return fallback;
+    if (_hasLocalAnswer(fallback)) return fallback;
     return ChatReply(
       ChatReplyType.text,
       'Mình chưa tìm được thông tin này trong nguồn chính thức của UTH.',
@@ -251,7 +258,7 @@ class GeminiChatRepository implements ChatRepository {
     bool providerRateLimited = false,
   }) async {
     final fallback = await local.replyTo(message);
-    if (_isUniversityTopic(fallback.topic)) return fallback;
+    if (_hasLocalAnswer(fallback)) return fallback;
     return ChatReply(
       ChatReplyType.error,
       providerRateLimited

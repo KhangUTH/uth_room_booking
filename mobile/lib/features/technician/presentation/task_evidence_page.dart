@@ -2,6 +2,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../../../theme/app_colors.dart';
+
 class TaskEvidencePage extends StatelessWidget {
   const TaskEvidencePage({super.key, required this.image});
 
@@ -11,7 +13,10 @@ class TaskEvidencePage extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: Colors.black,
     appBar: AppBar(
-      backgroundColor: Colors.black,
+      flexibleSpace: const DecoratedBox(
+        decoration: BoxDecoration(gradient: AppColors.appBarGradient),
+      ),
+      backgroundColor: AppColors.appBar,
       foregroundColor: Colors.white,
       title: const Text('Ảnh minh chứng'),
     ),

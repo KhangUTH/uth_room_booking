@@ -47,12 +47,15 @@ void main() {
   ) => (date: search?.date, shift: search?.shift, people: search?.people);
 
   test('chuyển từ lịch cá nhân sang tìm phòng và giữ ca hỏi tiếp', () async {
+    var modelCalls = 0;
     final client = SupabaseClient(
       'https://example.supabase.co',
       'test-key',
-      httpClient: MockClient(
-        (_) async => fail('Tra phòng phải xử lý trong app.'),
-      ),
+      httpClient: MockClient((request) async {
+        expect(request.url.path, '/functions/v1/classify-uth-chat');
+        modelCalls++;
+        return http.Response('{}', 503);
+      }),
     );
     addTearDown(client.dispose);
     final now = BookingStore.campusNow;
@@ -96,6 +99,14 @@ void main() {
     );
     final chat = ChatController(GeminiChatRepository(client, availability));
     addTearDown(chat.close);
+
+    final fallback = await GeminiChatRepository(client, availability).replyTo(
+      ChatMessage('Ở UTH ngày mai nhóm mình có 15 người, còn phòng nào trống?'),
+    );
+    expect(modelCalls, 1);
+    expect(fallback.roomSearch?.date, tomorrow);
+    expect(fallback.roomSearch?.people, 15);
+    expect(fallback.text, contains('ca 3'));
 
     Future<ChatReply> ask(String text) async {
       chat.send(text);
@@ -154,6 +165,14 @@ void main() {
     final nowFree = await ask('Ca một còn trống không?');
     expect(nowFree.availableAssets.single.asset, room);
     expect(nowFree.availableAssets.single.slot.index, 0);
+
+    await ask('Ngày mai mình có lịch nào không?');
+    final missingPeople = await ask('Ngày mai ca 3 còn phòng máy nào trống?');
+    expect(missingPeople.text, contains('bao nhiêu người'));
+    final addedPeople = await ask('Nhóm mình có 15 người');
+    expect(addedPeople.roomSearch?.date, tomorrow);
+    expect(addedPeople.roomSearch?.shift, RoomSearchShift.ca3);
+    expect(addedPeople.roomSearch?.people, 15);
 
     await ask('Ngày mai mình có lịch nào không?');
     final clarification = await ask(

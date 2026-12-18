@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../../theme/app_colors.dart';
 import 'chat_avatar.dart';
+import 'chat_surface.dart';
 
 class ChatHeader extends StatelessWidget {
   const ChatHeader({
@@ -35,10 +36,14 @@ class ChatHeader extends StatelessWidget {
       ),
       child: DecoratedBox(
         decoration: const BoxDecoration(
-          color: Colors.white,
+          gradient: LinearGradient(
+            begin: Alignment.centerLeft,
+            end: Alignment.centerRight,
+            colors: [Colors.white, Color(0xFFD8EDF4)],
+          ),
           borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
           border: Border.fromBorderSide(
-            BorderSide(color: AppColors.chatBorder),
+            BorderSide(color: ChatSurface.aiBorder),
           ),
         ),
         child: SafeArea(
@@ -86,29 +91,39 @@ class ChatHeader extends StatelessWidget {
                   alignmentOffset: const Offset(-12, 6),
                   style: MenuStyle(
                     alignment: AlignmentDirectional.bottomEnd,
-                    backgroundColor: const WidgetStatePropertyAll(Colors.white),
+                    backgroundColor: const WidgetStatePropertyAll(
+                      Color(0xFFFEFEFE),
+                    ),
+                    padding: const WidgetStatePropertyAll(EdgeInsets.all(6)),
+                    shadowColor: const WidgetStatePropertyAll(
+                      Color(0x40163D48),
+                    ),
+                    elevation: const WidgetStatePropertyAll(6),
                     surfaceTintColor: const WidgetStatePropertyAll(
                       Colors.transparent,
                     ),
                     shape: WidgetStatePropertyAll(
                       RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16),
-                        side: const BorderSide(color: AppColors.chatBorder),
+                        side: const BorderSide(color: ChatSurface.aiBorder),
                       ),
                     ),
                   ),
                   menuChildren: [
                     MenuItemButton(
+                      style: _menuItemStyle,
                       onPressed: canClear ? onNewConversation : null,
                       leadingIcon: const Icon(Icons.add_comment_outlined),
                       child: const Text('Cuộc trò chuyện mới'),
                     ),
                     MenuItemButton(
+                      style: _menuItemStyle,
                       onPressed: onOpenHistory,
                       leadingIcon: const Icon(Icons.history_rounded),
                       child: const Text('Lịch sử trò chuyện'),
                     ),
                     MenuItemButton(
+                      style: _menuItemStyle,
                       onPressed: canClear ? onClear : null,
                       leadingIcon: const Icon(Icons.delete_outline_rounded),
                       child: const Text('Xóa hội thoại'),
@@ -134,4 +149,27 @@ class ChatHeader extends StatelessWidget {
       ),
     );
   }
+
+  static final _menuItemStyle = ButtonStyle(
+    minimumSize: const WidgetStatePropertyAll(Size(0, 44)),
+    padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 10)),
+    shape: WidgetStatePropertyAll(
+      RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+    ),
+    backgroundColor: WidgetStateProperty.resolveWith(
+      (states) => states.contains(WidgetState.disabled)
+          ? Colors.transparent
+          : ChatSurface.background,
+    ),
+    foregroundColor: WidgetStateProperty.resolveWith(
+      (states) => states.contains(WidgetState.disabled)
+          ? const Color(0xFF748483)
+          : ChatSurface.ink,
+    ),
+    iconColor: WidgetStateProperty.resolveWith(
+      (states) => states.contains(WidgetState.disabled)
+          ? const Color(0xFF748483)
+          : ChatSurface.action,
+    ),
+  );
 }

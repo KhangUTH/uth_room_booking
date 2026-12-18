@@ -1,3 +1,4 @@
+import 'booking_asset_mention.dart';
 import 'chat_message.dart';
 
 abstract final class ChatHistoryPrivacy {
@@ -6,6 +7,19 @@ abstract final class ChatHistoryPrivacy {
     ChatReplyType.text,
     'Bạn hãy bỏ mật khẩu, mã xác thực hoặc thông tin cá nhân rồi gửi lại nhé.',
   );
+  static const otherAccountReply = ChatReply(
+    ChatReplyType.text,
+    'Mình chỉ có thể tra cứu dữ liệu trong phạm vi tài khoản của bạn.',
+  );
+
+  static final _otherAccountRequest = RegExp(
+    r'\b(?:lich(?: dang ky| ca nhan)?|don dang ky|bao cao|thong bao|hop thu|'
+    r'ho so|cong viec|de xuat bao tri) cua '
+    r'(?:nguoi khac\b|(?:sinh vien|giang vien|ky thuat vien) (?!uth\b)[a-z0-9]+)',
+  );
+
+  static bool asksOtherAccountData(String text) =>
+      _otherAccountRequest.hasMatch(normalizeBookingQuestion(text));
 
   static final _sensitive = RegExp(
     r'[^\s@]+@[^\s@]+\.[^\s@]+|'

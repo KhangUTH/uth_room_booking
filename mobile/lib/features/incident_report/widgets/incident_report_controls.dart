@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../theme/app_colors.dart';
+import '../../../theme/app_theme.dart';
 
 const _pale = Color(0xFFDCEFEF);
 const _line = Color(0xFFD6E6E7);
@@ -65,6 +66,7 @@ class IncidentTypeOption extends StatelessWidget {
       onPressed: onPressed,
       style: OutlinedButton.styleFrom(
         backgroundColor: selected ? AppColors.primary : Colors.white,
+        backgroundBuilder: selected ? AppTheme.primaryButtonBackground : null,
         foregroundColor: selected ? Colors.white : Colors.black87,
         side: BorderSide(color: selected ? AppColors.primary : _line),
         padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),

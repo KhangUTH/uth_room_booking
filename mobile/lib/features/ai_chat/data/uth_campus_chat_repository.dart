@@ -33,9 +33,9 @@ class UthCampusChatRepository implements ChatRepository {
     return candidates.length == 1 ? candidates.single : null;
   }
 
-  static final _numberedCampus = RegExp(r'\b(?:cơ sở|cs)\s*(\d+)\b');
+  static final _numberedCampus = RegExp(r'\b(?:co so|cs)\s*(\d+)\b');
   static final _assetQuestion = RegExp(
-    r'phòng máy|phòng trống|còn trống|thiết bị|đặt phòng|đăng ký',
+    r'phong may|phong trong|con trong|thiet bi|dat phong|dang ky',
   );
   static final _itMajor = RegExp(r'\b(?:cong nghe thong tin|cntt)\b');
   static final _itProgramQuestion = RegExp(
@@ -65,17 +65,17 @@ class UthCampusChatRepository implements ChatRepository {
   @override
   Future<ChatReply> replyTo(ChatMessage message) async {
     if (message.image == null && message.room == null) {
-      final text = message.text.toLowerCase();
+      final text = normalizeBookingQuestion(message.text);
       final campus = int.tryParse(
         _numberedCampus.firstMatch(text)?.group(1) ?? '',
       );
       final aboutApp = text.contains('uth lab');
-      final mentionsUth = RegExp(r'\buth\b|đại học (?:giao thông vận tải|gtvt)')
+      final mentionsUth = RegExp(r'\buth\b|dai hoc (?:giao thong van tai|gtvt)')
           .hasMatch(text);
       if (!aboutApp &&
           (mentionsUth || message.previousTopic == ChatTopic.university) &&
-          text.contains('hiệu trưởng') &&
-          !text.contains('phó hiệu trưởng')) {
+          text.contains('hieu truong') &&
+          !text.contains('pho hieu truong')) {
         return ChatReply(
           ChatReplyType.text,
           'Theo tin UTH đăng ngày 19/11/2026, Hiệu trưởng Trường Đại học '
@@ -91,12 +91,11 @@ class UthCampusChatRepository implements ChatRepository {
           ],
         );
       }
-      final normalized = normalizeBookingQuestion(text);
       if (!aboutApp &&
-          _itMajor.hasMatch(normalized) &&
-          _itProgramQuestion.hasMatch(normalized)) {
+          _itMajor.hasMatch(text) &&
+          _itProgramQuestion.hasMatch(text)) {
         final otherYears = _programYear
-            .allMatches(normalized)
+            .allMatches(text)
             .map((match) => match.group(0)!)
             .where((year) => year != _itCatalogYear)
             .toSet();
@@ -109,8 +108,8 @@ class UthCampusChatRepository implements ChatRepository {
             sources: [_programCatalogSource],
           );
         }
-        if (_specificCourseQuestion.hasMatch(normalized) &&
-            !_asksProgramDirections.hasMatch(normalized)) {
+        if (_specificCourseQuestion.hasMatch(text) &&
+            !_asksProgramDirections.hasMatch(text)) {
           return ChatReply(
             ChatReplyType.text,
             'Mình chưa xác minh được thông tin môn học này. Bạn có thể xem '
@@ -133,8 +132,8 @@ class UthCampusChatRepository implements ChatRepository {
         );
       }
       if (!aboutApp &&
-          RegExp(r'liên hệ|phòng đào tạo|hotline').hasMatch(text) &&
-          RegExp(r'trường|\buth\b|tuyển sinh|phòng đào tạo').hasMatch(text)) {
+          RegExp(r'lien he|phong dao tao|hotline').hasMatch(text) &&
+          RegExp(r'truong|\buth\b|tuyen sinh|phong dao tao').hasMatch(text)) {
         return ChatReply(
           ChatReplyType.text,
           'Theo trang liên hệ của UTH, bạn có thể gọi Tuyển sinh qua '
@@ -149,9 +148,9 @@ class UthCampusChatRepository implements ChatRepository {
         );
       }
       final askingCount =
-          text.contains('cơ sở') &&
-          !text.contains('cơ sở dữ liệu') &&
-          (text.contains('bao nhiêu') || text.contains('mấy cơ sở'));
+          text.contains('co so') &&
+          !text.contains('co so du lieu') &&
+          (text.contains('bao nhieu') || text.contains('may co so'));
 
       if ((campus != null && campus != 3 && _assetQuestion.hasMatch(text)) ||
           (aboutApp && askingCount)) {
@@ -162,7 +161,7 @@ class UthCampusChatRepository implements ChatRepository {
         );
       }
       if (campus != null &&
-          (text.contains('ở đâu') || text.contains('địa chỉ'))) {
+          (text.contains('o dau') || text.contains('dia chi'))) {
         final known = campus >= 1 && campus <= _campuses.length;
         return ChatReply(
           ChatReplyType.text,
@@ -175,8 +174,8 @@ class UthCampusChatRepository implements ChatRepository {
         );
       }
       if (askingCount ||
-          text.contains('các cơ sở của trường') ||
-          text.contains('các cơ sở của uth')) {
+          text.contains('cac co so cua truong') ||
+          text.contains('cac co so cua uth')) {
         return ChatReply(
           ChatReplyType.text,
           [
@@ -190,7 +189,7 @@ class UthCampusChatRepository implements ChatRepository {
       }
       if (mentionsUth &&
           !aboutApp &&
-          RegExp(r'giới thiệu|tổng quan|là trường gì|là gì').hasMatch(text)) {
+          RegExp(r'gioi thieu|tong quan|la truong gi|la gi').hasMatch(text)) {
         return ChatReply(
           ChatReplyType.text,
           'UTH là Trường Đại học Giao thông vận tải Thành phố Hồ Chí Minh. '
@@ -200,7 +199,9 @@ class UthCampusChatRepository implements ChatRepository {
           sources: [
             (
               title: 'Giới thiệu về UTH',
-              url: Uri.parse('https://tuyensinh.ut.edu.vn/gioi-thieu/'),
+              url: Uri.parse(
+                'https://tuyensinh.ut.edu.vn/hoc-sinh-cac-truong-thpt-tham-quan-trai-nghiem-moi-truong-dai-hoc-tai-uth/',
+              ),
             ),
           ],
         );
