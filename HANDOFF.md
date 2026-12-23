@@ -4,6 +4,8 @@
 
 ## Mobile
 
+- **23/12/2026 · Gradient vòng logo Splash:** `splash_ring_painters.dart` dùng SweepGradient xanh ngọc và xanh lam cho nét đứt, cung và chấm trên hai vòng xoay. Giữ nguyên chuyển động và nền logo. Format, analyze sạch, 18/18 test auth/Splash đạt. Chưa xem trên thiết bị thật.
+
 - **23/12/2026 · Đóng bàn phím khi Hot Restart:** `mobile/lib/main.dart` gửi TextInput.hide một lần khi MyApp khởi tạo, giữ nguyên focus khi resume. `mobile/test/auth_widget_test.dart` giả lập bàn phím đang mở trước khi khởi tạo app và kiểm tra đã đóng ở Splash. Format, analyze sạch, 18/18 test đạt. Chưa chạy Hot Restart từ VS Code trên thiết bị thật.
 
 - **23/12/2026 · Che ngay mật khẩu:** Dùng chung `password_field.dart` cho `academic_login_form.dart`, `technician_login_sheet.dart` và `password_recovery_dialog.dart`. Ô ẩn chỉ nhận dấu sao để Flutter không hiện ký tự cuối, nút mắt bật/tắt hiển thị. Cập nhật PROJECT_STRUCTURE.md và auth_widget_test.dart. Format, analyze auth sạch, 18/18 test đạt gồm gõ từng ký tự, bật/tắt, xóa, chèn và thay vùng chọn. Chưa thử bàn phím hoặc tự động điền trên thiết bị thật.
