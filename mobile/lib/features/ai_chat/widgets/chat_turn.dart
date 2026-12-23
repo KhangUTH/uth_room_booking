@@ -1,18 +1,97 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:uth_room_booking/features/ai_chat/controllers/chat_controller.dart';
+import 'package:uth_room_booking/features/ai_chat/models/chat_message.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_ai_reply.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_bubble.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_reply_cards.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_report_status_card.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_surface.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_welcome.dart';
+import 'package:uth_room_booking/features/technician/models/technician_task.dart';
+import 'package:uth_room_booking/features/technician/widgets/task_details.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
-import '../../../theme/app_colors.dart';
-import '../controllers/chat_controller.dart';
-import '../models/chat_message.dart';
-import 'chat_ai_reply.dart';
-import 'chat_bubble.dart';
-import 'chat_reply_cards.dart';
-import 'chat_report_status_card.dart';
-import 'chat_surface.dart';
-import 'chat_welcome.dart';
+part 'chat_job_card.dart';
 
 enum _MessageAction { copy, delete }
+
+class _ChatAction extends StatefulWidget {
+  const _ChatAction({
+    required this.label,
+    required this.icon,
+    required this.onTap,
+    this.compact = false,
+  });
+  final bool compact;
+  final String label;
+  final IconData icon;
+  final Future<void> Function() onTap;
+
+  @override
+  State<_ChatAction> createState() => _ChatActionState();
+}
+
+class _ChatActionState extends State<_ChatAction> {
+  bool busy = false;
+
+  Future<void> _tap() async {
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      await widget.onTap();
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Material(
+    borderRadius: BorderRadius.circular(widget.compact ? 12 : 16),
+    clipBehavior: Clip.antiAlias,
+    child: Ink(
+      decoration: const BoxDecoration(gradient: ChatSurface.primary),
+      child: InkWell(
+        onTap: busy ? null : _tap,
+        child: Padding(
+          padding: widget.compact
+              ? const EdgeInsets.symmetric(horizontal: 14, vertical: 11)
+              : const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+          child: Row(
+            mainAxisSize: widget.compact ? MainAxisSize.min : MainAxisSize.max,
+            spacing: widget.compact ? 7 : 10,
+            children: [
+              Icon(
+                widget.icon,
+                size: widget.compact ? 17 : 19,
+                color: Colors.white,
+              ),
+              Flexible(
+                fit: widget.compact ? FlexFit.loose : FlexFit.tight,
+                child: Text(
+                  widget.label,
+                  style: TextStyle(
+                    fontSize: widget.compact ? 13 : null,
+                    height: widget.compact ? 1.5 : null,
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              if (!widget.compact)
+                const Icon(
+                  Icons.arrow_forward_rounded,
+                  size: 18,
+                  color: Colors.white,
+                ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
 
 class ChatTurn extends StatelessWidget {
   const ChatTurn({
@@ -30,6 +109,8 @@ class ChatTurn extends StatelessWidget {
     required this.onOpenReports,
     this.onOpenReport,
     this.onOpenActivity,
+    this.onOpenJob,
+    this.onProposeEquipment,
     required this.onEditIncident,
     required this.onFollowUp,
   });
@@ -47,6 +128,8 @@ class ChatTurn extends StatelessWidget {
   final VoidCallback onOpenReports;
   final ValueChanged<int>? onOpenReport;
   final ValueChanged<ChatTopic>? onOpenActivity;
+  final Future<void> Function(TechnicianTask)? onOpenJob;
+  final Future<void> Function()? onProposeEquipment;
   final ValueChanged<ChatMessage> onEditIncident;
   final ValueChanged<ChatMessage> onFollowUp;
 
@@ -55,7 +138,6 @@ class ChatTurn extends StatelessWidget {
     final reply = message.reply;
     final activityLabel = switch (reply?.topic) {
       final topic? when topic.isLabNotice => 'Mở thông báo',
-      ChatTopic.labMaintenance => 'Mở đề xuất bảo trì',
       _ => null,
     };
     return Padding(
@@ -120,9 +202,23 @@ class ChatTurn extends StatelessWidget {
                         visualDensity: VisualDensity.compact,
                       ),
                     ChatReplyText(
-                      reply.text,
+                      reply.jobs.isEmpty || onOpenJob == null
+                          ? reply.text
+                          : reply.text.split('\n').first,
                       featureGuide: reply.topic == ChatTopic.labHelp,
                     ),
+                    if (isTechnician &&
+                        reply.topic == ChatTopic.equipmentProposal &&
+                        onProposeEquipment != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 7, bottom: 4),
+                        child: _ChatAction(
+                          compact: true,
+                          label: 'Đề xuất thiết bị',
+                          icon: Icons.add_circle_outline,
+                          onTap: onProposeEquipment!,
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -141,11 +237,12 @@ class ChatTurn extends StatelessWidget {
               Padding(
                 padding: EdgeInsetsDirectional.only(
                   start:
-                      reply.type == ChatReplyType.availability &&
-                          reply.availableAssets.isNotEmpty &&
-                          reply.availableAssets.every(
-                            (entry) => entry.asset.capacity > 0,
-                          )
+                      reply.type == ChatReplyType.incident ||
+                          reply.type == ChatReplyType.availability &&
+                              reply.availableAssets.isNotEmpty &&
+                              reply.availableAssets.every(
+                                (entry) => entry.asset.capacity > 0,
+                              )
                       ? 0
                       : 32,
                 ),
@@ -160,6 +257,32 @@ class ChatTurn extends StatelessWidget {
                   live: live,
                   onOpenReports: onOpenReports,
                   onEditIncident: () => onEditIncident(message),
+                ),
+              ),
+            if (latest)
+              for (final course in reply.courses)
+                Padding(
+                  padding: const EdgeInsets.only(left: 32),
+                  child: _ChatAction(
+                    label: '${course.code} · ${course.name}',
+                    icon: Icons.school_outlined,
+                    onTap: () async => onSend('Chọn lớp ${course.code}'),
+                  ),
+                ),
+            if (isTechnician && onOpenJob != null && reply.jobs.isNotEmpty) ...[
+              for (final job in reply.jobs)
+                _JobCard(job: job, open: onOpenJob!),
+              if (reply.text.contains('Mở tab Công việc'))
+                const Text('Mở tab Công việc để xem tất cả.'),
+            ],
+            if (reply.topic == ChatTopic.labMaintenance &&
+                onOpenActivity != null)
+              Padding(
+                padding: const EdgeInsets.only(left: 32),
+                child: _ChatAction(
+                  label: 'Mở đề xuất bảo trì',
+                  icon: Icons.build_outlined,
+                  onTap: () async => onOpenActivity!(ChatTopic.labMaintenance),
                 ),
               ),
             if (activityLabel != null && onOpenActivity != null)

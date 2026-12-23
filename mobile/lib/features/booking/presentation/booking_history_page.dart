@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-
+import 'package:uth_room_booking/features/booking/controllers/booking_controller.dart';
+import 'package:uth_room_booking/features/booking/controllers/schedule_refresh_cubit.dart';
+import 'package:uth_room_booking/features/booking/widgets/booking_category_tabs.dart';
+import 'package:uth_room_booking/features/booking/widgets/booking_history_card.dart';
 import 'package:uth_room_booking/theme/app_colors.dart';
-
-import '../controllers/booking_controller.dart';
-import '../controllers/schedule_refresh_cubit.dart';
-import '../widgets/booking_category_tabs.dart';
-import '../widgets/booking_history_card.dart';
 
 class BookingHistoryPage extends StatefulWidget {
   const BookingHistoryPage({super.key, required this.bookings});

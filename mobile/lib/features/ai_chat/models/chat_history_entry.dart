@@ -1,9 +1,9 @@
 import 'dart:math';
 
-import '../../booking/models/booking.dart';
-import '../../incident_report/models/incident_report.dart';
-import 'chat_history_privacy.dart';
-import 'chat_message.dart';
+import 'package:uth_room_booking/features/ai_chat/models/chat_history_privacy.dart';
+import 'package:uth_room_booking/features/ai_chat/models/chat_message.dart';
+import 'package:uth_room_booking/features/booking/models/booking.dart';
+import 'package:uth_room_booking/features/incident_report/models/incident_report.dart';
 
 typedef ChatHistorySummary = ({String id, String title, DateTime lastSentAt});
 typedef ChatHistoryTurn = ({String id, DateTime sentAt, ChatMessage message});
@@ -202,6 +202,7 @@ abstract final class ChatHistoryEntry {
     'date': search.date?.toIso8601String(),
     'shift': search.shift?.name,
     'people': search.people,
+    'courseCode': ?search.courseCode,
     'isEquipment': search.isEquipment,
     if (search.computerRoomsOnly) 'computerRoomsOnly': true,
     'assetName': search.assetName,
@@ -213,6 +214,7 @@ abstract final class ChatHistoryEntry {
       date: DateTime.tryParse(value['date'] as String? ?? ''),
       shift: RoomSearchShift.values.asNameMap()[value['shift']],
       people: value['people'] as int?,
+      courseCode: value['courseCode'] as String?,
       isEquipment: value['isEquipment'] == true,
       computerRoomsOnly: value['computerRoomsOnly'] == true,
       assetName: value['assetName'] as String?,

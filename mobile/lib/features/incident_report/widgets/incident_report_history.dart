@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-
-import '../../../theme/app_colors.dart';
-import '../models/incident_report.dart';
-import 'incident_report_labels.dart';
+import 'package:uth_room_booking/features/incident_report/models/incident_report.dart';
+import 'package:uth_room_booking/features/incident_report/widgets/incident_report_labels.dart';
+import 'package:uth_room_booking/shared/widgets/empty_state_card.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
 class IncidentReportHistory extends StatelessWidget {
   const IncidentReportHistory({
@@ -35,15 +35,12 @@ class IncidentReportHistory extends StatelessWidget {
       return const CustomScrollView(
         physics: AlwaysScrollableScrollPhysics(),
         slivers: [
-          SliverFillRemaining(
-            hasScrollBody: false,
-            child: Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Text(
-                  'Bạn chưa gửi báo cáo sự cố nào.',
-                  textAlign: TextAlign.center,
-                ),
+          SliverPadding(
+            padding: EdgeInsets.all(16),
+            sliver: SliverToBoxAdapter(
+              child: EmptyStateCard(
+                title: 'Chưa có báo cáo nào',
+                message: 'Chọn tab Tạo báo cáo để gửi sự cố về phòng máy hoặc thiết bị.',
               ),
             ),
           ),

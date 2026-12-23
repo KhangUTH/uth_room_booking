@@ -1,25 +1,19 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
-
-import '../controllers/incident_submission_cubit.dart';
-
 import 'package:flutter/services.dart';
-
-import '../../../core/platform/app_permissions.dart';
-import '../../../shared/widgets/animated_status_label.dart';
-import '../../../theme/app_colors.dart';
-import '../../auth/models/user_role.dart';
-import '../../booking/data/sample_booking_data.dart';
-import '../../booking/models/booking.dart';
-import '../../equipment/data/sample_devices.dart';
-import '../../room/data/sample_rooms.dart';
-import '../models/incident_report.dart';
-import 'incident_inline_menu.dart';
-import 'incident_report_controls.dart';
-import 'incident_photo_picker.dart';
-import 'incident_photo_field.dart';
-import 'incident_report_labels.dart';
-import 'incident_reporter_card.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:uth_room_booking/core/platform/app_permissions.dart';
+import 'package:uth_room_booking/features/auth/models/user_role.dart';
+import 'package:uth_room_booking/features/booking/models/booking.dart';
+import 'package:uth_room_booking/features/incident_report/controllers/incident_submission_cubit.dart';
+import 'package:uth_room_booking/features/incident_report/models/incident_report.dart';
+import 'package:uth_room_booking/features/incident_report/widgets/incident_inline_menu.dart';
+import 'package:uth_room_booking/features/incident_report/widgets/incident_photo_field.dart';
+import 'package:uth_room_booking/features/incident_report/widgets/incident_photo_picker.dart';
+import 'package:uth_room_booking/features/incident_report/widgets/incident_report_controls.dart';
+import 'package:uth_room_booking/features/incident_report/widgets/incident_report_labels.dart';
+import 'package:uth_room_booking/features/incident_report/widgets/incident_reporter_card.dart';
+import 'package:uth_room_booking/shared/widgets/animated_status_label.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
 const _line = Color(0xFFD6E6E7);
 const _muted = Color(0xFF526E74);
@@ -87,7 +81,7 @@ class _IncidentReportFormState extends State<IncidentReportForm> {
   String _description = '';
   String _course = '';
   late Future<List<CourseSection>> _courses =
-      widget.loadCourses?.call() ?? Future.value(sampleTeachingCourses);
+      widget.loadCourses?.call() ?? Future.value(const <CourseSection>[]);
   _IncidentType _type = _IncidentType.room;
   bool _needsTeachingSupport = false;
   IncidentAssetOption? _asset;
@@ -98,16 +92,8 @@ class _IncidentReportFormState extends State<IncidentReportForm> {
       widget.role == UserRole.teacher && _type == _IncidentType.room;
 
   Iterable<IncidentAssetOption> get _assets => switch (_type) {
-    _IncidentType.room =>
-      widget.rooms ??
-          sampleRooms
-              .where((room) => room.status != 'Bảo trì')
-              .map((room) => (id: null, name: room.name, detail: null)),
-    _IncidentType.equipment =>
-      widget.equipment ??
-          sampleDevices.map(
-            (device) => (id: null, name: device.name, detail: null),
-          ),
+    _IncidentType.room => widget.rooms ?? const [],
+    _IncidentType.equipment => widget.equipment ?? const [],
   };
 
   InputDecoration _input({String? hint}) {

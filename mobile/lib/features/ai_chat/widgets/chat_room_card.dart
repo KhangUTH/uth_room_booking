@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
-
-import '../../../theme/app_colors.dart';
-import '../../booking/models/booking.dart';
-import '../models/chat_message.dart';
+import 'package:uth_room_booking/features/ai_chat/models/chat_message.dart';
+import 'package:uth_room_booking/features/booking/models/booking.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
 class ChatAvailableAssetCard extends StatelessWidget {
   const ChatAvailableAssetCard({

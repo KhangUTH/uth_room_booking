@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
-
-import '../../../theme/app_text_sizes.dart';
+import 'package:uth_room_booking/theme/app_text_sizes.dart';
 
 class TechnicianPageTitle extends StatelessWidget {
   const TechnicianPageTitle(this.title, {super.key});

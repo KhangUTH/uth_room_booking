@@ -2,20 +2,20 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-
-import '../../incident_report/data/incident_report_store.dart';
-import '../../incident_report/widgets/incident_report_details_sheet.dart';
-import '../../incident_report/widgets/incident_photo_picker.dart';
-import '../../incident_report/models/incident_report.dart';
-import '../controllers/chat_controller.dart';
-import '../models/chat_message.dart';
-import '../widgets/chat_header.dart';
-import '../widgets/chat_history_sheet.dart';
-import '../widgets/chat_input_bar.dart';
-import '../widgets/chat_incident_draft_dialog.dart';
-import '../widgets/chat_turn.dart';
-import '../widgets/chat_surface.dart';
-import '../widgets/chat_welcome.dart';
+import 'package:uth_room_booking/features/ai_chat/controllers/chat_controller.dart';
+import 'package:uth_room_booking/features/ai_chat/models/chat_message.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_header.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_history_sheet.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_incident_draft_dialog.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_input_bar.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_surface.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_turn.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_welcome.dart';
+import 'package:uth_room_booking/features/incident_report/data/incident_report_store.dart';
+import 'package:uth_room_booking/features/incident_report/models/incident_report.dart';
+import 'package:uth_room_booking/features/incident_report/widgets/incident_photo_picker.dart';
+import 'package:uth_room_booking/features/incident_report/widgets/incident_report_details_sheet.dart';
+import 'package:uth_room_booking/features/technician/models/technician_task.dart';
 
 enum ChatDestination { schedule, rooms, reports, notices, maintenance }
 
@@ -29,6 +29,8 @@ class ChatScreen extends StatefulWidget {
     required this.isTechnician,
     this.live = false,
     this.incidentStore,
+    this.onOpenJob,
+    this.onProposeEquipment,
   });
 
   final String name;
@@ -36,6 +38,8 @@ class ChatScreen extends StatefulWidget {
   final bool isTechnician;
   final bool live;
   final IncidentReportStore? incidentStore;
+  final Future<void> Function(TechnicianTask)? onOpenJob;
+  final Future<void> Function()? onProposeEquipment;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -384,6 +388,8 @@ class _ChatScreenState extends State<ChatScreen> {
                                 isTechnician: widget.isTechnician,
                                 live: widget.live,
                                 controller: _chat,
+                                onOpenJob: widget.onOpenJob,
+                                onProposeEquipment: widget.onProposeEquipment,
                                 onSend: _send,
                                 onOpenSchedule: () => Navigator.pop(
                                   context,

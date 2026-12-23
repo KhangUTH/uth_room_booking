@@ -1,6 +1,5 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
-
-import '../models/booking.dart';
+import 'package:uth_room_booking/features/booking/models/booking.dart';
 
 typedef AssetCatalog = ({
   List<BookingAsset> rooms,

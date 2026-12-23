@@ -1,4 +1,4 @@
-import '../../../core/text/vietnamese_text.dart';
+import 'package:uth_room_booking/core/text/vietnamese_text.dart';
 
 const _equipmentAliases = {
   'headset': 'tai nghe',

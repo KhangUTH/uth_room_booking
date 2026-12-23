@@ -1,10 +1,10 @@
-import '../../auth/models/user_role.dart';
-import '../../notifications/data/notice_store.dart';
-import '../../technician/controllers/maintenance_proposal_controller.dart';
-import '../../technician/models/maintenance_proposal.dart';
-import '../models/booking_asset_mention.dart';
-import '../models/chat_message.dart';
-import 'chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/data/chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/models/booking_asset_mention.dart';
+import 'package:uth_room_booking/features/ai_chat/models/chat_message.dart';
+import 'package:uth_room_booking/features/auth/models/user_role.dart';
+import 'package:uth_room_booking/features/notifications/data/notice_store.dart';
+import 'package:uth_room_booking/features/technician/controllers/maintenance_proposal_controller.dart';
+import 'package:uth_room_booking/features/technician/models/maintenance_proposal.dart';
 
 class LabActivityChatRepository implements ChatRepository {
   const LabActivityChatRepository(
@@ -52,6 +52,17 @@ class LabActivityChatRepository implements ChatRepository {
       return local.replyTo(message);
     }
     final text = normalizeBookingQuestion(message.text);
+    if (role == UserRole.technician &&
+        RegExp(r'\bde xuat\b.*\bthiet bi\b').hasMatch(text) &&
+        !RegExp(
+          r'\b(?:duyet|trang thai|da gui|cua toi|cua minh|danh sach|huy|lich su)\b',
+        ).hasMatch(text)) {
+      return const ChatReply(
+        ChatReplyType.text,
+        'Chọn thiết bị và mô tả lý do cần bảo trì hoặc thay mới. Bạn có thể kiểm tra lại trước khi gửi.',
+        topic: ChatTopic.equipmentProposal,
+      );
+    }
     if (_notice.hasMatch(text) &&
         _publicNotice.hasMatch(text) &&
         !_personalNotice.hasMatch(text)) {

@@ -1,14 +1,13 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
-
-import '../data/chat_history_store.dart';
-import '../data/chat_repository.dart';
-import '../models/chat_history_entry.dart';
-import '../models/chat_history_privacy.dart';
-import '../models/chat_message.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:uth_room_booking/features/ai_chat/data/chat_history_store.dart';
+import 'package:uth_room_booking/features/ai_chat/data/chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/models/chat_history_entry.dart';
+import 'package:uth_room_booking/features/ai_chat/models/chat_history_privacy.dart';
+import 'package:uth_room_booking/features/ai_chat/models/chat_message.dart';
 
 class _Conversation {
   _Conversation(this.id, this.turns, {this.older, this.savedTitle});
@@ -215,14 +214,31 @@ class ChatController extends Cubit<ChatState> {
     final anchor = replyTo != null && _messages.contains(replyTo)
         ? replyTo
         : _messages.reversed.where((entry) => entry.reply != null).firstOrNull;
-    final privacyReply = ChatHistoryPrivacy.containsSensitiveText(message)
-        ? ChatHistoryPrivacy.reply
-        : ChatHistoryPrivacy.asksOtherAccountData(message)
-        ? ChatHistoryPrivacy.otherAccountReply
-        : null;
+    final lastReply = anchor?.reply?.text;
+    final teacherContext =
+        anchor?.followUpTopic == ChatTopic.personLookup ||
+        lastReply == ChatHistoryPrivacy.teacherReply.text;
+    final privacyReply =
+        ChatHistoryPrivacy.refusal(
+          message,
+          afterPersonLookup:
+              teacherContext ||
+              lastReply == ChatHistoryPrivacy.userReply.text ||
+              lastReply == ChatHistoryPrivacy.otherAccountReply.text,
+          teacherContext: teacherContext,
+        ) ??
+        (ChatHistoryPrivacy.containsSensitiveText(message)
+            ? ChatHistoryPrivacy.reply
+            : null);
+    // Refusing a lookup does not make the question itself confidential.
     final blocked = privacyReply != null;
     final entry = ChatMessage(
-      blocked ? ChatHistoryPrivacy.hiddenText : message,
+      message,
+      history: blocked
+          ? const []
+          : ChatHistoryPrivacy.publicHistory(
+              _messages.reversed.skipWhile((turn) => turn != anchor).take(2),
+            ),
       image: blocked ? null : image,
       room: room,
       preferLocal: preferLocal,

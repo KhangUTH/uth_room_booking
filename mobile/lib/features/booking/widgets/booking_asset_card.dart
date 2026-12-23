@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
-
-import '../../../theme/app_colors.dart';
-import '../models/booking.dart';
-import 'booking_status_badge.dart';
+import 'package:uth_room_booking/features/booking/models/booking.dart';
+import 'package:uth_room_booking/features/booking/widgets/booking_status_badge.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
 const _pale = Color(0xFFDCEFEF);
 const _line = Color(0xFFD6E6E7);

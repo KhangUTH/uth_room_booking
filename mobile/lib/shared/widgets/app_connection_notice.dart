@@ -2,9 +2,8 @@ import 'dart:io' show SocketException;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-
-import '../../core/network/app_connection_cubit.dart';
-import 'connection_status_notice.dart';
+import 'package:uth_room_booking/core/network/app_connection_cubit.dart';
+import 'package:uth_room_booking/shared/widgets/connection_status_notice.dart';
 
 /// Owns the connectivity notice above the navigator for the whole app.
 class AppConnectionNotice extends StatefulWidget {

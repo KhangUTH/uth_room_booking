@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
-
-import '../../../theme/app_colors.dart';
-import '../../booking/data/sample_booking_data.dart';
-import '../../booking/models/booking.dart';
+import 'package:uth_room_booking/features/booking/models/booking.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
 class MaintenanceAssetField extends StatelessWidget {
   const MaintenanceAssetField({
@@ -20,8 +18,7 @@ class MaintenanceAssetField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final assets =
-        catalogAssets ?? (rooms ? sampleBookingRooms : sampleBookingEquipment);
+    final assets = catalogAssets ?? const <BookingAsset>[];
     final categoryIcon = rooms
         ? Icons.apartment_outlined
         : Icons.devices_other_outlined;

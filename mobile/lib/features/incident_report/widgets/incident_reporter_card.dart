@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
-
-import '../../../theme/app_colors.dart';
-import '../../auth/models/user_role.dart';
+import 'package:uth_room_booking/features/auth/models/user_role.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
 class IncidentReporterCard extends StatelessWidget {
   const IncidentReporterCard({

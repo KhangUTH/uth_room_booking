@@ -1,9 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-
-import '../../../theme/app_colors.dart';
-import '../models/chat_history_entry.dart';
+import 'package:uth_room_booking/features/ai_chat/models/chat_history_entry.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
 typedef ChatHistorySelection = ({ChatHistorySummary item, bool preferCache});
 

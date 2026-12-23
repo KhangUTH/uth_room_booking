@@ -1,11 +1,10 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:uth_room_booking/core/router/app_route.dart';
 import 'package:flutter/material.dart';
-
-import '../widgets/splash_lab_illustration.dart';
-import '../widgets/splash_ring_painters.dart';
+import 'package:uth_room_booking/core/router/app_route.dart';
+import 'package:uth_room_booking/features/splash/widgets/splash_lab_illustration.dart';
+import 'package:uth_room_booking/features/splash/widgets/splash_ring_painters.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key, this.restoreSession, this.initialPermissions});

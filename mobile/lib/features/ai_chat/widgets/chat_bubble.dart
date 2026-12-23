@@ -1,10 +1,9 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-
-import '../../../theme/app_colors.dart';
-import 'chat_avatar.dart';
-import 'chat_surface.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_avatar.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_surface.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
 class ChatBubble extends StatelessWidget {
   const ChatBubble({

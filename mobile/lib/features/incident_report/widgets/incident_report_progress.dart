@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
-
-import '../../../theme/app_colors.dart';
-import '../models/incident_report.dart';
+import 'package:uth_room_booking/features/incident_report/models/incident_report.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
 const _line = Color(0xFFD6E6E7);
 const _muted = Color(0xFF526E74);

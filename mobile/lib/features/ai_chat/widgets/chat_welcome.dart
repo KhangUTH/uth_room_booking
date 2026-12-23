@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
-
-import '../../../theme/app_colors.dart';
-import 'chat_avatar.dart';
-import 'chat_entrance.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_avatar.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_entrance.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
 List<(IconData, String)> chatSuggestions({required bool isTechnician}) =>
     isTechnician

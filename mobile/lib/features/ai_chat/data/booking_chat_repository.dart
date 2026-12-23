@@ -1,45 +1,25 @@
-import '../../../core/text/vietnamese_text.dart';
-import '../../booking/models/booking.dart';
-import '../../booking/data/booking_store.dart';
-import '../models/chat_message.dart';
-import 'booking_status_chat_reply.dart';
-import 'chat_repository.dart';
+import 'package:uth_room_booking/core/text/vietnamese_text.dart';
+import 'package:uth_room_booking/features/ai_chat/data/booking_status_chat_reply.dart';
+import 'package:uth_room_booking/features/ai_chat/data/chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/models/chat_message.dart';
+import 'package:uth_room_booking/features/booking/data/booking_store.dart';
+import 'package:uth_room_booking/features/booking/models/booking.dart';
 
-class MockChatRepository implements ChatRepository {
-  const MockChatRepository({
+class BookingChatRepository implements ChatRepository {
+  const BookingChatRepository({
     required this.loadSchedule,
     this.loadBookingForSlot,
     this.loadScheduleForDate,
     this.loadHistory,
-    this.demo = true,
   });
 
   final Future<List<Booking>> Function(ScheduleQuestion) loadSchedule;
   final Future<Booking?> Function(BookingSlot)? loadBookingForSlot;
   final Future<List<Booking>> Function(DateTime)? loadScheduleForDate;
   final Future<List<Booking>> Function()? loadHistory;
-  final bool demo;
-
-  static const rooms = <ChatRoom>[
-    (
-      name: 'Phòng A2.03',
-      shift: 'Ca chiều',
-      time: '13:00 – 16:30',
-      capacity: 40,
-      available: 24,
-    ),
-    (
-      name: 'Phòng B1.07',
-      shift: 'Ca chiều',
-      time: '13:00 – 16:30',
-      capacity: 40,
-      available: 18,
-    ),
-  ];
 
   @override
   Future<ChatReply> replyTo(ChatMessage message) async {
-    if (demo) await Future<void>.delayed(const Duration(milliseconds: 800));
     final text = foldVietnamese(message.text);
     if (message.previousSchedule case final previous?
         when message.asksPreviousScheduleLocation) {
@@ -53,31 +33,6 @@ class MockChatRepository implements ChatRepository {
         _ => 'Có vài ca trong kết quả trên. Bạn muốn xem địa điểm của ca nào?',
       };
       return ChatReply(ChatReplyType.text, answer, retainsContext: true);
-    }
-    if (demo && text.contains('so sanh 2 phong')) {
-      return ChatReply(
-        ChatReplyType.text,
-        '${rooms.first.name} còn ${rooms.first.available} máy, '
-        'còn ${rooms.last.name} có ${rooms.last.available} máy trong cùng ca mẫu.',
-      );
-    }
-    var selectedRoom = message.room;
-    if (selectedRoom == null && text.contains('dat phong')) {
-      selectedRoom = rooms
-          .where(
-            (room) => text.contains(
-              foldVietnamese(room.name).replaceFirst('phong ', ''),
-            ),
-          )
-          .firstOrNull;
-    }
-    if (demo && selectedRoom != null) {
-      return ChatReply(
-        ChatReplyType.booking,
-        'Bạn kiểm tra lại ca mẫu trước khi xác nhận nhé.',
-        room: selectedRoom,
-        rooms: rooms,
-      );
     }
     final asksApproval = RegExp(r'\b(?:trang thai|sao roi|duyet|tu choi)\b')
         .hasMatch(text);
@@ -97,15 +52,9 @@ class MockChatRepository implements ChatRepository {
       if (reply != null) return reply;
     }
     if (asksApproval && RegExp(r'bao cao|su co').hasMatch(text)) {
-      if (!demo) {
-        return const ChatReply(
-          ChatReplyType.report,
-          'Mở Báo cáo để xem tiến độ các sự cố bạn đã gửi.',
-        );
-      }
       return const ChatReply(
         ChatReplyType.report,
-        'Đây là trạng thái báo cáo mẫu.',
+        'Mở Báo cáo để xem tiến độ các sự cố bạn đã gửi.',
       );
     }
     if (message.image != null ||
@@ -120,16 +69,9 @@ class MockChatRepository implements ChatRepository {
         text.contains('phong nao') ||
         text.contains('con trong') ||
         text.contains('dat phong')) {
-      if (!demo) {
-        return const ChatReply(
-          ChatReplyType.rooms,
-          'Chọn ngày và ca trong Lịch để xem phòng còn trống.',
-        );
-      }
       return const ChatReply(
         ChatReplyType.rooms,
-        'Chiều nay có 2 phòng trống trong danh sách mẫu. Phòng A2.03 còn nhiều máy nhất.',
-        rooms: rooms,
+        'Chọn ngày và ca trong Lịch để xem phòng còn trống.',
       );
     }
     if (text.contains('thiet bi')) {

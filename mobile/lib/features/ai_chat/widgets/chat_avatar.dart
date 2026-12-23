@@ -2,9 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
-
-import '../../../shared/widgets/uth_ai_robot.dart';
-import '../../../theme/app_colors.dart';
+import 'package:uth_room_booking/shared/widgets/uth_ai_robot.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
 class UthAiAvatar extends StatelessWidget {
   const UthAiAvatar({super.key, required this.size});

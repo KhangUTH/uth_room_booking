@@ -1,10 +1,10 @@
 import 'dart:io' show SocketException;
 
 import 'package:flutter_bloc/flutter_bloc.dart';
-
-import '../../../core/network/app_network_status.dart';
-import '../models/booking.dart';
-import 'booking_controller.dart';
+import 'package:uth_room_booking/core/network/app_network_status.dart';
+import 'package:uth_room_booking/core/network/connection_failure.dart';
+import 'package:uth_room_booking/features/booking/controllers/booking_controller.dart';
+import 'package:uth_room_booking/features/booking/models/booking.dart';
 
 typedef _HistoryLoad = ({bool loading, Object? failure});
 typedef _SlotsLoad = ({
@@ -48,6 +48,9 @@ class ScheduleRefreshCubit extends Cubit<ScheduleRefreshState> {
       await bookings.refreshHistory();
     } catch (error) {
       failure = error;
+      if (!bookings.hasHistory && isConnectionFailure(error)) {
+        await bookings.restoreCachedHistory();
+      }
     }
     if (isClosed || request != _historyRequest) return;
     emit((history: (loading: false, failure: failure), slots: state.slots));

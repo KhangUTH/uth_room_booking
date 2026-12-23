@@ -1,28 +1,24 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-
+import 'package:uth_room_booking/features/booking/data/booking_store.dart';
+import 'package:uth_room_booking/features/incident_report/data/incident_report_store.dart';
+import 'package:uth_room_booking/features/notifications/data/notice_store.dart';
+import 'package:uth_room_booking/features/notifications/models/app_notice.dart';
+import 'package:uth_room_booking/features/notifications/presentation/notice_navigation.dart';
+import 'package:uth_room_booking/features/notifications/widgets/notice_card.dart';
+import 'package:uth_room_booking/features/notifications/widgets/notice_details_sheet.dart';
+import 'package:uth_room_booking/features/notifications/widgets/notice_search_filters.dart';
+import 'package:uth_room_booking/features/technician/controllers/maintenance_proposal_controller.dart';
+import 'package:uth_room_booking/features/technician/data/technician_incident_store.dart';
+import 'package:uth_room_booking/shared/widgets/empty_state_card.dart';
 import 'package:uth_room_booking/theme/app_colors.dart';
-
-import '../../booking/data/booking_store.dart';
-import '../../incident_report/data/incident_report_store.dart';
-import '../../technician/data/technician_incident_store.dart';
-import '../../technician/controllers/maintenance_proposal_controller.dart';
-import '../data/notice_store.dart';
-import '../data/sample_notices.dart';
-import '../models/app_notice.dart';
-import '../widgets/notice_card.dart';
-import '../widgets/notice_details_sheet.dart';
-import '../widgets/notice_search_filters.dart';
-import 'notice_navigation.dart';
-
-const _muted = Color(0xFF596577);
 
 class NotificationsView extends StatefulWidget {
   const NotificationsView({
     super.key,
     required this.read,
     required this.saved,
-    this.notices = demoNotices,
+    this.notices = const [],
     this.store,
     this.bookingStore,
     this.incidentStore,
@@ -274,12 +270,7 @@ class _NotificationsViewState extends State<NotificationsView> {
                       ),
                     )
                   : visibleNotices.isEmpty
-                  ? const _InboxMessage(
-                      child: Text(
-                        'Không có thông báo',
-                        style: TextStyle(color: _muted),
-                      ),
-                    )
+                  ? _buildEmptyInbox()
                   : ListView.separated(
                       physics: const AlwaysScrollableScrollPhysics(),
                       keyboardDismissBehavior:
@@ -364,12 +355,37 @@ class _NotificationsViewState extends State<NotificationsView> {
                         ? null
                         : () => _deleteSelected(selectedIds),
                     icon: const Icon(Icons.delete_outline),
+                    color: const Color.fromARGB(255, 209, 0, 0),
                   ),
                 ]
               : null,
         ),
         body: content,
       ),
+    );
+  }
+
+  Widget _buildEmptyInbox() {
+    final (title, message) = _query.isNotEmpty
+        ? ('Không tìm thấy thông báo', 'Thử tìm kiếm bằng từ khóa khác.')
+        : switch (_filter) {
+            NoticeFilter.all => (
+              'Chưa có thông báo',
+              'Thông báo mới sẽ xuất hiện tại đây.',
+            ),
+            NoticeFilter.unread => (
+              'Chưa có thông báo chưa đọc',
+              'Bạn đã đọc hết các thông báo.',
+            ),
+            NoticeFilter.saved => (
+              'Chưa có thông báo đã lưu',
+              'Nhấn biểu tượng lưu trên thông báo để xem lại tại đây.',
+            ),
+          };
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+      children: [EmptyStateCard(title: title, message: message)],
     );
   }
 

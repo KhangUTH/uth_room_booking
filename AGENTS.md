@@ -1,36 +1,48 @@
 # AGENTS.md
 
-## 1. Phạm vi và stack mobile
+## 1. Phạm vi, stack và ngoại lệ
 
-- Các quy tắc Flutter bên dưới áp dụng cho `mobile/`. Trước khi sửa, đọc mã hiện có và [cấu trúc các tính năng](mobile/lib/features/README.md). Xem [cây thư mục mobile](mobile/PROJECT_STRUCTURE.md) khi cần tìm file phụ trách.
-- Dự án dùng Flutter và Dart với null safety. Xem `mobile/pubspec.yaml` để biết ràng buộc SDK và dependencies thực tế. Truy cập backend qua `supabase_flutter` và dùng `http` cho các yêu cầu HTTP riêng.
-- State nghiệp vụ dùng `flutter_bloc`. Điều hướng dùng `Navigator`, `MaterialApp.onGenerateRoute` và `AppRouter`. Xem [kiến trúc mobile](mobile/PROJECT_STRUCTURE.md#kiến-trúc-quản-lý-trạng-thái) và [kết quả kiểm thử](HANDOFF.md).
-- Dùng Bloc cho luồng có nhiều loại sự kiện cần điều phối hoặc kiểm soát thứ tự. Dùng Cubit cho luồng có thao tác trực tiếp và trạng thái quan sát được. Giữ focus, controller nhập liệu, animation, bản nháp và lựa chọn hiển thị cục bộ trong widget khi phù hợp.
-- Đặt Bloc/Cubit, event và state trong tính năng phụ trách, ưu tiên `controllers/`. Tái sử dụng store/repository, phát trạng thái từ lớp nghiệp vụ và xử lý điều hướng hoặc thông báo trong widget. Đóng Bloc/Cubit, subscription và timer tại nơi sở hữu. Khi một route dùng lại instance thuộc phiên, nơi sở hữu phiên vẫn chịu trách nhiệm đóng instance.
+- Quy tắc Flutter áp dụng cho `mobile/`. Dự án dùng Flutter và Dart (null safety); xem `mobile/pubspec.yaml` cho ràng buộc SDK và dependencies thực tế.
+- Backend chính là Supabase (`supabase_flutter`, và `http` cho yêu cầu HTTP riêng). Thư mục `supabase/` ở gốc repo là phần dùng chung: không sửa schema, RLS hoặc Edge Function trừ khi yêu cầu nêu rõ.
+- Firebase trên Android chỉ phục vụ thông báo/push (`MainActivity.kt`, `google-services.json`). Chỉ sửa mã hoặc cấu hình native trong `android/`, `ios/` khi yêu cầu bao gồm phần đó.
+- State nghiệp vụ dùng `flutter_bloc`. Điều hướng dùng `Navigator`, `MaterialApp.onGenerateRoute` và `AppRouter`.
+  - Dùng `Bloc` cho luồng có nhiều loại sự kiện cần điều phối hoặc kiểm soát thứ tự. Dùng `Cubit` cho luồng thao tác trực tiếp với trạng thái quan sát được.
+  - Giữ focus, controller nhập liệu, animation, bản nháp và lựa chọn hiển thị cục bộ trong widget. Đặt Bloc/Cubit, event, state ưu tiên trong `controllers/` của tính năng; tái sử dụng store/repository; đóng Bloc/Cubit, subscription và timer tại nơi sở hữu (route con mượn instance phiên không tự đóng).
+- Ngoại lệ kiến trúc hiện tại (không tự dời file hoặc refactor sang Cubit nếu không được yêu cầu):
+  - `ProfileAvatarController` nằm tại `mobile/lib/features/profile/presentation/profile_avatar_controller.dart`.
+  - `NoticeStore` giữ dạng store phát snapshot trong `mobile/lib/features/notifications/data/notice_store.dart`.
+- Dữ liệu mẫu, mock và fake phục vụ kiểm thử nằm trong `mobile/test/fixtures/` và được truyền tường minh qua dependency injection. App chính dùng repository/store Supabase, kể cả route danh sách `room/` và `equipment/`.
 
-## 2. Tổ chức mã theo tính năng
+## 2. Tổ chức mã và tài liệu tra cứu
 
-- `mobile/lib/features/<tính_năng>/` chứa mã của tính năng. `presentation/` phụ trách bố cục màn hình, điều hướng và trạng thái cục bộ. `widgets/` chứa form, danh sách, thẻ, hộp thoại và bottom sheet. `controllers/` hoặc `models/` giữ quy tắc nghiệp vụ phù hợp. `data/` chứa store, repository, truy cập backend và dữ liệu mẫu.
-- `mobile/lib/core/` chứa router, kết nối nền tảng, mạng và tiện ích dùng chung. `mobile/lib/shared/` chứa widget và layout thực sự dùng ở nhiều tính năng. `mobile/lib/theme/` tập trung màu, cỡ chữ và theme.
-- Dùng các thư mục và lớp sẵn có. Chỉ thêm lớp `domain/` khi một tính năng có nghiệp vụ phức tạp cần tách hoặc tái sử dụng.
-- Bám sát phạm vi yêu cầu. Tái sử dụng hàm, widget, controller và lớp dữ liệu hiện có. Chỉ tách file khi có trách nhiệm rõ ràng và nơi sử dụng. Khi tách, cập nhật các nơi gọi và bỏ cách triển khai cũ đã được thay thế. Giữ các tính năng đang phát triển trừ khi người dùng yêu cầu xóa.
+- `mobile/lib/features/<tính_năng>/`: `presentation/` (bố cục màn hình, điều hướng, trạng thái cục bộ), `widgets/` (form, danh sách, thẻ, hộp thoại, bottom sheet), `controllers/` hoặc `models/` (quy tắc nghiệp vụ phù hợp), `data/` (store, repository, truy cập backend). Chỉ thêm `domain/` khi nghiệp vụ phức tạp cần tách hoặc tái sử dụng.
+- `mobile/lib/core/`: router, kết nối nền tảng, mạng và tiện ích chung. `mobile/lib/shared/`: widget và layout dùng ở nhiều tính năng. `mobile/lib/theme/`: màu, cỡ chữ và theme.
+- **Đọc tài liệu có điều kiện (không đọc thừa khi đã biết rõ file cần sửa):**
+  - Chỉ đọc [mobile/lib/features/README.md](mobile/lib/features/README.md) khi tạo tính năng mới hoặc chưa rõ nơi đặt file.
+  - Chỉ tra [mobile/PROJECT_STRUCTURE.md](mobile/PROJECT_STRUCTURE.md) khi chưa biết file phụ trách hoặc cần đối chiếu kiến trúc.
+  - Chỉ đọc [mobile/lib/features/ai_chat/README.md](mobile/lib/features/ai_chat/README.md) khi sửa UTH AI, nhập giọng nói, lịch sử chat hoặc Edge Function `classify-uth-chat`.
+  - Chỉ đọc đúng mục liên quan trong [docs/specs/mobile_behavior.md](docs/specs/mobile_behavior.md) khi sửa Lịch/Realtime, mạng/offline, Báo cáo sự cố, Kỹ thuật, Splash hoặc cần tra widget đặc thù.
 
 ## 3. Quy tắc Flutter và Dart
 
-- Dùng `const` khi phù hợp. Tách bố cục thành widget riêng khi giúp dễ đọc, tái sử dụng hoặc cô lập phần cần cập nhật. Đặt việc gọi mạng và xử lý nghiệp vụ ngoài `build()`.
-- Ưu tiên model bất biến bằng các kiểu Dart sẵn có. Với dữ liệu bất đồng bộ, xử lý các trạng thái đang tải, có dữ liệu, trống và lỗi khi phù hợp. Giữ dữ liệu đã tải khi làm mới thất bại nếu luồng hiện tại hỗ trợ.
-- Dùng `snake_case.dart` cho file và `UpperCamelCase` cho lớp. Theo quy ước import của module hiện có. Ưu tiên `package:uth_room_booking/...` khi đường dẫn tương đối qua nhiều cấp.
-- Tái sử dụng nhãn, formatter và thông báo dùng chung. Gom chuỗi lặp lại ở nơi phù hợp để dễ cập nhật hoặc bản địa hóa. Khi tính năng đã có cơ chế bản địa hóa, thêm chuỗi theo cơ chế đó.
+- Dùng `const` khi phù hợp; tách bố cục thành widget riêng khi giúp dễ đọc, tái sử dụng hoặc cô lập phần rebuild. Không gọi mạng hoặc xử lý nghiệp vụ trong `build()`.
+- Ưu tiên model bất biến bằng kiểu Dart sẵn có. Với dữ liệu bất đồng bộ, xử lý đủ trạng thái đang tải, có dữ liệu, trống và lỗi; giữ dữ liệu đã tải khi làm mới thất bại nếu luồng hiện tại hỗ trợ.
+- File dùng `snake_case.dart`, lớp dùng `UpperCamelCase`. Theo quy ước import của module hiện có; dùng đầy đủ `package:uth_room_booking/...` khi import từ `test/`, `integration_test/` hoặc qua nhiều cấp thư mục.
+- Tái sử dụng nhãn, formatter, hàm, widget, controller và thông báo dùng chung; gom chuỗi lặp lại ở nơi phù hợp.
 
-## 4. Phạm vi thay đổi và kiểm tra
+## 4. Tiết kiệm token, phạm vi sửa và kiểm tra
 
-- Trao đổi với người dùng trước khi thêm dependency trực tiếp vào `pubspec.yaml`. Chỉ sửa cấu hình hoặc mã native trong `android/`, `ios/` khi yêu cầu bao gồm phần đó.
-- Khi gặp file sinh tự động như `*.g.dart` hoặc `*.freezed.dart`, sửa nguồn rồi dùng lệnh sinh mã của tính năng nếu công cụ đã được cấu hình.
-- Từ thư mục `mobile/`, chạy `dart format <các file Dart đã sửa>`, `flutter analyze` và `flutter test <các file test liên quan>` khi thay đổi mã Flutter.
-- Trước khi hoàn tất, xem lại diff để phát hiện mã trùng, import dư, helper hoặc trạng thái không dùng và thay đổi ngoài phạm vi. Báo rõ các kiểm tra đã chạy và phần còn chưa xác minh.
+- Không quét toàn repo; bỏ qua `pubspec.lock`, `build/`, `.dart_tool/`, `assets/`, `*.g.dart` và `*.freezed.dart` trừ khi tác vụ liên quan trực tiếp.
+- Bám sát phạm vi yêu cầu; không refactor ngoài phạm vi, không tự sửa file ngoài danh sách. Chỉ tách file khi có trách nhiệm rõ ràng và cập nhật nơi gọi, bỏ mã cũ đã thay thế. Giữ nguyên tính năng đang phát triển trừ khi người dùng yêu cầu xóa.
+- Trao đổi với người dùng trước khi thêm dependency trực tiếp vào `pubspec.yaml`.
+- Nếu sửa nguồn có file sinh tự động (`*.g.dart`, `*.freezed.dart`), không tự chạy `build_runner` trừ khi được yêu cầu — nhắc người dùng tự chạy. Không tự chạy `integration_test/` (có gọi Supabase thử nghiệm) trừ khi được yêu cầu.
+- Từ thư mục `mobile/`, ưu tiên chạy `dart format <các file Dart đã sửa>`, `flutter analyze <file/thư mục đã sửa>` và `flutter test <các file test liên quan>`. Chỉ chạy `flutter analyze` toàn dự án khi thay đổi diện rộng.
+- Xem lại diff trước khi xong để loại mã trùng, import dư, helper/trạng thái thừa.
+- **Định dạng phản hồi gọn:** chỉ nêu file đã sửa, tóm tắt thay đổi tối đa 5 gạch đầu dòng, kết quả kiểm tra (nếu lỗi chỉ trích dòng lỗi chính) và phần chưa xác minh. Không in lại toàn bộ file code.
 
 ## 5. Bàn giao công việc
 
-- Áp dụng cho toàn bộ repo. Khi bắt đầu hoặc nối tiếp công việc, đọc [HANDOFF.md](HANDOFF.md) và đối chiếu với mã hiện tại, nhất là khi đổi chat.
-- Sau mỗi đầu việc hoàn tất, cập nhật `HANDOFF.md` trước khi báo xong. Ghi ngắn gọn phần đã làm, file chính, kết quả kiểm thử thực tế và bước tiếp theo hoặc phần còn chờ. Khi tiếp nối cùng một đầu việc, cập nhật mục hiện có để tránh lặp.
-- Sau khi hoàn tất và xác minh một đợt nâng cấp stack hoặc kiến trúc, cập nhật `AGENTS.md` theo trạng thái thực tế trong cùng đợt thay đổi. Nếu chuyển từng luồng, ghi rõ phần đã chuyển và quy ước đang áp dụng cho phần còn lại.
+- Áp dụng cho toàn repo. Khi bắt đầu hoặc nối tiếp việc (nhất là khi đổi thread), đọc [HANDOFF.md](HANDOFF.md) và đối chiếu với mã hiện tại.
+- Sau mỗi đầu việc hoàn tất, cập nhật `HANDOFF.md` trước khi báo xong (phần đã làm, file chính, kết quả test thực tế, bước tiếp theo hoặc phần còn chờ). Ghi đè mục đang mở nếu nối tiếp cùng đầu việc và giữ phần task hiện tại gọn (tối đa khoảng 30–40 dòng).
+- Chỉ cập nhật `mobile/PROJECT_STRUCTURE.md` khi thêm, xóa, đổi tên hoặc di chuyển file.
+- Sau khi hoàn tất và xác minh một đợt nâng cấp stack hoặc kiến trúc, cập nhật `AGENTS.md` theo trạng thái thực tế trong cùng đợt (nếu chuyển từng phần, ghi rõ phần đã chuyển và quy ước cho phần còn lại).

@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
-
-import '../../../theme/app_colors.dart';
-import '../../../theme/app_text_sizes.dart';
-import '../models/technician_task.dart';
-import '../models/task_filter.dart';
-import 'task_details.dart';
+import 'package:uth_room_booking/features/technician/models/task_filter.dart';
+import 'package:uth_room_booking/features/technician/models/technician_task.dart';
+import 'package:uth_room_booking/features/technician/widgets/task_details.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
+import 'package:uth_room_booking/theme/app_text_sizes.dart';
 
 class TechnicianTaskCard extends StatelessWidget {
   const TechnicianTaskCard({

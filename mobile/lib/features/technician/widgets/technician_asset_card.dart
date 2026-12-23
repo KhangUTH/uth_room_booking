@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
-
-import '../../../theme/app_colors.dart';
-import '../../../theme/app_text_sizes.dart';
-import '../../booking/models/booking.dart';
-import 'technician_panel.dart';
+import 'package:uth_room_booking/features/booking/models/booking.dart';
+import 'package:uth_room_booking/features/technician/widgets/technician_panel.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
+import 'package:uth_room_booking/theme/app_text_sizes.dart';
 
 bool isAssetInMaintenance(BookingAsset asset) =>
     asset.slots.contains(SlotStatus.maintenance);

@@ -1,11 +1,11 @@
-import '../../auth/models/user_role.dart';
-import '../../booking/controllers/booking_controller.dart';
-import '../../booking/data/asset_catalog.dart';
-import '../../booking/data/booking_store.dart';
-import '../../booking/models/booking.dart';
-import '../models/chat_message.dart';
-import '../models/booking_asset_mention.dart';
-import 'chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/data/chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/models/booking_asset_mention.dart';
+import 'package:uth_room_booking/features/ai_chat/models/chat_message.dart';
+import 'package:uth_room_booking/features/auth/models/user_role.dart';
+import 'package:uth_room_booking/features/booking/controllers/booking_controller.dart';
+import 'package:uth_room_booking/features/booking/data/asset_catalog.dart';
+import 'package:uth_room_booking/features/booking/data/booking_store.dart';
+import 'package:uth_room_booking/features/booking/models/booking.dart';
 
 class AvailabilityChatRepository implements ChatRepository {
   const AvailabilityChatRepository(this.local, this.bookings, this.loadCatalog);
@@ -15,10 +15,10 @@ class AvailabilityChatRepository implements ChatRepository {
   final Future<AssetCatalog> Function() loadCatalog;
 
   static final _followUp = RegExp(
-    r'^(?:(?:ban hay|hay|the|vay|con|doi sang|chuyen sang|chuyen qua)\s+){0,2}'
+    r'^(?:(?:ban hay|hay|the|vay|con|doi sang|chuyen sang|chuyen qua|thu|xem thu|neu la|lay)\s+){0,3}'
     r'(?:(?:minh|toi|em)\s+)?(?:muon\s+)?(?:(?:xem|chon|doi sang)\s+)?'
     r'(?:ca\s*\d|ca cuoi|luot cuoi|(?:(?:buoi|ca)\s+)?(?:sang|trua|chieu)|ngay|mai|hom nay|thu|chu nhat|'
-    r'(?:nhom (?:minh|toi|em) )?(?:co )?\d+\s*(?:nguoi|ban))',
+    r'(?:nhom (?:minh|toi|em) )?(?:co )?\d+\s*(?:nguoi|ban|sinh vien|sv))',
   );
   static final _unfinishedRequest = RegExp(
     r'^(?:(?:minh|toi|em)\s+)?muon(?:\s+(?:xem|chon))?[?.!… ]*$',
@@ -50,14 +50,23 @@ class AvailabilityChatRepository implements ChatRepository {
 
   @override
   Future<ChatReply> replyTo(ChatMessage message) async {
-    final text = foldBookingShiftWords(message.text.trim());
+    final folded = foldBookingShiftWords(message.text.trim());
+    final text = RegExp(r'\bcon pm (?:nao )?trong\b').hasMatch(folded)
+        ? folded.replaceFirst(RegExp(r'\bcon pm\b'), 'con phong may')
+        : folded;
     if (message.image != null ||
         message.asksBookingStatus ||
         message.asksPersonalSchedule) {
       return local.replyTo(message);
     }
     final previous = message.previousRoomSearch;
-    final followUp = _isFollowUp(message, text);
+    final teacher = bookings.role == UserRole.teacher;
+    final course = teacher
+        ? RegExp(r'\b(?:lop|lop hoc phan) ([a-z]+\d+[a-z0-9]*)\b')
+              .firstMatch(text)
+        : null;
+    final followUp =
+        _isFollowUp(message, text) || (course != null && previous != null);
     final wantsEquipment = _wantsEquipment(text);
     final wantsShift = _bookShift.hasMatch(text) && !_otherTopic.hasMatch(text);
     final wantsRoom =
@@ -111,9 +120,38 @@ class AvailabilityChatRepository implements ChatRepository {
     final timeWords = text.replaceAll(RegExp(r'\b(?:doi|chuyen) sang\b'), ' ');
     final morning = RegExp(r'\bsang\b').hasMatch(timeWords);
     final afternoon = RegExp(r'\bchieu\b').hasMatch(timeWords);
+    final clock = RegExp(
+      r'\b(\d{1,2})(?:(?::|h)(\d{2})|h| gio)?\s*(am|pm)\b|\b(\d{1,2})(?:h|:| gio)(\d{2})?\b',
+    ).firstMatch(timeWords);
+    int? clockShift;
+    if (clock != null) {
+      var hour = int.parse(clock[1] ?? clock[4]!);
+      final minute = int.parse(clock[2] ?? clock[5] ?? '0');
+      final period = clock[3];
+      if (period == 'pm' && hour < 12 ||
+          period == null && afternoon && hour < 7) {
+        hour += 12;
+      }
+      if (period == 'am' && hour == 12) hour = 0;
+      final time = hour * 60 + minute;
+      int minutes(String value) =>
+          int.parse(value.substring(0, 2)) * 60 + int.parse(value.substring(3));
+      if (minute < 60) {
+        for (var i = 0; i < bookingStartTimes.length; i++) {
+          if (time >= minutes(bookingStartTimes[i]) &&
+              time < minutes(bookingEndTimes[i])) {
+            clockShift = i;
+            break;
+          }
+        }
+      }
+    }
     final shift = switch (text) {
       _ when ca != null && index >= 1 && index <= 4 =>
         RoomSearchShift.values[RoomSearchShift.ca1.index + index - 1],
+      _ when clockShift != null =>
+        RoomSearchShift.values[RoomSearchShift.ca1.index + clockShift],
+      _ when clock != null => null,
       _
           when ca != null ||
               RegExp(r'buoi toi|toi nay|\d\s*(?:h\b|gio)').hasMatch(text) =>
@@ -127,16 +165,28 @@ class AvailabilityChatRepository implements ChatRepository {
       _ when afternoon && !morning => RoomSearchShift.afternoon,
       _ => null,
     };
+    final selectedCode = course?[1]?.toUpperCase();
+    final changedClass =
+        selectedCode != null && selectedCode != activeSearch?.courseCode;
     final people = _peopleIn(text);
     return _search(
       AvailabilitySearch(
         date: mentionsDay ? readBookingDate(text, today) : activeSearch?.date,
         shift:
-            (ca != null && (index < 1 || index > 4)) ||
+            (clock != null && clockShift == null && ca == null) ||
+                (ca != null && (index < 1 || index > 4)) ||
                 RegExp(r'\bca\s+chua\b').hasMatch(text)
             ? null
             : shift ?? activeSearch?.shift,
-        people: isEquipment ? null : people ?? activeSearch?.people,
+        people: isEquipment
+            ? null
+            : people ??
+                  (changedClass && activeSearch?.courseCode != null
+                      ? null
+                      : activeSearch?.people),
+        courseCode: teacher && !isEquipment
+            ? selectedCode ?? activeSearch?.courseCode
+            : null,
         isEquipment: isEquipment,
         computerRoomsOnly: computerRoomsOnly,
         assetName: isEquipment
@@ -189,7 +239,18 @@ class AvailabilityChatRepository implements ChatRepository {
     ) = query;
     final resource = isEquipment ? 'thiết bị' : 'phòng';
     final student = bookings.role == UserRole.student;
-    final minimum = BookingController.minimumStudentCount;
+    var minimum = BookingController.minimumStudentCount;
+    if (student && !isEquipment && bookings.liveGroups) {
+      try {
+        minimum = await bookings.minimumForGroup();
+      } catch (_) {
+        return ChatReply(
+          ChatReplyType.text,
+          'Chưa tải được quy định đặt phòng. Bạn thử lại nhé.',
+          roomSearch: query,
+        );
+      }
+    }
     if (people != null && people < (student ? minimum : 1)) {
       return ChatReply(
         ChatReplyType.text,
@@ -209,17 +270,59 @@ class AvailabilityChatRepository implements ChatRepository {
     if (date == null || shift == null) {
       return clarify(query);
     }
+    if (!isEquipment &&
+        bookings.role == UserRole.teacher &&
+        (people == null || query.courseCode != null)) {
+      try {
+        final courses =
+            await (bookings.store?.courses() ??
+                Future.value(bookings.initialCourses));
+        final selected = courses
+            .where((c) => c.code.toUpperCase() == query.courseCode)
+            .firstOrNull;
+        if (selected == null && courses.isNotEmpty) {
+          return ChatReply(
+            ChatReplyType.text,
+            'Thầy cô chọn lớp học phần để tìm phòng nhé.',
+            courses: courses,
+            roomSearch: query,
+          );
+        }
+        if (selected == null) {
+          return ChatReply(
+            ChatReplyType.text,
+            'Mình chưa thấy lớp học phần được phân công. Thầy cô có thể cho biết số người để xem phòng trống.',
+            roomSearch: query,
+          );
+        }
+        if (people == null) {
+          return ChatReply(
+            ChatReplyType.text,
+            'Lớp ${selected.code} có bao nhiêu sinh viên? Mình sẽ lọc phòng đủ chỗ.',
+            roomSearch: query,
+          );
+        }
+      } catch (_) {
+        return ChatReply(
+          ChatReplyType.error,
+          'Mình chưa tải được lớp học phần. Thầy cô thử lại nhé.',
+          roomSearch: query,
+        );
+      }
+    }
     if (!isEquipment && people == null) {
       return ChatReply(
         ChatReplyType.unknown,
-        'Nhóm bạn có bao nhiêu người để mình lọc phòng đủ chỗ?',
+        shift == RoomSearchShift.afternoon && date == today
+            ? 'Chiều nay nhóm bạn có bao nhiêu người để mình tìm phòng máy đủ chỗ?'
+            : 'Nhóm bạn có bao nhiêu người để mình lọc phòng đủ chỗ?',
         roomSearch: query,
       );
     }
     final shifts = switch (shift) {
       RoomSearchShift.all => [0, 1, 2, 3],
       RoomSearchShift.morning => [0, 1],
-      RoomSearchShift.afternoon => [3],
+      RoomSearchShift.afternoon => [2, 3],
       _ => [shift.index - RoomSearchShift.ca1.index],
     };
     if (shifts.every((index) => bookings.hasStarted(date, index))) {
@@ -268,7 +371,8 @@ class AvailabilityChatRepository implements ChatRepository {
       final opening = '${when[0].toUpperCase()}${when.substring(1)}';
       final group = people == null ? '' : ' cho nhóm $people người';
       final summary = results.isEmpty
-          ? '$opening chưa có $resource trống phù hợp$group.'
+          ? '$opening chưa có $resource trống phù hợp$group. '
+                '${shifts.length == 1 ? "Bạn muốn xem ca nào khác trong ngày?" : "Bạn muốn mình tìm vào ngày nào khác?"}'
           : '$opening có ${results.length} lựa chọn${isEquipment ? ' thiết bị' : ''}$group.';
       final blocked = conflictingShifts
           .map((index) => 'Ca ${index + 1}')
@@ -288,7 +392,7 @@ class AvailabilityChatRepository implements ChatRepository {
     } catch (_) {
       return ChatReply(
         ChatReplyType.error,
-        'Mình chưa tải được lịch $resource.',
+        'Mình chưa tải được lịch $resource. Bạn thử lại sau một lát nhé.',
         roomSearch: query,
       );
     }

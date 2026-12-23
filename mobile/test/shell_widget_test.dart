@@ -6,20 +6,18 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uth_room_booking/core/realtime/foreground_realtime_refresh.dart';
 import 'package:uth_room_booking/core/router/app_route.dart';
 import 'package:uth_room_booking/core/router/app_router.dart';
-import 'package:uth_room_booking/core/realtime/foreground_realtime_refresh.dart';
-import 'package:uth_room_booking/features/auth/models/user_role.dart';
 import 'package:uth_room_booking/features/ai_chat/data/gemini_chat_repository.dart';
 import 'package:uth_room_booking/features/ai_chat/presentation/chat_screen.dart';
 import 'package:uth_room_booking/features/ai_chat/widgets/chat_room_suggestions.dart';
+import 'package:uth_room_booking/features/auth/models/user_role.dart';
 import 'package:uth_room_booking/features/booking/controllers/booking_controller.dart';
 import 'package:uth_room_booking/features/booking/data/asset_catalog.dart';
 import 'package:uth_room_booking/features/booking/data/booking_store.dart';
-import 'package:uth_room_booking/features/booking/data/sample_booking_data.dart';
 import 'package:uth_room_booking/features/booking/models/booking.dart';
 import 'package:uth_room_booking/features/booking/presentation/schedule_view.dart';
 import 'package:uth_room_booking/features/booking/widgets/booking_calendar.dart';
@@ -27,12 +25,15 @@ import 'package:uth_room_booking/features/booking/widgets/booking_confirmation_s
 import 'package:uth_room_booking/features/notifications/data/notice_store.dart';
 import 'package:uth_room_booking/features/notifications/presentation/notifications_view.dart';
 import 'package:uth_room_booking/features/profile/presentation/app_permissions_page.dart';
+import 'package:uth_room_booking/features/profile/presentation/profile_view.dart';
 import 'package:uth_room_booking/features/room/presentation/room_list_page.dart';
 import 'package:uth_room_booking/shared/layouts/header.dart';
 import 'package:uth_room_booking/shared/layouts/main_shell.dart';
-import 'package:uth_room_booking/shared/widgets/connection_status_notice.dart';
 import 'package:uth_room_booking/shared/widgets/app_connection_notice.dart';
+import 'package:uth_room_booking/shared/widgets/connection_status_notice.dart';
 
+import 'fixtures/sample_booking_data.dart';
+import 'fixtures/shell_initial_data.dart';
 import 'support/widget_test_helpers.dart';
 
 class _ScheduleStore extends BookingStore {
@@ -124,6 +125,7 @@ void main() {
         onGenerateRoute: AppRouter.onGenerateRoute,
         builder: (_, child) => AppConnectionNotice(child: child!),
         home: MainShell(
+          initialData: testInitialData(UserRole.student),
           name: 'Sinh viên',
           id: 'SV-NETWORK',
           bookingStore: slots,
@@ -265,6 +267,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: MainShell(
+          initialData: testInitialData(UserRole.student),
           name: 'Sinh viên kiểm thử',
           id: 'SV01',
           role: UserRole.student,
@@ -444,6 +447,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: MainShell(
+          initialData: testInitialData(UserRole.student),
           name: 'Sinh viên kiểm thử',
           id: 'SV01',
           bookingStore: _ScheduleStore(client),
@@ -490,7 +494,7 @@ void main() {
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
-    await tester.pumpWidget(const MaterialApp(home: AppPermissionsPage()));
+    await tester.pumpWidget(MaterialApp(home: AppPermissionsPage()));
     await tester.pumpAndSettle();
     expect(find.text('Chưa cấp'), findsOneWidget);
 
@@ -599,6 +603,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: MainShell(
+          initialData: testInitialData(UserRole.student),
           name: 'Sinh viên kiểm thử',
           id: 'SV01',
           bookingStore: store,
@@ -651,6 +656,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: MainShell(
+          initialData: testInitialData(UserRole.student),
           name: 'Sinh viên kiểm thử',
           id: 'SV01',
           bookingStore: store,
@@ -673,7 +679,7 @@ void main() {
     expect(find.text('Danh sách thiết bị'), findsOneWidget);
     await tester.tap(find.text('Của tôi'));
     await tester.pumpAndSettle();
-    expect(find.text('Bạn chưa có đăng ký trong ngày này'), findsOneWidget);
+    expect(find.text('Chưa có lịch đăng ký trong ngày này'), findsOneWidget);
     expect(store.calls, 2);
     expect(store.historyCalls, historyCalls);
     await tester.tap(find.text('Trang chủ'));
@@ -758,7 +764,12 @@ void main() {
     final store = _PushTestNoticeStore(client);
     await tester.pumpWidget(
       MaterialApp(
-        home: MainShell(name: 'Sinh viên', id: 'SV01', noticeStore: store),
+        home: MainShell(
+          initialData: testInitialData(UserRole.student),
+          name: 'Sinh viên',
+          id: 'SV01',
+          noticeStore: store,
+        ),
         onGenerateRoute: AppRouter.onGenerateRoute,
       ),
     );
@@ -785,6 +796,117 @@ void main() {
     );
     expect(store.opened, 2);
     await unmountApp(tester);
+  }, variant: const TargetPlatformVariant({TargetPlatform.android}));
+
+  testWidgets('push nhắc mã mời nhóm tuân theo công tắc và không lặp', (
+    tester,
+  ) async {
+    const channel = MethodChannel('uth_room_booking/app_settings');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final shown = <int>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'status':
+          return {'notifications': 'granted'};
+        case 'pushToken':
+          return 'test-push-token-0123456789';
+        case 'showForegroundNotification':
+          shown.add((call.arguments as Map)['id'] as int);
+          return true;
+        default:
+          return null;
+      }
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    var noticeCount = 0;
+    var groupStillCollecting = true;
+    final client = (await tester.runAsync(
+      () async => SupabaseClient(
+        'https://example.com',
+        'test-key',
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+        httpClient: MockClient((request) async {
+          if (request.url.path.endsWith('/rpc/set_mobile_notification_token')) {
+            return http.Response('', 204, request: request);
+          }
+          if (request.url.path.endsWith('/bookings')) {
+            return http.Response(
+              jsonEncode([
+                {
+                  'id': 'group-1',
+                  'user_id': 'student',
+                  'room_id': 'room-1',
+                  'equipment_id': null,
+                  'start_time': '2030-03-12T13:00:00+07:00',
+                  'status': groupStillCollecting
+                      ? 'collecting_members'
+                      : 'pending',
+                  'student_count': 10,
+                  'expires_at': DateTime.now()
+                      .add(const Duration(minutes: 2))
+                      .toIso8601String(),
+                  'rooms': {
+                    'name': 'Phòng H003',
+                    'location': 'Tòa H',
+                    'capacity': 32,
+                  },
+                  'equipment': null,
+                  'teaching_sections': null,
+                },
+              ]),
+              200,
+              request: request,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          return http.Response(
+            jsonEncode([
+              for (var id = noticeCount; id > 0; id--)
+                {
+                  'id': id,
+                  'booking_id': 'group-$id',
+                  'title': NoticeStore.groupExpiryReminderTitle,
+                  'message': 'Nhóm còn dưới 3 phút để đủ thành viên.',
+                  'created_at': '2026-12-21T00:00:00Z',
+                },
+            ]),
+            200,
+            request: request,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
+      ),
+    ))!;
+    final store = NoticeStore(client);
+    addTearDown(() => tester.runAsync(client.dispose));
+    addTearDown(store.close);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    expect(await tester.runAsync(() => store.setPushEnabled(true)), isTrue);
+    await tester.runAsync(store.refresh);
+    noticeCount = 1;
+    await tester.runAsync(() async {
+      await store.refresh();
+      await Future<void>.delayed(Duration.zero);
+    });
+    await tester.pump();
+    expect(shown, [1]);
+    expect(store.bookingId(1), 'group-1');
+    await tester.runAsync(store.refresh);
+    expect(shown, [1]);
+    groupStillCollecting = false;
+    noticeCount = 2;
+    await tester.runAsync(() async {
+      await store.refresh();
+      await Future<void>.delayed(Duration.zero);
+    });
+    await tester.pump();
+    expect(shown, [1]);
+    expect(await tester.runAsync(() => store.setPushEnabled(false)), isTrue);
+    noticeCount = 3;
+    await tester.runAsync(store.refresh);
+    await tester.pump();
+    expect(shown, [1]);
+    expect(store.notices.map((notice) => notice.id), [3, 2, 1]);
   }, variant: const TargetPlatformVariant({TargetPlatform.android}));
 
   testWidgets('nhấn giữ, chọn tất cả và xóa thông báo đã chọn', (tester) async {
@@ -844,7 +966,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Xóa'));
     await tester.pumpAndSettle();
     expect(removedIds, unorderedEquals([1, 2]));
-    expect(find.text('Không có thông báo'), findsOneWidget);
+    expect(find.text('Chưa có thông báo'), findsOneWidget);
     await unmountApp(tester);
   });
 
@@ -854,6 +976,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: MainShell(
+          initialData: testInitialData(UserRole.student),
           name: 'Sinh viên kiểm thử',
           id: 'SV01',
           loadCatalog: () async {
@@ -878,14 +1001,169 @@ void main() {
     expect(find.text('Không tải được danh mục. Thử lại'), findsNothing);
   });
 
+  testWidgets('Thông báo trống theo từng bộ lọc và tìm kiếm', (tester) async {
+    await useMobileScreen(tester);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: NotificationsView(read: {}, saved: {}),
+      ),
+    );
+    expect(find.text('Chưa có thông báo'), findsOneWidget);
+    await tester.tap(find.text('Đã lưu'));
+    await tester.pumpAndSettle();
+    expect(find.text('Chưa có thông báo đã lưu'), findsOneWidget);
+    await tester.tap(find.text('Chưa đọc'));
+    await tester.pumpAndSettle();
+    expect(find.text('Chưa có thông báo chưa đọc'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'không khớp');
+    await tester.pumpAndSettle();
+    expect(find.text('Không tìm thấy thông báo'), findsOneWidget);
+  });
+
+  testWidgets('Cấp quyền tự bật push cho ba vai trò và ghi nhớ khi tự tắt', (
+    tester,
+  ) async {
+    await useMobileScreen(tester);
+    const channel = MethodChannel('uth_room_booking/app_settings');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    var granted = false;
+    messenger.setMockMethodCallHandler(
+      channel,
+      (call) async => switch (call.method) {
+        'status' => {'notifications': granted ? 'granted' : 'denied'},
+        'pushToken' => 'test-push-token-0123456789',
+        _ => null,
+      },
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final preferences = _MemoryPushPreferences();
+    var registrations = 0;
+    var removals = 0;
+    final client = (await tester.runAsync(
+      () async => SupabaseClient(
+        'https://example.com',
+        'test-key',
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+        httpClient: MockClient((request) async {
+          if (request.url.path.endsWith('/rpc/set_mobile_notification_token')) {
+            final token = jsonDecode(request.body)['device_token'];
+            if (token != null) {
+              registrations++;
+            } else {
+              removals++;
+            }
+            return http.Response('', 204, request: request);
+          }
+          return http.Response(
+            '[]',
+            200,
+            request: request,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
+      ),
+    ))!;
+    addTearDown(() => tester.runAsync(client.dispose));
+    await tester.runAsync(
+      () => client.auth.recoverSession(
+        jsonEncode({
+          'access_token': 'test-access-token',
+          'refresh_token': 'test-refresh-token',
+          'token_type': 'bearer',
+          'user': {
+            'id': 'test-account',
+            'aud': 'authenticated',
+            'created_at': '',
+            'app_metadata': {},
+          },
+        }),
+      ),
+    );
+    for (final role in UserRole.values) {
+      granted = false;
+      final key = NoticeStore.pushKey(role.name, 'account');
+      final store = NoticeStore(
+        client,
+        pushPreferenceKey: key,
+        preferences: preferences,
+      );
+      await tester.runAsync(store.syncPushPreference);
+      expect(store.state.pushEnabled, isFalse);
+      expect(await preferences.getBool(key), isNull);
+      final before = registrations;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ProfileView(id: 'account', role: role, noticeStore: store),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+      granted = true;
+      await tester.runAsync(store.syncPushPreference);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+      expect(await preferences.getBool(key), isTrue);
+      expect(registrations, before + 1);
+      final beforeOff = removals;
+      await tester.ensureVisible(find.byType(Switch));
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+      expect(await preferences.getBool(key), isFalse);
+      expect(removals, beforeOff + 1);
+      await tester.runAsync(store.syncPushPreference);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+      expect(registrations, before + 1);
+      await unmountApp(tester);
+      await store.close();
+      final reopened = NoticeStore(
+        client,
+        pushPreferenceKey: key,
+        preferences: preferences,
+      );
+      await tester.runAsync(reopened.syncPushPreference);
+      expect(reopened.state.pushEnabled, isFalse);
+      expect(registrations, before + 1);
+      await reopened.close();
+    }
+  }, variant: const TargetPlatformVariant({TargetPlatform.android}));
+
+  testWidgets('Trang chủ hiển thị khung thông báo trống', (tester) async {
+    await useMobileScreen(tester);
+    await tester.pumpWidget(
+      const MaterialApp(
+        onGenerateRoute: AppRouter.onGenerateRoute,
+        home: MainShell(name: 'Sinh viên', id: 'SV01'),
+      ),
+    );
+    await tester.ensureVisible(find.text('Chưa có thông báo'));
+    expect(find.text('Chưa có thông báo'), findsOneWidget);
+    expect(
+      find.text('Thông báo về lịch đăng ký và báo cáo sẽ xuất hiện tại đây.'),
+      findsOneWidget,
+    );
+    await tester.ensureVisible(find.text('Xem tất cả'));
+    await tester.tap(find.text('Xem tất cả'));
+    await tester.pumpAndSettle();
+    expect(find.byType(NotificationsView), findsOneWidget);
+    await unmountApp(tester);
+  });
+
   testWidgets('chuông trên tab Cá nhân và Trang chủ mở cùng hộp thông báo', (
     tester,
   ) async {
     await useMobileScreen(tester);
     await tester.pumpWidget(
-      const MaterialApp(
+      MaterialApp(
         onGenerateRoute: AppRouter.onGenerateRoute,
-        home: MainShell(name: 'Nguyễn Văn An', id: '21110234'),
+        home: MainShell(
+          initialData: testInitialData(UserRole.student),
+          name: 'Nguyễn Văn An',
+          id: '21110234',
+        ),
       ),
     );
     await tester.tap(find.text('Cá nhân'));
@@ -917,9 +1195,13 @@ void main() {
   ) async {
     await useMobileScreen(tester);
     await tester.pumpWidget(
-      const MaterialApp(
+      MaterialApp(
         onGenerateRoute: AppRouter.onGenerateRoute,
-        home: MainShell(name: 'Nguyễn Văn An', id: '21110234'),
+        home: MainShell(
+          initialData: testInitialData(UserRole.student),
+          name: 'Nguyễn Văn An',
+          id: '21110234',
+        ),
       ),
     );
     await tester.tap(find.text('Cá nhân'));
@@ -953,9 +1235,13 @@ void main() {
   testWidgets('bốn tab dùng chung AppBar và thanh điều hướng', (tester) async {
     await useMobileScreen(tester);
     await tester.pumpWidget(
-      const MaterialApp(
+      MaterialApp(
         onGenerateRoute: AppRouter.onGenerateRoute,
-        home: MainShell(name: 'Nguyễn Văn An', id: '21110234'),
+        home: MainShell(
+          initialData: testInitialData(UserRole.student),
+          name: 'Nguyễn Văn An',
+          id: '21110234',
+        ),
       ),
     );
 
@@ -1036,6 +1322,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: MainShell(
+            initialData: testInitialData(UserRole.student),
             name: 'Sinh viên',
             id: 'test-user',
             bookingStore: store,
@@ -1109,9 +1396,10 @@ void main() {
       expect(confirmation.initialStudentCount, 15);
       expect(
         tester
-            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '15'))
-            .selected,
-        isTrue,
+            .widget<TextFormField>(find.byType(TextFormField))
+            .controller!
+            .text,
+        '15',
       );
 
       for (final count in [18, 16, 23]) {
@@ -1167,5 +1455,15 @@ class _PushTestNoticeStore extends NoticeStore {
   @override
   Future<void> markRead(int id) async {
     opened = id;
+  }
+}
+
+class _MemoryPushPreferences extends Fake implements SharedPreferencesAsync {
+  final _values = <String, bool>{};
+  @override
+  Future<bool?> getBool(String key) async => _values[key];
+  @override
+  Future<void> setBool(String key, bool value) async {
+    _values[key] = value;
   }
 }

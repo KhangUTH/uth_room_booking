@@ -1,7 +1,7 @@
-import '../../booking/data/booking_store.dart';
-import '../../booking/models/booking.dart';
-import '../models/chat_message.dart';
-import '../models/booking_asset_mention.dart';
+import 'package:uth_room_booking/features/ai_chat/models/booking_asset_mention.dart';
+import 'package:uth_room_booking/features/ai_chat/models/chat_message.dart';
+import 'package:uth_room_booking/features/booking/data/booking_store.dart';
+import 'package:uth_room_booking/features/booking/models/booking.dart';
 
 Future<ChatReply> answerBookingStatus(
   ChatMessage message, {
@@ -140,10 +140,12 @@ Future<ChatReply> answerBookingStatus(
       : null;
   final selected = current ?? matches.firstOrNull;
   final status = switch (selected?.status) {
+    BookingStatus.collectingMembers => 'đang gom nhóm',
     BookingStatus.pending => 'đang chờ duyệt',
     BookingStatus.approved => 'đã được duyệt',
     BookingStatus.rejected => 'đã bị từ chối',
     BookingStatus.cancelled => 'đã bị hủy',
+    BookingStatus.expired => 'đã qua ngày khi chưa được duyệt',
     BookingStatus.completed => 'đã hoàn tất',
     null => null,
   };

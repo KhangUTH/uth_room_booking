@@ -1,8 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-
-import '../../../theme/app_colors.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
 class TaskEvidencePage extends StatelessWidget {
   const TaskEvidencePage({super.key, required this.image});

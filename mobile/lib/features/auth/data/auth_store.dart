@@ -3,10 +3,9 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
-
-import '../../../core/router/app_route.dart';
-import '../models/user_role.dart';
-import 'remembered_session_storage.dart';
+import 'package:uth_room_booking/core/router/app_route.dart';
+import 'package:uth_room_booking/features/auth/data/remembered_session_storage.dart';
+import 'package:uth_room_booking/features/auth/models/user_role.dart';
 
 /// Uses a separate in-memory Auth client so OTP verification cannot open Home.
 class PasswordRecovery {

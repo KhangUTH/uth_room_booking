@@ -2,9 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-
-import '../../booking/models/booking.dart';
-import 'chat_surface.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_surface.dart';
+import 'package:uth_room_booking/features/booking/models/booking.dart';
 
 const _teal = Color(0xFF0A7A7D);
 const _ink = Color(0xFF163D48);

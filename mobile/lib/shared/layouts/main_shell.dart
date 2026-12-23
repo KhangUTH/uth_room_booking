@@ -1,53 +1,54 @@
 import "package:flutter/material.dart";
 import 'package:flutter_bloc/flutter_bloc.dart';
-
-import 'package:uth_room_booking/core/router/app_route.dart';
 import 'package:uth_room_booking/core/network/app_connection_cubit.dart';
 import 'package:uth_room_booking/core/platform/app_permissions.dart';
+import 'package:uth_room_booking/core/router/app_route.dart';
+
 import "package:uth_room_booking/shared/layouts/bottom_navigation_bar.dart";
 import "package:uth_room_booking/shared/layouts/header.dart";
+import 'package:uth_room_booking/features/ai_chat/controllers/chat_controller.dart';
+import 'package:uth_room_booking/features/ai_chat/data/availability_chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/data/booking_chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/data/chat_history_store.dart';
+import 'package:uth_room_booking/features/ai_chat/data/chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/data/lab_activity_chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/data/lab_help_chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/data/technician_chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/data/uth_campus_chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/models/chat_message.dart';
+import 'package:uth_room_booking/features/ai_chat/presentation/chat_screen.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_avatar.dart';
+import 'package:uth_room_booking/features/auth/models/user_role.dart';
+import 'package:uth_room_booking/features/booking/controllers/booking_controller.dart';
+import 'package:uth_room_booking/features/booking/controllers/group_booking_session.dart';
+import 'package:uth_room_booking/features/booking/data/asset_catalog.dart';
+import 'package:uth_room_booking/features/booking/data/booking_store.dart';
+import 'package:uth_room_booking/features/booking/models/booking.dart';
+import 'package:uth_room_booking/features/booking/presentation/schedule_view.dart';
+import 'package:uth_room_booking/features/home/presentation/home_dashboard.dart';
+import 'package:uth_room_booking/features/incident_report/data/incident_report_store.dart';
+import 'package:uth_room_booking/features/incident_report/models/incident_report.dart';
+import 'package:uth_room_booking/features/incident_report/presentation/incident_report_view.dart';
+import 'package:uth_room_booking/features/incident_report/widgets/incident_report_connection.dart';
+import 'package:uth_room_booking/features/notifications/data/notice_store.dart';
+import 'package:uth_room_booking/features/notifications/models/app_notice.dart';
+import 'package:uth_room_booking/features/profile/data/profile_avatar_storage.dart';
+import 'package:uth_room_booking/features/profile/data/profile_contact_store.dart';
+import 'package:uth_room_booking/features/profile/presentation/profile_avatar_controller.dart';
+import 'package:uth_room_booking/features/profile/presentation/profile_view.dart';
+import 'package:uth_room_booking/features/technician/controllers/maintenance_proposal_controller.dart';
+import 'package:uth_room_booking/features/technician/controllers/technician_work_controller.dart';
+import 'package:uth_room_booking/features/technician/data/incident_queue.dart';
+import 'package:uth_room_booking/features/technician/data/technician_incident_store.dart';
+import 'package:uth_room_booking/features/technician/models/maintenance_proposal.dart';
+import 'package:uth_room_booking/features/technician/models/task_filter.dart';
+import 'package:uth_room_booking/features/technician/models/technician_task.dart';
+import 'package:uth_room_booking/features/technician/presentation/technician_home_content.dart';
+import 'package:uth_room_booking/features/technician/presentation/technician_work_view.dart';
+import 'package:uth_room_booking/features/technician/widgets/maintenance_proposal_dialog.dart';
+import 'package:uth_room_booking/features/technician/widgets/task_details.dart';
+import 'package:uth_room_booking/shared/layouts/shell_catalog_content.dart';
 import 'package:uth_room_booking/theme/app_colors.dart';
-
-import '../../features/auth/models/user_role.dart';
-import '../../features/booking/controllers/booking_controller.dart';
-import '../../features/booking/data/asset_catalog.dart';
-import '../../features/booking/data/booking_store.dart';
-import '../../features/booking/data/sample_booking_data.dart';
-import '../../features/booking/models/booking.dart';
-import '../../features/booking/presentation/schedule_view.dart';
-import '../../features/ai_chat/controllers/chat_controller.dart';
-import '../../features/ai_chat/data/chat_history_store.dart';
-import '../../features/ai_chat/data/chat_repository.dart';
-import '../../features/ai_chat/data/lab_help_chat_repository.dart';
-import '../../features/ai_chat/data/lab_activity_chat_repository.dart';
-import '../../features/ai_chat/data/mock_chat_repository.dart';
-import '../../features/ai_chat/data/availability_chat_repository.dart';
-import '../../features/ai_chat/data/technician_chat_repository.dart';
-import '../../features/ai_chat/data/uth_campus_chat_repository.dart';
-import '../../features/ai_chat/models/chat_message.dart';
-import '../../features/ai_chat/presentation/chat_screen.dart';
-import '../../features/ai_chat/widgets/chat_avatar.dart';
-import '../../features/home/presentation/home_dashboard.dart';
-import '../../features/incident_report/presentation/incident_report_view.dart';
-import '../../features/incident_report/widgets/incident_report_connection.dart';
-import '../../features/incident_report/data/incident_report_store.dart';
-import '../../features/incident_report/models/incident_report.dart';
-import '../../features/notifications/data/notice_store.dart';
-import '../../features/notifications/data/sample_notices.dart';
-import '../../features/notifications/models/app_notice.dart';
-import '../../features/profile/data/profile_avatar_storage.dart';
-import '../../features/profile/presentation/profile_avatar_controller.dart';
-import '../../features/profile/data/profile_contact_store.dart';
-import '../../features/profile/presentation/profile_view.dart';
-import '../../features/technician/controllers/maintenance_proposal_controller.dart';
-import '../../features/technician/controllers/technician_work_controller.dart';
-import '../../features/technician/data/demo_incident_queue.dart';
-import '../../features/technician/data/technician_incident_store.dart';
-import '../../features/technician/models/task_filter.dart';
-import '../../features/technician/presentation/technician_home_content.dart';
-import '../../features/technician/presentation/technician_work_view.dart';
-
-import 'shell_catalog_content.dart';
 
 enum _ShellTab {
   home(
@@ -56,10 +57,20 @@ enum _ShellTab {
     activeIcon: Icons.home,
     extendsHeader: true,
   ),
-  schedule('Lịch', Icons.calendar_month, extendsHeader: true),
-  reports('Báo cáo', Icons.assignment_outlined),
-  profile('Cá nhân', Icons.person_outline),
-  work('Công việc', Icons.checklist_outlined);
+  schedule(
+    'Lịch',
+    Icons.calendar_month_outlined,
+    activeIcon: Icons.calendar_month,
+    extendsHeader: true,
+  ),
+  reports('Báo cáo', Icons.assignment_outlined, activeIcon: Icons.assignment),
+  profile('Cá nhân', Icons.person_outline, activeIcon: Icons.person),
+  work(
+    'Công việc',
+    Icons.checklist_outlined,
+    activeIcon: Icons.checklist,
+    extendsHeader: true,
+  );
 
   const _ShellTab(
     this.label,
@@ -80,11 +91,39 @@ enum _ShellTab {
   );
 }
 
+/// Optional preloaded session snapshots supplied by callers without a remote store.
+class ShellInitialData {
+  const ShellInitialData({
+    this.catalog,
+    this.reportCatalog,
+    this.courses = const [],
+    this.bookings,
+    this.notices = const [],
+    this.jobs,
+    this.proposals = const [],
+    this.availableRooms,
+    this.localChat,
+    this.createLocalGroupSession,
+  });
+  final AssetCatalog? catalog;
+  final AssetCatalog? reportCatalog;
+  final List<CourseSection> courses;
+  final List<Booking> Function(DateTime, UserRole)? bookings;
+  final List<AppNotice> notices;
+  final List<TechnicianTask> Function()? jobs;
+  final List<MaintenanceProposal> proposals;
+  final int? availableRooms;
+  final ChatRepository Function(BookingChatRepository)? localChat;
+  final GroupBookingSession Function(BookingController)?
+  createLocalGroupSession;
+}
+
 class MainShell extends StatefulWidget {
+  final ShellInitialData initialData;
   final String name;
   final String id;
   final UserRole role;
-  final DemoIncidentQueue? incidentQueue;
+  final IncidentQueue? incidentQueue;
   final IncidentReportStore? incidentStore;
   final Future<void> Function()? onSignOut;
   final String? accountEmail;
@@ -104,6 +143,7 @@ class MainShell extends StatefulWidget {
     required this.name,
     required this.id,
     this.role = UserRole.student,
+    this.initialData = const ShellInitialData(),
     this.incidentQueue,
     this.incidentStore,
     this.onSignOut,
@@ -131,13 +171,19 @@ class _MainShellState extends State<MainShell> {
     int sequence,
     BookingSlot? slot,
     int? studentCount,
+    String? courseCode,
   })?
   _bookingCategoryRequest;
   final _readNotices = <int>{};
   final _savedNotices = <int>{};
   ChatController? _chat;
   late final _avatar = ProfileAvatarController(widget.avatarStorage);
-  late final _assetCatalog = ShellCatalogController(load: widget.loadCatalog);
+  late final _assetCatalog = ShellCatalogController(
+    load: widget.loadCatalog,
+    initialCatalog: widget.loadCatalog == null
+        ? widget.initialData.catalog
+        : null,
+  );
 
   @override
   void initState() {
@@ -187,16 +233,20 @@ class _MainShellState extends State<MainShell> {
     super.dispose();
   }
 
-  late final _incidentQueue = widget.incidentQueue ?? DemoIncidentQueue();
+  late final _incidentQueue = widget.incidentQueue;
   late final _workController = TechnicianWorkController(
     store: widget.technicianIncidentStore,
     queue: _incidentQueue,
+    initialJobs: widget.initialData.jobs?.call() ?? const [],
   );
 
   TaskFilter? _workFilter = TaskFilter.pending;
   bool _showTechnicianAssets = false;
   late final _maintenance =
-      widget.maintenanceController ?? MaintenanceProposalController();
+      widget.maintenanceController ??
+      MaintenanceProposalController(
+        initialProposals: widget.initialData.proposals,
+      );
 
   bool _showMaintenance = false;
   BookingAsset? _maintenanceAsset;
@@ -226,8 +276,7 @@ class _MainShellState extends State<MainShell> {
 
   bool get _isTechnician => widget.role == UserRole.technician;
   List<AppNotice> get _notices =>
-      widget.noticeStore?.notices ??
-      (_isTechnician ? technicianNotices : demoNotices);
+      widget.noticeStore?.notices ?? widget.initialData.notices;
 
   void _openWork(TaskFilter? filter) {
     _workController.refresh();
@@ -264,6 +313,7 @@ class _MainShellState extends State<MainShell> {
     BookingCategory? bookingCategory,
     BookingSlot? slot,
     int? studentCount,
+    String? courseCode,
   }) {
     if (tab == _ShellTab.work) _workController.refresh();
     FocusManager.instance.primaryFocus?.unfocus();
@@ -275,6 +325,7 @@ class _MainShellState extends State<MainShell> {
           sequence: (_bookingCategoryRequest?.sequence ?? 0) + 1,
           slot: slot,
           studentCount: studentCount,
+          courseCode: courseCode,
         );
       }
       _showTechnicianAssets = false;
@@ -422,14 +473,18 @@ class _MainShellState extends State<MainShell> {
                   ),
                   _ShellTab.reports => _assetCatalog.content(
                     (catalog) => IncidentReportView.fromCatalog(
-                      catalog: catalog,
+                      catalog: widget.loadCatalog == null
+                          ? widget.initialData.reportCatalog ?? catalog
+                          : catalog,
                       avatar: avatar.image,
                       name: widget.name,
                       id: widget.id,
                       role: widget.role,
                       queue: _incidentQueue,
                       store: widget.incidentStore,
-                      loadCourses: widget.bookingStore?.courses,
+                      loadCourses:
+                          widget.bookingStore?.courses ??
+                          () async => widget.initialData.courses,
                       draft: _reportDraft,
                       onDraftSubmitted: () =>
                           setState(() => _reportDraft = null),
@@ -490,7 +545,7 @@ class _MainShellState extends State<MainShell> {
 
   Widget _buildTechnicianHome() => TechnicianHomeContent(
     jobs: _workController.jobs,
-    notices: widget.noticeStore?.notices,
+    notices: _notices,
     catalog: _assetCatalog,
     refreshCatalog: widget.loadCatalog != null,
     showAssets: _showTechnicianAssets,
@@ -513,9 +568,13 @@ class _MainShellState extends State<MainShell> {
       today: today,
       role: widget.role,
       store: widget.bookingStore,
-      initialBookings: widget.loadCatalog == null
-          ? createSampleBookings(today, widget.role)
+      initialBookings: widget.bookingStore == null
+          ? widget.initialData.bookings?.call(today, widget.role) ?? []
           : [],
+      initialCatalog: widget.loadCatalog == null
+          ? widget.initialData.catalog
+          : null,
+      initialCourses: widget.initialData.courses,
     );
   }
 
@@ -540,8 +599,39 @@ class _MainShellState extends State<MainShell> {
     final chat = _chat ??= _createChatController();
     final destination = await Navigator.of(context).push<Object>(
       MaterialPageRoute(
-        builder: (_) => ChatScreen(
+        builder: (chatContext) => ChatScreen(
           name: widget.name,
+          onOpenJob: _isTechnician
+              ? (job) async {
+                  await showTaskDetails(
+                    chatContext,
+                    job,
+                    _workController.taskChanged,
+                  );
+                }
+              : null,
+          onProposeEquipment: _isTechnician
+              ? () async {
+                  final catalog =
+                      _assetCatalog.state.catalog ??
+                      await _assetCatalog.reload();
+                  if (!chatContext.mounted) return;
+                  if (catalog == null || catalog.equipment.isEmpty) {
+                    ScaffoldMessenger.of(chatContext).showSnackBar(
+                      const SnackBar(
+                        content: Text('Chưa có thiết bị để đề xuất.'),
+                      ),
+                    );
+                    return;
+                  }
+                  await showMaintenanceProposalDialog(
+                    chatContext,
+                    _maintenance,
+                    rooms: false,
+                    assets: catalog.equipment,
+                  );
+                }
+              : null,
           controller: chat,
           isTechnician: _isTechnician,
           live: widget.connectChat != null,
@@ -558,6 +648,7 @@ class _MainShellState extends State<MainShell> {
             : BookingCategory.rooms,
         slot: choice.slot,
         studentCount: choice.studentCount,
+        courseCode: choice.courseCode,
       );
     }
     if (destination == ChatDestination.schedule) _openMySchedule();
@@ -583,7 +674,7 @@ class _MainShellState extends State<MainShell> {
                 widget.technicianIncidentStore?.jobs ??
                 () async => _workController.jobs,
           )
-        : MockChatRepository(
+        : BookingChatRepository(
             loadSchedule: _bookings.answerScheduleQuestion,
             loadHistory: _bookings.bookingHistory,
             loadBookingForSlot: _bookings.findBookingForSlot,
@@ -591,18 +682,24 @@ class _MainShellState extends State<MainShell> {
               ScheduleQuestion.today,
               date: date,
             ),
-            demo: widget.connectChat == null,
           );
+    final effectiveLocal =
+        local is BookingChatRepository &&
+            widget.connectChat == null &&
+            widget.bookingStore == null
+        ? widget.initialData.localChat?.call(local) ?? local
+        : local;
     final catalogLoader = widget.loadCatalog;
     final withCampus = UthCampusChatRepository(
       !_isTechnician && _bookings.store != null && catalogLoader != null
-          ? AvailabilityChatRepository(local, _bookings, catalogLoader)
-          : local,
+          ? AvailabilityChatRepository(effectiveLocal, _bookings, catalogLoader)
+          : effectiveLocal,
     );
     final withHelp = LabHelpChatRepository(
       withCampus,
       widget.role,
       incidents: widget.incidentStore,
+      bookings: _bookings,
     );
     return ChatController(
       LabActivityChatRepository(
@@ -622,6 +719,9 @@ class _MainShellState extends State<MainShell> {
       ScheduleView(
         bookings: _bookings,
         noticeAccountId: widget.id,
+        createLocalGroupSession: widget.bookingStore == null
+            ? widget.initialData.createLocalGroupSession
+            : null,
         categoryRequest: _bookingCategoryRequest,
         catalog: catalog,
         catalogUnavailable: catalogUnavailable,
@@ -636,7 +736,9 @@ class _MainShellState extends State<MainShell> {
         ? null
         : _refreshHome,
     notices: _notices,
-    usesSampleCatalog: widget.loadCatalog == null,
+    availableRooms: widget.loadCatalog == null
+        ? widget.initialData.availableRooms
+        : null,
     onRooms: () =>
         _selectTab(_ShellTab.schedule, bookingCategory: BookingCategory.rooms),
     onEquipment: () => _selectTab(

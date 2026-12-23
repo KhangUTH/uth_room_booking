@@ -4,10 +4,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uth_room_booking/features/ai_chat/data/booking_chat_repository.dart';
 import 'package:uth_room_booking/features/ai_chat/data/gemini_chat_repository.dart';
 import 'package:uth_room_booking/features/ai_chat/data/lab_activity_chat_repository.dart';
 import 'package:uth_room_booking/features/ai_chat/data/lab_help_chat_repository.dart';
-import 'package:uth_room_booking/features/ai_chat/data/mock_chat_repository.dart';
 import 'package:uth_room_booking/features/ai_chat/models/chat_message.dart';
 import 'package:uth_room_booking/features/auth/models/user_role.dart';
 import 'package:uth_room_booking/features/notifications/data/notice_store.dart';
@@ -142,6 +142,8 @@ void main() {
         'Đề xuất bảo trì của tôi đã được duyệt chưa?',
       );
       final decision = await tech.replyTo(question);
+      final create = await tech.replyTo(ChatMessage('Đề xuất thiết bị ở đâu?'));
+      expect(create.topic, ChatTopic.equipmentProposal);
       expect(decision.text, contains('H509 · Chờ duyệt'));
       expect(decision.text, isNot(contains('H507')));
       final next = await tech.replyTo(
@@ -174,7 +176,7 @@ LabActivityChatRepository _repository(
   GeminiChatRepository(
     client,
     LabHelpChatRepository(
-      MockChatRepository(loadSchedule: (_) async => [], demo: false),
+      BookingChatRepository(loadSchedule: (_) async => []),
       role,
     ),
   ),

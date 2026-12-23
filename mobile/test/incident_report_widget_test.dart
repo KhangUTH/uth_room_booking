@@ -10,17 +10,20 @@ import 'package:http/testing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uth_room_booking/core/router/app_route.dart';
 import 'package:uth_room_booking/core/router/app_router.dart';
+import 'package:uth_room_booking/features/ai_chat/models/chat_message.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_incident_draft_dialog.dart';
 import 'package:uth_room_booking/features/auth/models/user_role.dart';
 import 'package:uth_room_booking/features/booking/models/booking.dart';
 import 'package:uth_room_booking/features/incident_report/data/incident_report_store.dart';
 import 'package:uth_room_booking/features/incident_report/models/incident_report.dart';
 import 'package:uth_room_booking/features/incident_report/presentation/incident_report_view.dart';
 import 'package:uth_room_booking/features/incident_report/widgets/incident_report_details_sheet.dart';
-import 'package:uth_room_booking/features/technician/data/demo_incident_queue.dart';
 import 'package:uth_room_booking/features/technician/widgets/technician_task_card.dart';
 import 'package:uth_room_booking/shared/layouts/main_shell.dart';
 import 'package:uth_room_booking/shared/widgets/animated_status_label.dart';
 
+import 'fixtures/demo_incident_queue.dart';
+import 'fixtures/shell_initial_data.dart';
 import 'support/widget_test_helpers.dart';
 
 class _ReportNetwork {
@@ -88,7 +91,76 @@ class _RetryReportStore extends IncidentReportStore {
 }
 
 void main() {
+  testWidgets('thẻ bản nháp có ảnh xem lớn và hai nút mở form', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 760));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final image = (await tester.runAsync(
+      () => rootBundle.load('assets/images/ai_chat/uth_ai_glyph.png'),
+    ))!;
+    var reviews = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.all(12),
+            child: ChatIncidentDraftCard(
+              message: ChatMessage(
+                'Máy không lên hình',
+                image: Uint8List.sublistView(image),
+              ),
+              onReview: () => reviews++,
+              onOpenReports: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Chưa gửi'), findsOneWidget);
+    expect(find.text('1/1 ảnh'), findsOneWidget);
+    expect(find.text('Chưa nhập tiêu đề'), findsOneWidget);
+    await tester.tap(find.byTooltip('Xem ảnh minh chứng'));
+    await tester.pumpAndSettle();
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+    await tester.tap(find.byTooltip('Đóng ảnh'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Chỉnh sửa'));
+    await tester.tap(find.text('Kiểm tra báo cáo'));
+    expect(reviews, 2);
+    expect(tester.takeException(), isNull);
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('Báo cáo của tôi trống hiện khung hướng dẫn', (tester) async {
+    await useMobileScreen(tester);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MainShell(
+          name: 'Sinh viên',
+          id: 'SV01',
+          initialData: testInitialData(UserRole.student),
+          incidentQueue: DemoIncidentQueue(),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Báo cáo'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Báo cáo của tôi'));
+    await tester.pumpAndSettle();
+    expect(find.text('Chưa có báo cáo nào'), findsOneWidget);
+    expect(
+      find.text(
+        'Chọn tab Tạo báo cáo để gửi sự cố về phòng máy hoặc thiết bị.',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      tester.getTopLeft(find.text('Chưa có báo cáo nào')).dy,
+      lessThan(tester.getSize(find.byType(Scaffold).first).height / 2),
+    );
+    await unmountApp(tester);
+  });
 
   testWidgets('UTH AI mở form báo cáo thật và điền mô tả', (tester) async {
     await useMobileScreen(tester);
@@ -107,6 +179,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: MainShell(
+          initialData: testInitialData(UserRole.student),
           name: 'Người báo cáo',
           id: 'Test01',
           role: UserRole.student,
@@ -139,6 +212,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: MainShell(
+            initialData: testInitialData(UserRole.student),
             name: 'Người báo cáo',
             id: 'Test01',
             role: role,
@@ -311,6 +385,9 @@ void main() {
               id: 'test-user',
               role: role,
               queue: DemoIncidentQueue(),
+              rooms: testReportCatalog.rooms.map(
+                (room) => (id: room.id, name: room.name, detail: room.detail),
+              ),
               store: store,
               draft: (description: 'Màn hình đen', photo: photo),
               equipment: [
@@ -445,6 +522,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: MainShell(
+          initialData: testInitialData(UserRole.student),
           name: 'Người dùng kiểm thử',
           id: 'test-user',
           loadCatalog: () async {
@@ -490,8 +568,13 @@ void main() {
     addTearDown(() => messenger.setMockMethodCallHandler(pickerChannel, null));
 
     await tester.pumpWidget(
-      const MaterialApp(
-        home: MainShell(name: 'Sinh viên demo', id: '21110234'),
+      MaterialApp(
+        home: MainShell(
+          initialData: testInitialData(UserRole.student),
+          incidentQueue: DemoIncidentQueue(),
+          name: 'Sinh viên demo',
+          id: '21110234',
+        ),
       ),
     );
     await tester.tap(find.text('Báo cáo'));
@@ -516,6 +599,7 @@ void main() {
       MaterialApp(
         onGenerateRoute: AppRouter.onGenerateRoute,
         home: MainShell(
+          initialData: testInitialData(UserRole.student),
           name: 'Nguyễn Văn An',
           id: '21110234',
           incidentQueue: queue,
@@ -563,9 +647,13 @@ void main() {
     final incidentQueue = DemoIncidentQueue();
     await tester.pumpWidget(
       MaterialApp(
-        onGenerateRoute: (settings) =>
-            AppRouter.onGenerateRoute(settings, incidentQueue: incidentQueue),
+        onGenerateRoute: (settings) => AppRouter.onGenerateRoute(
+          settings,
+          incidentQueue: incidentQueue,
+          initialData: testInitialData,
+        ),
         home: MainShell(
+          initialData: testInitialData(UserRole.teacher),
           name: 'Trần Minh Khoa',
           id: 'GV00871',
           role: UserRole.teacher,

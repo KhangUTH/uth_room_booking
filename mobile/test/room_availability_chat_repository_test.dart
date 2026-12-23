@@ -3,17 +3,24 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uth_room_booking/features/ai_chat/controllers/chat_controller.dart';
-import 'package:uth_room_booking/features/ai_chat/data/gemini_chat_repository.dart';
-import 'package:uth_room_booking/features/ai_chat/data/mock_chat_repository.dart';
 import 'package:uth_room_booking/features/ai_chat/data/availability_chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/data/booking_chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/data/gemini_chat_repository.dart';
 import 'package:uth_room_booking/features/ai_chat/models/chat_message.dart';
 import 'package:uth_room_booking/features/auth/models/user_role.dart';
 import 'package:uth_room_booking/features/booking/controllers/booking_controller.dart';
 import 'package:uth_room_booking/features/booking/data/booking_store.dart';
 import 'package:uth_room_booking/features/booking/models/booking.dart';
 
+import 'fixtures/mock_chat_repository.dart';
+
 class _Store extends BookingStore {
   _Store(super.client);
+
+  @override
+  Future<List<CourseSection>> courses() async => [
+    (code: 'CN2302E', name: 'Lập trình Web'),
+  ];
 
   DateTime? requestedDay;
   DateTime? requestedBookingsDay;
@@ -89,7 +96,7 @@ void main() {
       slots: room.slots,
     );
     final availability = AvailabilityChatRepository(
-      MockChatRepository(loadSchedule: (_) async => [], demo: false),
+      BookingChatRepository(loadSchedule: (_) async => []),
       bookings,
       () async => (
         rooms: [room, library],
@@ -251,6 +258,12 @@ void main() {
     final initial = await repository.replyTo(
       ChatMessage('Mai ca 2 còn tai nghe không?'),
     );
+    final pm = await repository.replyTo(
+      ChatMessage('2pm chiều nay còn pm nào trống k'),
+    );
+    expect(pm.roomSearch?.shift, RoomSearchShift.ca3);
+    expect(pm.roomSearch?.computerRoomsOnly, isTrue);
+    expect(pm.roomSearch?.date, tomorrow.subtract(const Duration(days: 1)));
     expect(initial.type, ChatReplyType.availability);
     expect(initial.availableAssets.single.asset, headset);
     expect(initial.availableAssets.single.slot, (
@@ -264,6 +277,12 @@ void main() {
     expect(next.roomSearch?.isEquipment, isTrue);
     expect(next.roomSearch?.date, tomorrow);
     expect(next.availableAssets, isEmpty);
+    expect(next.text, contains('ca nào khác'));
+    final retry = await repository.replyTo(
+      ChatMessage('Thế thử ca 2 nhé', previousRoomSearch: next.roomSearch),
+    );
+    expect(retry.availableAssets.single.asset, headset);
+    expect(retry.availableAssets.single.slot.date, tomorrow);
     final all = await repository.replyTo(
       ChatMessage('Mai ca 3 còn thiết bị nào?'),
     );
@@ -352,7 +371,7 @@ void main() {
     final reply = await student.replyTo(question);
     expect(store.requestedDay, friday);
     expect(reply.type, ChatReplyType.availability);
-    expect(reply.availableAssets.map((entry) => entry.slot.index), [3, 3]);
+    expect(reply.availableAssets.map((entry) => entry.slot.index), [2, 3, 3]);
     expect(reply.availableAssets.first.asset, free);
     final clarified = await student.replyTo(
       ChatMessage('Nhóm mình 15 người ca 3 còn phòng nào?'),
@@ -516,8 +535,36 @@ void main() {
       ),
     ];
     final withBooking = await student.replyTo(question);
-    expect(withBooking.availableAssets, isEmpty);
-    final teacher = await repository(UserRole.teacher).replyTo(question);
+    expect(withBooking.availableAssets.single.slot.index, 2);
+    expect(withBooking.text, contains('Ca 4 trùng'));
+    final teaching = repository(UserRole.teacher);
+    final classes = await teaching.replyTo(
+      ChatMessage('Ngày mai 2pm còn phòng máy nào trống?'),
+    );
+    expect(classes.courses.single.code, 'CN2302E');
+    expect(classes.roomSearch?.shift, RoomSearchShift.ca3);
+    final selected = await teaching.replyTo(
+      ChatMessage('Chọn lớp CN2302E', previousRoomSearch: classes.roomSearch),
+    );
+    expect(selected.text, contains('bao nhiêu sinh viên'));
+    final sized = await teaching.replyTo(
+      ChatMessage('18 sinh viên', previousRoomSearch: selected.roomSearch),
+    );
+    expect(sized.roomSearch?.people, 18);
+    expect(sized.roomSearch?.courseCode, 'CN2302E');
+    expect(sized.roomSearch?.shift, RoomSearchShift.ca3);
+    for (final (time, shift) in [
+      ('14:00', RoomSearchShift.ca3),
+      ('2 giờ chiều', RoomSearchShift.ca3),
+      ('15:30', RoomSearchShift.ca4),
+      ('15:15', null),
+    ]) {
+      final atTime = await student.replyTo(
+        ChatMessage('Mai $time còn phòng máy nào trống cho 18 người?'),
+      );
+      expect(atTime.roomSearch?.shift, shift, reason: time);
+    }
+    final teacher = await teaching.replyTo(question);
     expect(teacher.availableAssets.single.slot.asset, 'busy');
     expect(teacher.availableAssets.single.slot.index, 3);
     expect(store.requestedBookingsDay, friday);

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
-
-import '../models/incident_report.dart';
+import 'package:uth_room_booking/features/incident_report/models/incident_report.dart';
 
 const _muted = Color(0xFF526E74);
 

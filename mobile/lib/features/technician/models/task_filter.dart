@@ -1,4 +1,4 @@
-import 'technician_task.dart';
+import 'package:uth_room_booking/features/technician/models/technician_task.dart';
 
 enum TaskFilter {
   pending('Chờ nhận'),

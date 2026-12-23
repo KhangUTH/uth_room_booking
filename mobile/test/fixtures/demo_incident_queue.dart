@@ -1,30 +1,21 @@
-import '../../auth/models/user_role.dart';
-import '../../incident_report/models/incident_report.dart';
-import '../models/technician_task.dart';
-
-typedef ReportOwner = ({UserRole role, String id});
-
-ReportOwner demoReportOwner(UserRole role, String loginId) {
-  final id = loginId.trim().toLowerCase();
-  const schoolDomain = '@ut.edu.vn';
-  return (
-    role: role,
-    id: id.endsWith(schoolDomain) && id.length > schoolDomain.length
-        ? id.substring(0, id.length - schoolDomain.length)
-        : id,
-  );
-}
+import 'package:uth_room_booking/features/auth/models/user_role.dart';
+import 'package:uth_room_booking/features/incident_report/models/incident_report.dart';
+import 'package:uth_room_booking/features/technician/data/incident_queue.dart';
+import 'package:uth_room_booking/features/technician/models/technician_task.dart';
 
 /// Shares report history and work status across demo logins.
-class DemoIncidentQueue {
+class DemoIncidentQueue implements IncidentQueue {
   final _reports = <ReportOwner, Map<IncidentReport, TechnicianTask?>>{};
   var _nextId = 1;
 
+  @override
   int get nextId => _nextId;
 
+  @override
   Iterable<TechnicianTask> get tasks =>
       _reports.values.expand((reports) => reports.values.nonNulls);
 
+  @override
   List<IncidentReport> reportsFor(ReportOwner owner) {
     final reports = _reports[owner];
     if (reports == null) return [];
@@ -37,6 +28,7 @@ class DemoIncidentQueue {
     ];
   }
 
+  @override
   void submit(ReportOwner owner, IncidentReport report, String reporter) {
     final urgent = owner.role == UserRole.teacher && report.needsSupport;
     final submitted = report.submittedAt;
@@ -58,6 +50,7 @@ class DemoIncidentQueue {
     _nextId++;
   }
 
+  @override
   ({IncidentStatus status, DateTime? updatedAt}) progressFor(
     ReportOwner owner,
     IncidentReport report,
@@ -74,6 +67,7 @@ class DemoIncidentQueue {
     );
   }
 
+  @override
   void cancel(ReportOwner owner, IncidentReport report) {
     final reports = _reports[owner];
     if (reports?[report]?.status == TaskStatus.pending) {

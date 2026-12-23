@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:uth_room_booking/features/auth/widgets/password_field.dart';
+import 'package:uth_room_booking/features/auth/widgets/login_password_options.dart';
+import 'package:uth_room_booking/shared/widgets/animated_status_label.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
-import '../../../shared/widgets/animated_status_label.dart';
-import '../../../theme/app_colors.dart';
-import 'login_password_options.dart';
-
-class AcademicLoginForm extends StatefulWidget {
+class AcademicLoginForm extends StatelessWidget {
   const AcademicLoginForm({
     super.key,
     required this.formKey,
@@ -33,16 +33,9 @@ class AcademicLoginForm extends StatefulWidget {
   final VoidCallback? onForgotPassword;
 
   @override
-  State<AcademicLoginForm> createState() => _AcademicLoginFormState();
-}
-
-class _AcademicLoginFormState extends State<AcademicLoginForm> {
-  bool _obscure = true;
-
-  @override
   Widget build(BuildContext context) {
     return Form(
-      key: widget.formKey,
+      key: formKey,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -52,7 +45,7 @@ class _AcademicLoginFormState extends State<AcademicLoginForm> {
           ),
           const SizedBox(height: 2),
           Text(
-            widget.isStudent ? 'Sinh viên' : 'Giảng viên',
+            isStudent ? 'Sinh viên' : 'Giảng viên',
             style: const TextStyle(
               fontSize: 24,
               fontWeight: FontWeight.w800,
@@ -61,54 +54,38 @@ class _AcademicLoginFormState extends State<AcademicLoginForm> {
           ),
           const SizedBox(height: 2),
           Text(
-            widget.isStudent
+            isStudent
                 ? 'Tài khoản học tập và quản lý học vụ'
                 : 'Tài khoản giảng dạy và quản lý lớp học',
             style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
           ),
           const SizedBox(height: 18),
-          _label(
-            widget.isStudent ? 'Mã sinh viên / Email' : 'Mã giảng viên / Email',
-          ),
+          _label(isStudent ? 'Mã sinh viên / Email' : 'Mã giảng viên / Email'),
           TextFormField(
-            controller: widget.idController,
-            onChanged: (_) => widget.onCredentialsChanged?.call(),
+            controller: idController,
+            onChanged: (_) => onCredentialsChanged?.call(),
             keyboardType: TextInputType.emailAddress,
             textInputAction: TextInputAction.next,
             decoration: InputDecoration(
-              hintText: widget.isStudent
+              hintText: isStudent
                   ? 'Nhập mã sinh viên / Email'
                   : 'Nhập mã giảng viên / Email',
             ),
             validator: (v) => (v == null || v.trim().isEmpty)
-                ? (widget.isStudent
+                ? (isStudent
                       ? 'Vui lòng nhập mã sinh viên'
                       : 'Vui lòng nhập mã giảng viên')
                 : null,
           ),
           const SizedBox(height: 14),
           _label('Mật khẩu'),
-          TextFormField(
-            controller: widget.passwordController,
-            onChanged: (_) => widget.onCredentialsChanged?.call(),
-            obscureText: _obscure,
-            textInputAction: TextInputAction.done,
-            onFieldSubmitted: (_) => widget.onLogin?.call(),
-            decoration: InputDecoration(
-              hintText: 'Nhập mật khẩu',
-              suffixIcon: IconButton(
-                icon: Icon(
-                  _obscure ? Icons.visibility_off : Icons.visibility,
-                  size: 20,
-                  color: AppColors.textMuted,
-                ),
-                onPressed: () => setState(() => _obscure = !_obscure),
-              ),
-            ),
-            validator: (v) =>
-                (v == null || v.isEmpty) ? 'Vui lòng nhập mật khẩu' : null,
+          PasswordField(
+            key: ValueKey(isStudent),
+            controller: passwordController,
+            onChanged: onCredentialsChanged,
+            onSubmitted: onLogin,
           ),
-          if (widget.credentialsError case final error?)
+          if (credentialsError case final error?)
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Semantics(
@@ -124,25 +101,23 @@ class _AcademicLoginFormState extends State<AcademicLoginForm> {
             ),
           const SizedBox(height: 12),
           LoginPasswordOptions(
-            onForgotPassword: widget.onForgotPassword,
-            keepSignedIn: widget.keepSignedIn,
-            onKeepSignedInChanged: widget.submitting
-                ? null
-                : widget.onKeepSignedInChanged,
+            onForgotPassword: onForgotPassword,
+            keepSignedIn: keepSignedIn,
+            onKeepSignedInChanged: submitting ? null : onKeepSignedInChanged,
           ),
           const SizedBox(height: 8),
           SizedBox(
             width: double.infinity,
             height: 50,
             child: ElevatedButton(
-              onPressed: widget.onLogin,
+              onPressed: onLogin,
               style: ElevatedButton.styleFrom(
                 textStyle: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              child: widget.submitting
+              child: submitting
                   ? const AnimatedStatusLabel('Đang đăng nhập')
                   : const Text('Đăng nhập'),
             ),

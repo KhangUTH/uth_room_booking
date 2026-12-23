@@ -1,8 +1,7 @@
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_bloc/flutter_bloc.dart';
-
-import '../data/incident_report_store.dart';
-import '../models/incident_report.dart';
+import 'package:uth_room_booking/features/incident_report/data/incident_report_store.dart';
+import 'package:uth_room_booking/features/incident_report/models/incident_report.dart';
 
 typedef IncidentHistoryState = ({
   Map<int, StoredIncidentReport> reports,

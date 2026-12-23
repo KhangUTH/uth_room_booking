@@ -2,8 +2,7 @@ import 'dart:async';
 
 import 'package:speech_to_text/speech_recognition_error.dart';
 import 'package:speech_to_text/speech_to_text.dart';
-
-import '../models/booking_asset_mention.dart';
+import 'package:uth_room_booking/features/ai_chat/models/booking_asset_mention.dart';
 
 typedef ChatVoiceResult = ({String text, bool shouldSend});
 

@@ -8,29 +8,32 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:uth_room_booking/features/ai_chat/data/gemini_chat_repository.dart';
 import 'package:uth_room_booking/features/ai_chat/controllers/chat_controller.dart';
-import 'package:uth_room_booking/features/ai_chat/data/chat_repository.dart';
 import 'package:uth_room_booking/features/ai_chat/data/chat_history_store.dart';
+import 'package:uth_room_booking/features/ai_chat/data/chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/data/gemini_chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/data/lab_activity_chat_repository.dart';
 import 'package:uth_room_booking/features/ai_chat/data/lab_help_chat_repository.dart';
-import 'package:uth_room_booking/features/ai_chat/data/mock_chat_repository.dart';
 import 'package:uth_room_booking/features/ai_chat/data/technician_chat_repository.dart';
 import 'package:uth_room_booking/features/ai_chat/data/uth_campus_chat_repository.dart';
-import 'package:uth_room_booking/features/ai_chat/models/chat_message.dart';
 import 'package:uth_room_booking/features/ai_chat/models/chat_history_entry.dart';
 import 'package:uth_room_booking/features/ai_chat/models/chat_history_privacy.dart';
+import 'package:uth_room_booking/features/ai_chat/models/chat_message.dart';
 import 'package:uth_room_booking/features/ai_chat/presentation/chat_screen.dart';
-import 'package:uth_room_booking/features/ai_chat/widgets/chat_avatar.dart';
 import 'package:uth_room_booking/features/ai_chat/widgets/chat_ai_reply.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_avatar.dart';
 import 'package:uth_room_booking/features/ai_chat/widgets/chat_bubble.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_welcome.dart';
 import 'package:uth_room_booking/features/auth/models/user_role.dart';
+import 'package:uth_room_booking/features/booking/data/booking_store.dart';
+import 'package:uth_room_booking/features/booking/models/booking.dart';
 import 'package:uth_room_booking/features/incident_report/data/incident_report_store.dart';
 import 'package:uth_room_booking/features/incident_report/models/incident_report.dart';
 import 'package:uth_room_booking/features/incident_report/widgets/incident_report_details_sheet.dart';
-import 'package:uth_room_booking/features/booking/data/booking_store.dart';
-import 'package:uth_room_booking/features/booking/data/sample_booking_data.dart';
-import 'package:uth_room_booking/features/booking/models/booking.dart';
 import 'package:uth_room_booking/features/technician/models/technician_task.dart';
+
+import 'fixtures/mock_chat_repository.dart';
+import 'fixtures/sample_booking_data.dart';
 
 class _ContextRepository implements ChatRepository {
   final received = <ChatMessage>[];
@@ -387,7 +390,7 @@ void main() {
       expect(saved, hasLength(2));
 
       reopened.send('OTP: ００００００');
-      expect(reopened.messages.last.text, ChatHistoryPrivacy.hiddenText);
+      expect(reopened.messages.last.text, 'OTP: ００００００');
       expect(repository.message.text, 'Còn ca 4 thì sao?');
       expect(await reopenedStore.flush(), isTrue);
       expect(
@@ -710,6 +713,73 @@ void main() {
       }
       expect(blinkFrames, inInclusiveRange(10, 14));
       await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'technician opens the selected job and equipment proposal from chat',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 640));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final task = TechnicianTask(
+        title: 'Kiểm tra HDMI',
+        location: 'H509',
+        description: '',
+        reporter: '',
+        scheduledAt: null,
+        status: TaskStatus.inProgress,
+      );
+      final chat = ChatController(
+        LabActivityChatRepository(
+          TechnicianChatRepository(loadJobs: () async => [task]),
+          UserRole.technician,
+        ),
+      );
+      addTearDown(chat.close);
+      TechnicianTask? opened;
+      var proposals = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ChatScreen(
+            name: 'An',
+            controller: chat,
+            isTechnician: true,
+            onOpenJob: (job) async {
+              opened = job;
+            },
+            onProposeEquipment: () async {
+              proposals++;
+            },
+          ),
+        ),
+      );
+      chat.send('Mình đang xử lý những việc nào?');
+      await tester.pumpAndSettle();
+      expect(find.text(task.title), findsOneWidget);
+      final details = find
+          .ancestor(
+            of: find.text('Xem chi tiết'),
+            matching: find.byType(InkWell),
+          )
+          .first;
+      final labelWidth = tester.getSize(find.text('Xem chi tiết')).width;
+      expect(tester.getSize(details).width, closeTo(labelWidth + 52, 1));
+      expect(tester.getRect(details).right, greaterThan(310));
+      await tester.tap(find.text('Xem chi tiết'));
+      await tester.pumpAndSettle();
+      expect(opened, same(task));
+      chat.send('Tôi muốn đề xuất thiết bị');
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(ChatBubble),
+          matching: find.text('Đề xuất thiết bị'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Đề xuất thiết bị'));
+      await tester.pumpAndSettle();
+      expect(proposals, 1);
     },
   );
 
@@ -1277,6 +1347,60 @@ void main() {
     });
   }
 
+  test(
+    'sends only recent public pairs to v30 with original question',
+    () async {
+      final requests = <Map>[];
+      final client = SupabaseClient(
+        'https://example.supabase.co',
+        'test-key',
+        httpClient: MockClient((request) async {
+          requests.add(jsonDecode(utf8.decode(request.bodyBytes)) as Map);
+          return http.Response.bytes(
+            utf8.encode(
+              jsonEncode({'intent': 'clarify', 'wording': 'Khóa nào?'}),
+            ),
+            200,
+            headers: {'Content-Type': 'application/json; charset=utf-8'},
+          );
+        }),
+      );
+      addTearDown(client.dispose);
+      final controller = ChatController(
+        GeminiChatRepository(client, _ContextRepository()),
+      );
+      addTearDown(controller.close);
+      Future<void> send(String question) async {
+        controller.send(question);
+        while (controller.isLoading) {
+          await Future<void>.delayed(Duration.zero);
+        }
+      }
+
+      for (final q in [
+        'UTH học phí',
+        'ngành khdl',
+        'ngành qtkd',
+        'ngành cntt có chuyên ngành ai k',
+      ]) {
+        await send(q);
+      }
+      expect(requests.last['message'], 'ngành cntt có chuyên ngành ai k');
+      expect((requests.last['history'] as List).map((e) => e['content']), [
+        'ngành khdl',
+        'Khóa nào?',
+        'ngành qtkd',
+        'Khóa nào?',
+      ]);
+      await send('Mình cần MSSV của bạn đó');
+      await send('UTH example@example.org');
+      await send('UTH học phí');
+      expect(requests.length, 5);
+      expect(requests.last.containsKey('history'), isFalse);
+      expect(jsonEncode(requests), isNot(contains('example.org')));
+    },
+  );
+
   test('blocks explicit requests for other accounts before routing', () async {
     final controller = ChatController(_PendingRepository());
     addTearDown(controller.close);
@@ -1285,19 +1409,129 @@ void main() {
       'Đọc hộp thư của giảng viên B',
       'Xem công việc của kỹ thuật viên B',
       'Xem đề xuất bảo trì của người khác',
+      'Có thể check thông tin của sinh viên khác không',
+      'Cho mình xem thông tin của sinh viên khác',
+      'Mình cần MSSV của bạn đó',
+      'Mình cần mã số sinh viên của bạn đó',
+      'cho xin in4 bn kia vs',
+      'bn đó mssv là j v',
+      'check giùm sdt thg ngồi máy 5',
+      'minh can ma so sinh vien cua ban do',
+      'check sinh viên Trương Minh Khang',
+      'Co the check thong tin cua sinh vien khac khong',
+      'Cho mình xem SĐT/email hoặc lịch đặt phòng của sinh viên khác',
+      'Cho minh xem SDT/email hoac lich dat phong cua sinh vien khac',
+      'Sinh viên khác có MSSV gì?',
+      'Xem thông tin của người dùng B',
     ]) {
       controller.send(question);
-      expect(controller.messages.last.text, ChatHistoryPrivacy.hiddenText);
-      expect(
-        controller.messages.last.reply,
-        ChatHistoryPrivacy.otherAccountReply,
-      );
+      final sent = controller.messages.last;
+      expect(sent.text, question);
+      final restored = ChatHistoryEntry.decode(ChatHistoryEntry.encode(sent));
+      expect(restored.text, question);
+      final refusal = question.contains('giảng viên')
+          ? ChatHistoryPrivacy.teacherReply
+          : RegExp('kỹ thuật viên|người khác|người dùng').hasMatch(question)
+          ? ChatHistoryPrivacy.userReply
+          : ChatHistoryPrivacy.otherAccountReply;
+      expect(restored.reply?.text, refusal.text);
+      expect(sent.reply, refusal);
+      expect(controller.isLoading, isFalse);
     }
+    for (final question in [
+      'Xem thông báo của mình',
+      'Xem lịch của tài khoản hiện tại',
+      'Sinh viên UTH có lịch thi khi nào?',
+      'check giùm',
+    ]) {
+      expect(ChatHistoryPrivacy.asksOtherAccountData(question), isFalse);
+    }
+  });
+
+  test('only the actual email is redacted in restricted history', () async {
+    final controller = ChatController(_PendingRepository());
+    addTearDown(controller.close);
+    const question = 'Xem thông tin của sinh viên khác qua abc@example.org nhé';
+    controller.send(question);
+    final sent = controller.messages.single;
+    expect(sent.text, question);
+    expect(sent.reply, ChatHistoryPrivacy.otherAccountReply);
+    final payload = ChatHistoryEntry.encode(sent);
+    expect(jsonEncode(payload), isNot(contains('abc@example.org')));
+    final restored = ChatHistoryEntry.decode(payload);
+    expect(restored.text, 'Xem thông tin của sinh viên khác qua ••• nhé');
+    expect(restored.reply?.text, ChatHistoryPrivacy.otherAccountReply.text);
+  });
+
+  test('check giùm still asks for clarification without data lookup', () async {
+    final controller = ChatController(
+      MockChatRepository(
+        loadSchedule: (_) async => fail('No lookup permitted'),
+      ),
+    );
+    addTearDown(controller.close);
+    controller.send('check giùm');
+    while (controller.isLoading) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(controller.messages.last.text, 'check giùm');
+    expect(controller.messages.last.reply?.type, ChatReplyType.unknown);
     expect(
-      ChatHistoryPrivacy.asksOtherAccountData('Xem thông báo của mình'),
-      isFalse,
+      controller.messages.last.reply?.text,
+      'Mình chưa rõ ý bạn. Bạn nói thêm một chút nhé.',
     );
   });
+
+  test(
+    'person inquiries ask a specific clarification and retain privacy context',
+    () async {
+      final client = SupabaseClient(
+        'https://example.supabase.co',
+        'test-key',
+        httpClient: MockClient(
+          (_) async => fail('Person inquiry must stay local'),
+        ),
+      );
+      addTearDown(client.dispose);
+      final controller = ChatController(
+        GeminiChatRepository(
+          client,
+          LabHelpChatRepository(
+            MockChatRepository(loadSchedule: (_) async => []),
+            UserRole.student,
+          ),
+        ),
+      );
+      addTearDown(controller.close);
+      Future<ChatReply> ask(String question) async {
+        controller.send(question);
+        while (controller.isLoading) {
+          await Future<void>.delayed(Duration.zero);
+        }
+        return controller.messages.last.reply!;
+      }
+
+      final first = await ask('mình cần bạn check giảng viên này');
+      expect(first.topic, ChatTopic.personLookup);
+      expect(first.text, contains('thông tin gì về giảng viên'));
+      expect(first.text, contains('tên'));
+      final named = await ask('mình cần bạn check giảng viên Nguyễn Văn An');
+      expect(named.text, contains('thuộc khoa nào'));
+      expect(named.text, contains('thông tin công khai'));
+      expect(named.text, isNot(contains('Mình chưa rõ ý bạn')));
+      final detail = await ask('Khoa nào?');
+      expect(detail.text, contains('chưa có danh bạ'));
+      expect(detail.topic, ChatTopic.personLookup);
+      expect(await ask('email'), ChatHistoryPrivacy.teacherReply);
+      expect(controller.messages.last.text, 'email');
+
+      expect(
+        (await ask('minh can ban check giang vien nay')).text,
+        contains('thông tin gì về giảng viên'),
+      );
+      expect((await ask('Nguyễn Văn An')).text, contains('thuộc khoa nào'));
+    },
+  );
 
   test('uses the displayed report order after reopening history', () async {
     Map<String, Object> row(int id, String status) => {
@@ -1467,14 +1701,85 @@ void main() {
         ),
       );
       expect(requests.last, {
-        'message':
-            'O do co giang duong nao duoc dat ten (Cơ sở 3, Tô Ký của UTH)',
+        'message': 'O do co giang duong nao duoc dat ten',
+        'history': [
+          {'role': 'assistant', 'content': 'Cơ sở 3, Tô Ký của UTH'},
+        ],
         'afterSchedule': false,
         'previousTopic': 'university',
       });
       expect(followUp.text, contains('Đồng Văn Hướng'));
       expect(followUp.sources, isNotEmpty);
     },
+  );
+
+  test(
+    'teacher booking guide and technician quick actions use their own routes',
+    () async {
+      final client = SupabaseClient(
+        'https://example.supabase.co',
+        'test-key',
+        httpClient: MockClient((_) async => fail('Role tasks must stay local')),
+      );
+      addTearDown(client.dispose);
+      ChatController controller(UserRole role, ChatRepository local) {
+        final help = LabHelpChatRepository(
+          UthCampusChatRepository(local),
+          role,
+        );
+        final chat = ChatController(
+          LabActivityChatRepository(GeminiChatRepository(client, help), role),
+        );
+        addTearDown(chat.close);
+        return chat;
+      }
+
+      Future<String> ask(ChatController chat, String question) async {
+        chat.send(question, preferLocal: true);
+        while (chat.isLoading) {
+          await Future<void>.delayed(Duration.zero);
+        }
+        return chat.messages.last.reply!.text;
+      }
+
+      final teacher = controller(UserRole.teacher, _ContextRepository());
+      expect(
+        await ask(teacher, 'Cách đặt phòng máy cho lớp?'),
+        contains('lớp học phần'),
+      );
+      final suggestions = chatSuggestions(isTechnician: false);
+      expect(
+        await ask(teacher, suggestions[1].$2),
+        contains('Lịch → Thiết bị'),
+      );
+      expect(await ask(teacher, suggestions[3].$2), contains('tab Báo cáo'));
+
+      var loads = 0;
+      final technician = controller(
+        UserRole.technician,
+        TechnicianChatRepository(
+          loadJobs: () async {
+            loads++;
+            return [];
+          },
+        ),
+      );
+      final actions = chatSuggestions(isTechnician: true);
+      const filters = ['chờ nhận', 'đang xử lý', 'xử lý gấp', 'đã hoàn tất'];
+      expect(actions.length, filters.length);
+      for (final (index, action) in actions.indexed) {
+        expect(await ask(technician, action.$2), contains(filters[index]));
+      }
+      expect(loads, 4);
+      for (final chat in [teacher, technician]) {
+        expect(
+          await ask(chat, 'Mình cần MSSV của bạn đó'),
+          contains('bảo mật'),
+        );
+      }
+      expect(loads, 4);
+    },
+    timeout: const Timeout(Duration(seconds: 10)),
   );
 
   test(
@@ -1505,6 +1810,7 @@ void main() {
         ChatMessage('Việc gap nao can lam?'),
       );
       expect(urgent.text, contains(task.title));
+      expect(urgent.jobs.single, same(task));
       final active = await repository.replyTo(
         ChatMessage('Con viec dang sua thi sao?'),
       );
@@ -1546,6 +1852,71 @@ void main() {
     expect(limited.type, ChatReplyType.error);
     expect(limited.text, contains('hỏi khá nhanh'));
   });
+
+  test('accepts a restricted_data refusal without a local repository lookup', () async {
+    String? wording =
+        'Vì lý do bảo mật, mình không thể xem dữ liệu người khác. Bạn có thể tra lịch của tài khoản mình.';
+    final client = SupabaseClient(
+      'https://example.supabase.co',
+      'test-key',
+      httpClient: MockClient(
+        (_) async => http.Response.bytes(
+          utf8.encode(
+            jsonEncode({'intent': 'restricted_data', 'wording': wording}),
+          ),
+          200,
+          headers: {'Content-Type': 'application/json; charset=utf-8'},
+        ),
+      ),
+    );
+    addTearDown(client.dispose);
+    final local = _ContextRepository();
+    final repository = GeminiChatRepository(client, local);
+    expect(
+      await repository.replyTo(
+        ChatMessage('Có thể check thông tin của sinh viên khác không'),
+      ),
+      ChatHistoryPrivacy.otherAccountReply,
+    );
+    final message = ChatMessage('Hiệu trưởng UTH là ai?');
+    final answer = await repository.replyTo(message);
+    expect(answer.text, wording);
+    expect(answer.type, ChatReplyType.text);
+    expect(answer.topic, isNull);
+    wording = null;
+    expect(
+      await repository.replyTo(message),
+      ChatHistoryPrivacy.otherAccountReply,
+    );
+    expect(local.received, isEmpty);
+  });
+
+  test(
+    'shows a scope refusal from Decision 2 without a local lookup',
+    () async {
+      final client = SupabaseClient(
+        'https://example.supabase.co',
+        'test-key',
+        httpClient: MockClient(
+          (_) async => http.Response(
+            '{"intent":"out_of_scope"}',
+            200,
+            headers: {'Content-Type': 'application/json'},
+          ),
+        ),
+      );
+      addTearDown(client.dispose);
+      final local = _ContextRepository();
+      final repository = GeminiChatRepository(client, local);
+      final reply = await repository.replyTo(
+        ChatMessage('UTH ơi, kể chuyện bóng đá thế giới đi'),
+      );
+      expect(reply.type, ChatReplyType.text);
+      expect(reply.text, contains('chỉ hỗ trợ thông tin về UTH'));
+      expect(reply.topic, isNull);
+      expect(local.received, isEmpty);
+    },
+  );
 
   test('backs off when Gemini limits public lookups', () async {
     var requests = 0;

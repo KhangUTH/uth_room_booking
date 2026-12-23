@@ -1,16 +1,97 @@
-import '../../auth/models/user_role.dart';
-import '../../booking/controllers/booking_controller.dart';
-import '../../incident_report/data/incident_report_store.dart';
-import '../models/booking_asset_mention.dart';
-import '../models/chat_message.dart';
-import 'chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/data/chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/models/booking_asset_mention.dart';
+import 'package:uth_room_booking/features/ai_chat/models/chat_history_privacy.dart';
+import 'package:uth_room_booking/features/ai_chat/models/chat_message.dart';
+import 'package:uth_room_booking/features/auth/models/user_role.dart';
+import 'package:uth_room_booking/features/booking/controllers/booking_controller.dart';
+import 'package:uth_room_booking/features/incident_report/data/incident_report_store.dart';
 
 class LabHelpChatRepository implements ChatRepository {
-  const LabHelpChatRepository(this.local, this.role, {this.incidents});
+  const LabHelpChatRepository(
+    this.local,
+    this.role, {
+    this.incidents,
+    this.bookings,
+  });
 
   final ChatRepository local;
   final UserRole role;
   final IncidentReportStore? incidents;
+  final BookingController? bookings;
+  int get _minimum =>
+      bookings?.groupSettings.minimumStudents ??
+      BookingController.minimumStudentCount;
+  bool get _liveGroups => bookings?.liveGroups == true;
+
+  static ChatReply? personLookupReply(ChatMessage message) {
+    if (message.image != null || message.room != null) return null;
+    final text = normalizeBookingQuestion(message.text);
+    final afterLookup = message.previousTopic == ChatTopic.personLookup;
+    final match =
+        RegExp(
+          r'\b(?:check|kiem tra|tra cuu|tim hieu|tim|xem) (?:thong tin (?:ve )?|ve )?'
+          r'(giang vien|sinh vien|ky thuat vien)(?: (.*))?$',
+        ).firstMatch(text) ??
+        (afterLookup
+            ? RegExp(r'^(giang vien|sinh vien|ky thuat vien)(?: (.*))?$')
+                  .firstMatch(text)
+            : null);
+    final words = message.text.trim().split(RegExp(r'\s+'));
+    if (match?.group(1) == 'sinh vien' &&
+        !RegExp(r'^(?:uth|cua truong|nam|lop|khoa|cua minh)\b')
+            .hasMatch(match?.group(2) ?? '')) {
+      return ChatHistoryPrivacy.otherAccountReply;
+    }
+    final nameFollowUp =
+        afterLookup &&
+        words.length >= 2 &&
+        words.length <= 6 &&
+        words.every(
+          (word) =>
+              word.isNotEmpty &&
+              word[0] == word[0].toUpperCase() &&
+              word[0] != word[0].toLowerCase() &&
+              word != word.toUpperCase() &&
+              !RegExp(r'[\d?!.,]').hasMatch(word),
+        );
+    final publicDetail = RegExp(
+      r'\b(?:khoa nao|thuoc khoa|don vi cong tac|dang cong tac|giang day|'
+      r'chuc danh|thong tin cong khai|co cong tac)\b',
+    ).hasMatch(text);
+    if (publicDetail &&
+        (match != null ||
+            afterLookup &&
+                !RegExp(r'\b(?:uth|truong|phong may|thiet bi)\b')
+                    .hasMatch(text))) {
+      return const ChatReply(
+        ChatReplyType.text,
+        'Mình chưa có danh bạ giảng viên hoặc sinh viên đã xác minh để tra theo tên. '
+        'Bạn có thể kiểm tra thông tin công khai trên website của trường hoặc liên hệ khoa phụ trách nhé.',
+        topic: ChatTopic.personLookup,
+      );
+    }
+    if (match == null && !nameFollowUp) return null;
+    final person = switch (match?.group(1)) {
+      'giang vien' => 'giảng viên',
+      'sinh vien' => 'sinh viên',
+      'ky thuat vien' => 'kỹ thuật viên',
+      _ => 'người',
+    };
+    final target = match?.group(2)?.trim() ?? '';
+    final hasName =
+        nameFollowUp ||
+        target.isNotEmpty &&
+            !RegExp(
+              r'^(?:nay|do|ay|kia|giup minh|gium|minh|nhe|voi|uth|cua truong)(?: .*)?$',
+            ).hasMatch(target);
+    return ChatReply(
+      ChatReplyType.text,
+      hasName
+          ? 'Bạn muốn biết $person này thuộc khoa nào hay thông tin công khai nào khác? Mình chỉ hỗ trợ thông tin có nguồn UTH, không tra cứu hồ sơ riêng.'
+          : 'Bạn muốn kiểm tra thông tin gì về $person này vậy? Bạn cho mình biết tên và điều cần tìm nhé, chẳng hạn khoa hoặc đơn vị công tác.',
+      topic: ChatTopic.personLookup,
+    );
+  }
 
   static bool canAnswerOverview(ChatMessage message) {
     if (message.image != null || message.room != null) {
@@ -44,6 +125,7 @@ class LabHelpChatRepository implements ChatRepository {
 
   @override
   Future<ChatReply> replyTo(ChatMessage message) async {
+    if (personLookupReply(message) case final lookup?) return lookup;
     if (canAnswerOverview(message)) {
       final text = normalizeBookingQuestion(message.text);
       return _overview(
@@ -164,13 +246,14 @@ class LabHelpChatRepository implements ChatRepository {
               text.contains('phong') &&
               RegExp(r'bao nhieu nguoi|toi thieu|can may nguoi')
                   .hasMatch(text) =>
-        'Nhóm sinh viên cần ít nhất ${BookingController.minimumStudentCount} người để đăng ký phòng máy.',
+        'Nhóm sinh viên cần ít nhất $_minimum người để đăng ký phòng máy.',
       _
           when RegExp(r'dat phong|dang ky phong').hasMatch(text) &&
               role == UserRole.student =>
         'Bạn đăng ký ở Lịch → Phòng máy.\n'
             '1. Chọn ngày, ca và phòng còn trống.\n'
-            '2. Chọn số người và xác nhận. Nhóm cần ít nhất ${BookingController.minimumStudentCount} người.\n\n'
+            '2. Chọn số người và xác nhận. Nhóm cần ít nhất $_minimum người.\n\n'
+            '${_liveGroups ? '3. Chia sẻ mã mời nhóm trong thời gian giữ chỗ. Khi đủ thành viên, phiếu chuyển sang Chờ duyệt.\n\n' : ''}'
             'Nếu gặp lỗi, cho mình biết ngày, ca và thông báo bạn thấy nhé.',
       _
           when RegExp(r'dat phong|dang ky phong').hasMatch(text) &&
@@ -256,7 +339,7 @@ class LabHelpChatRepository implements ChatRepository {
     final booking = switch (role) {
       UserRole.student =>
         'Xem chỗ trống, đặt theo ca.'
-            '${detailed ? ' Đặt phòng máy cần nhóm từ ${BookingController.minimumStudentCount} người.' : ''}',
+            '${detailed ? ' Đặt phòng máy cần nhóm từ $_minimum người.' : ''}',
       UserRole.teacher =>
         'Xem chỗ trống, đặt phòng cho lớp học phần hoặc đặt thiết bị theo ca.',
       UserRole.technician => null,

@@ -1,15 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-
-import '../../../core/network/app_connection_cubit.dart';
-import '../../../core/network/connection_failure.dart';
-
-import '../../../shared/widgets/connection_status_notice.dart';
-import '../../../theme/app_colors.dart';
-import '../models/task_filter.dart';
-import '../models/technician_task.dart';
-import '../widgets/technician_page_title.dart';
-import '../widgets/technician_task_card.dart';
+import 'package:uth_room_booking/core/network/app_connection_cubit.dart';
+import 'package:uth_room_booking/core/network/connection_failure.dart';
+import 'package:uth_room_booking/features/technician/models/task_filter.dart';
+import 'package:uth_room_booking/features/technician/models/technician_task.dart';
+import 'package:uth_room_booking/features/technician/widgets/technician_page_title.dart';
+import 'package:uth_room_booking/features/technician/widgets/technician_task_card.dart';
+import 'package:uth_room_booking/shared/widgets/connection_status_notice.dart';
+import 'package:uth_room_booking/shared/widgets/empty_state_card.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
 class TechnicianWorkView extends StatelessWidget {
   const TechnicianWorkView({
@@ -74,7 +73,10 @@ class TechnicianWorkView extends StatelessWidget {
             child: const Text('Chưa tải được công việc. Thử lại'),
           )
         else if (loadFailure == null && visible.isEmpty)
-          const Center(child: Text('Không có công việc trong mục này')),
+          const EmptyStateCard(
+            title: 'Không có công việc trong mục này',
+            message: 'Công việc phù hợp sẽ xuất hiện tại đây khi trạng thái được cập nhật.',
+          ),
         for (final task in visible)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),

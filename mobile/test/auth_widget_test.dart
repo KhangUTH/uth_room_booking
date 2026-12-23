@@ -10,7 +10,6 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-
 import 'package:uth_room_booking/core/router/app_route.dart';
 import 'package:uth_room_booking/core/router/app_router.dart';
 import 'package:uth_room_booking/features/auth/data/auth_store.dart';
@@ -20,12 +19,13 @@ import 'package:uth_room_booking/features/auth/presentation/login_page.dart';
 import 'package:uth_room_booking/features/auth/widgets/technician_login_sheet.dart';
 import 'package:uth_room_booking/features/splash/presentation/splash_screen.dart';
 import 'package:uth_room_booking/features/splash/widgets/splash_lab_painter.dart';
-import 'package:uth_room_booking/features/technician/data/demo_incident_queue.dart';
 import 'package:uth_room_booking/features/technician/widgets/technician_task_card.dart';
 import 'package:uth_room_booking/main.dart';
 import 'package:uth_room_booking/shared/layouts/main_shell.dart';
 import 'package:uth_room_booking/theme/app_theme.dart';
 
+import 'fixtures/demo_incident_queue.dart';
+import 'fixtures/shell_initial_data.dart';
 import 'support/widget_test_helpers.dart';
 
 void _mockFirstLaunchPermissions(WidgetTester tester) {
@@ -80,7 +80,11 @@ Widget _loginApp({bool useTestAuthentication = true}) {
           builder: (_) => login,
         );
       }
-      return AppRouter.onGenerateRoute(settings, incidentQueue: incidentQueue);
+      return AppRouter.onGenerateRoute(
+        settings,
+        incidentQueue: incidentQueue,
+        initialData: testInitialData,
+      );
     },
   );
 }
@@ -189,11 +193,27 @@ void main() {
         realtimeClientOptions: const RealtimeClientOptions(
           disconnectOnEmptyChannelsAfter: Duration.zero,
         ),
-        httpClient: MockClient(
-          (request) async => request.url.path.endsWith('/logout')
-              ? http.Response('', 204)
-              : http.Response('{"message":"Not found"}', 404),
-        ),
+        httpClient: MockClient((request) async {
+          if (request.url.path.endsWith('/logout')) {
+            return http.Response('', 204);
+          }
+          if (request.url.path.endsWith('/rooms') ||
+              request.url.path.endsWith('/equipment')) {
+            return http.Response(
+              request.url.path.endsWith('/equipment')
+                  ? '[{"id":"asset-1","name":"Thiết bị kiểm thử","status":"available","location":"Tòa H"}]'
+                  : '[]',
+              200,
+              headers: {'content-type': 'application/json'},
+              request: request,
+            );
+          }
+          return http.Response(
+            '{"message":"Not found"}',
+            404,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
       );
       await client.auth.recoverSession(jsonEncode(_testSession));
       return client;
@@ -217,6 +237,8 @@ void main() {
     expect(find.byType(MainShell), findsOneWidget);
     unawaited(navigator.pushNamed<void>(AppRoute.equipment));
     await tester.pumpAndSettle();
+    expect(find.text('Thiết bị kiểm thử'), findsOneWidget);
+    expect(find.text('Ổ điện'), findsNothing);
 
     await client.auth.signOut(scope: SignOutScope.local);
     await tester.pump();
@@ -413,7 +435,7 @@ void main() {
       tester,
     ) async {
       await useMobileScreen(tester);
-      await tester.pumpWidget(const MaterialApp(home: SplashScreen()));
+      await tester.pumpWidget(MaterialApp(home: SplashScreen()));
       final artwork = find.byKey(const ValueKey('splash-lab-artwork'));
       await tester.runAsync(
         () => precacheImage(
@@ -527,7 +549,10 @@ void main() {
     testWidgets('application starts on the splash screen', (tester) async {
       await useMobileScreen(tester);
       _mockFirstLaunchPermissions(tester);
+      await SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+      expect(tester.testTextInput.isVisible, isTrue);
       await tester.pumpWidget(const MyApp());
+      expect(tester.testTextInput.isVisible, isFalse);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pump();
 
@@ -544,6 +569,71 @@ void main() {
   });
 
   group('LoginPage', () {
+    testWidgets('che ngay từng ký tự, chỉ hiện mật khẩu khi bấm mắt', (
+      tester,
+    ) async {
+      await useMobileScreen(tester);
+      tester.platformDispatcher.brieflyShowPasswordTestValue = true;
+      addTearDown(tester.platformDispatcher.resetBrieflyShowPassword);
+      await tester.pumpWidget(_loginApp());
+      final field = find.byType(TextFormField).last;
+      await tester.showKeyboard(field);
+      final editable = find.descendant(
+        of: field,
+        matching: find.byType(EditableText),
+      );
+      String rendered() => tester
+          .state<EditableTextState>(editable)
+          .renderEditable
+          .text!
+          .toPlainText();
+      Future<void> type(String value, int offset) async {
+        tester.testTextInput.updateEditingValue(
+          TextEditingValue(
+            text: value,
+            selection: TextSelection.collapsed(offset: offset),
+          ),
+        );
+        await tester.pump();
+      }
+
+      await type('a', 1);
+      expect(rendered(), '*');
+      await type('*t', 2);
+      expect(rendered(), '**');
+      await type('***', 3);
+      expect(rendered(), '***');
+      await tester.tap(find.byTooltip('Hiện mật khẩu'));
+      await tester.pump();
+      expect(rendered(), 'at*');
+      await type('at*7', 4);
+      expect(rendered(), 'at*7');
+      await tester.tap(find.byTooltip('Ẩn mật khẩu'));
+      await tester.pump();
+      expect(rendered(), '****');
+      await type('****', 2);
+      await type('***', 1);
+      await type('*X**', 2);
+      await tester.tap(find.byTooltip('Hiện mật khẩu'));
+      await tester.pump();
+      expect(rendered(), 'aX*7');
+      await tester.tap(find.byTooltip('Ẩn mật khẩu'));
+      await tester.pump();
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: '****',
+          selection: TextSelection(baseOffset: 1, extentOffset: 3),
+        ),
+      );
+      await tester.pump();
+      await type('*p*q*', 4);
+      expect(rendered(), '*****');
+      await tester.tap(find.byTooltip('Hiện mật khẩu'));
+      await tester.pump();
+      expect(rendered(), 'ap*q7');
+      await unmountApp(tester);
+    });
+
     testWidgets('ô mô tả giữ focus khi chiều cao bàn phím thay đổi', (
       tester,
     ) async {
@@ -559,7 +649,11 @@ void main() {
       final navigator = Navigator.of(tester.element(find.byType(LoginPage)));
       navigator.push(
         MaterialPageRoute<void>(
-          builder: (_) => const MainShell(name: 'Sinh viên', id: 'SV01'),
+          builder: (_) => MainShell(
+            initialData: testInitialData(UserRole.student),
+            name: 'Sinh viên',
+            id: 'SV01',
+          ),
         ),
       );
       await tester.pumpAndSettle();

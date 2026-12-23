@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
-
-import '../../../theme/app_colors.dart';
-import '../../incident_report/models/incident_report.dart';
-import '../../incident_report/widgets/incident_report_labels.dart';
-import '../../incident_report/widgets/incident_report_progress.dart';
-import '../models/chat_message.dart';
+import 'package:uth_room_booking/features/ai_chat/models/chat_message.dart';
+import 'package:uth_room_booking/features/incident_report/models/incident_report.dart';
+import 'package:uth_room_booking/features/incident_report/widgets/incident_report_labels.dart';
+import 'package:uth_room_booking/features/incident_report/widgets/incident_report_progress.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
 class ChatReportStatusCard extends StatelessWidget {
   const ChatReportStatusCard({

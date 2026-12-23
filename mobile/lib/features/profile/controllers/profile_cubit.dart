@@ -1,26 +1,29 @@
-import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'dart:async';
 
-import '../../notifications/data/notice_store.dart';
-import '../data/profile_contact_store.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:uth_room_booking/features/notifications/data/notice_store.dart';
+import 'package:uth_room_booking/features/profile/data/profile_contact_store.dart';
 
 typedef _Contact = ({String email, String phone, bool loaded, bool loading});
 typedef _Push = ({bool enabled, bool saving});
 typedef ProfileState = ({_Contact contact, _Push push});
 
 class ProfileCubit extends Cubit<ProfileState> {
-  ProfileCubit({
-    required this.contactStore,
-    required this.noticeStore,
-    required this.preferenceKey,
-  }) : super((
-         contact: (email: '', phone: '', loaded: false, loading: false),
-         push: (enabled: false, saving: true),
-       ));
+  ProfileCubit({required this.contactStore, required this.noticeStore})
+    : super((
+        contact: (email: '', phone: '', loaded: false, loading: false),
+        push: (enabled: false, saving: true),
+      )) {
+    final store = noticeStore;
+    if (store != null) {
+      _syncPush(store.state);
+      _pushSubscription = store.stream.listen(_syncPush);
+    }
+  }
 
   final ProfileContactStore? contactStore;
   final NoticeStore? noticeStore;
-  final String preferenceKey;
+  StreamSubscription<NoticeInboxState>? _pushSubscription;
 
   void _push(bool enabled, {required bool saving}) {
     if (!isClosed) {
@@ -28,33 +31,35 @@ class ProfileCubit extends Cubit<ProfileState> {
     }
   }
 
+  void _syncPush(NoticeInboxState snapshot) =>
+      _push(snapshot.pushEnabled, saving: snapshot.pushSaving);
+
   Future<void> loadPushPreference() async {
-    if (noticeStore == null) return;
-    var enabled = false;
-    try {
-      enabled = await SharedPreferencesAsync().getBool(preferenceKey) ?? false;
-    } catch (_) {
-      // Keep the default when the stored preference is unreadable.
-    }
-    _push(enabled, saving: false);
+    final store = noticeStore;
+    if (store == null) return;
+    await store.syncPushPreference();
+    _syncPush(store.state);
   }
 
   Future<String?> setPushPreference(bool enabled) async {
     final store = noticeStore;
-    final previous = state.push.enabled;
-    if (store == null || state.push.saving || enabled == previous) return null;
-    _push(enabled, saving: true);
-    var applied = false;
-    try {
-      applied = await store.setPushEnabled(enabled);
-      if (!applied) return 'Hãy cấp quyền thông báo trong cài đặt thiết bị.';
-      await SharedPreferencesAsync().setBool(preferenceKey, enabled);
+    if (store == null || state.push.saving || enabled == state.push.enabled) {
       return null;
-    } catch (_) {
-      return 'Không lưu được tùy chọn thông báo.';
-    } finally {
-      _push(applied ? enabled : previous, saving: false);
     }
+    try {
+      final applied = await store.setPushEnabled(enabled);
+      return applied ? null : 'Hãy cấp quyền thông báo trong cài đặt thiết bị.';
+    } catch (_) {
+      return 'Chưa đồng bộ được tùy chọn thông báo. Vui lòng thử lại.';
+    } finally {
+      _syncPush(store.state);
+    }
+  }
+
+  @override
+  Future<void> close() async {
+    await _pushSubscription?.cancel();
+    return super.close();
   }
 
   void _contact(_Contact contact) {

@@ -1,8 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
-
-import '../../../core/realtime/foreground_realtime_refresh.dart';
-import '../../incident_report/data/incident_report_store.dart';
-import '../models/technician_task.dart';
+import 'package:uth_room_booking/core/realtime/foreground_realtime_refresh.dart';
+import 'package:uth_room_booking/features/incident_report/data/incident_report_store.dart';
+import 'package:uth_room_booking/features/technician/models/technician_task.dart';
 
 class TechnicianIncidentStore {
   TechnicianIncidentStore(this._client);

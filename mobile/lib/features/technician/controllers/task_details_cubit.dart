@@ -1,6 +1,5 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
-
-import '../models/technician_task.dart';
+import 'package:uth_room_booking/features/technician/models/technician_task.dart';
 
 typedef TaskDetailsState = ({bool available, TaskStatus status});
 

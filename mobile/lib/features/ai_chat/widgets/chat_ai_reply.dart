@@ -2,9 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-
-import 'chat_bubble.dart';
-import 'chat_surface.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_bubble.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_surface.dart';
 
 class ChatAiReply extends StatefulWidget {
   const ChatAiReply({

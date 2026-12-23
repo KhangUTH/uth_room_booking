@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
-
-import 'booking_panel.dart';
-
+import 'package:uth_room_booking/features/booking/widgets/booking_panel.dart';
 import 'package:uth_room_booking/theme/app_colors.dart';
 
 const _pale = Color(0xFFDCEFEF);
@@ -16,12 +14,14 @@ class BookingCalendar extends StatelessWidget {
     required this.today,
     required this.hasApprovedSchedule,
     required this.onDateChanged,
+    this.locked = false,
   });
 
   final DateTime date;
   final DateTime today;
   final bool Function(DateTime) hasApprovedSchedule;
   final ValueChanged<DateTime> onDateChanged;
+  final bool locked;
 
   @override
   Widget build(BuildContext context) => BookingPanel(
@@ -32,7 +32,9 @@ class BookingCalendar extends StatelessWidget {
           children: [
             IconButton(
               tooltip: 'Tuần trước',
-              onPressed: () => onDateChanged(DateUtils.addDaysToDate(date, -7)),
+              onPressed: locked
+                  ? null
+                  : () => onDateChanged(DateUtils.addDaysToDate(date, -7)),
               icon: const Icon(Icons.chevron_left, color: _muted),
             ),
             Expanded(
@@ -44,7 +46,9 @@ class BookingCalendar extends StatelessWidget {
             ),
             IconButton(
               tooltip: 'Tuần sau',
-              onPressed: () => onDateChanged(DateUtils.addDaysToDate(date, 7)),
+              onPressed: locked
+                  ? null
+                  : () => onDateChanged(DateUtils.addDaysToDate(date, 7)),
               icon: const Icon(Icons.chevron_right, color: _muted),
             ),
           ],
@@ -87,7 +91,7 @@ class BookingCalendar extends StatelessWidget {
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
-        onTap: () => onDateChanged(day),
+        onTap: locked ? null : () => onDateChanged(day),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 7),
           child: Column(

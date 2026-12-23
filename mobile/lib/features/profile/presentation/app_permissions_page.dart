@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
-
-import '../../../core/platform/app_permissions.dart';
-import '../../../theme/app_colors.dart';
+import 'package:uth_room_booking/core/platform/app_permissions.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
 class AppPermissionsPage extends StatefulWidget {
   const AppPermissionsPage({super.key});

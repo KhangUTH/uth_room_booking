@@ -3,9 +3,8 @@ import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-
-import '../models/chat_history_entry.dart';
-import '../models/chat_history_privacy.dart';
+import 'package:uth_room_booking/features/ai_chat/models/chat_history_entry.dart';
+import 'package:uth_room_booking/features/ai_chat/models/chat_history_privacy.dart';
 
 class ChatHistoryStore {
   ChatHistoryStore(this._client, this._userId)

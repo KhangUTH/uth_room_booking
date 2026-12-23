@@ -1,6 +1,5 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
-
-import '../models/incident_report.dart';
+import 'package:uth_room_booking/features/incident_report/models/incident_report.dart';
 
 typedef IncidentSubmissionState = ({
   bool submitting,

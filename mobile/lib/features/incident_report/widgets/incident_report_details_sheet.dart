@@ -1,15 +1,12 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-
-import '../../../core/realtime/foreground_realtime_refresh.dart';
-import '../../../shared/widgets/evidence_photos.dart';
-
-import '../data/incident_report_store.dart';
-import '../models/incident_report.dart';
-import 'incident_report_labels.dart';
-import 'incident_report_progress.dart';
-
+import 'package:uth_room_booking/core/realtime/foreground_realtime_refresh.dart';
+import 'package:uth_room_booking/features/incident_report/data/incident_report_store.dart';
+import 'package:uth_room_booking/features/incident_report/models/incident_report.dart';
+import 'package:uth_room_booking/features/incident_report/widgets/incident_report_labels.dart';
+import 'package:uth_room_booking/features/incident_report/widgets/incident_report_progress.dart';
+import 'package:uth_room_booking/shared/widgets/evidence_photos.dart';
 import 'package:uth_room_booking/theme/app_colors.dart';
 
 const _line = Color(0xFFD6E6E7);

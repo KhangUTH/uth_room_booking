@@ -1,8 +1,7 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-
-import '../../../core/router/app_route.dart';
-import '../models/user_role.dart';
+import 'package:uth_room_booking/core/router/app_route.dart';
+import 'package:uth_room_booking/features/auth/models/user_role.dart';
 
 typedef LoginState = ({
   UserRole role,

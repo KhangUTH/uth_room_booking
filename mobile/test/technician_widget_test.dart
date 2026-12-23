@@ -10,14 +10,19 @@ import 'package:uth_room_booking/core/realtime/foreground_realtime_refresh.dart'
 import 'package:uth_room_booking/core/router/app_router.dart';
 import 'package:uth_room_booking/features/auth/models/user_role.dart';
 import 'package:uth_room_booking/features/booking/data/asset_catalog.dart';
+import 'package:uth_room_booking/features/technician/controllers/maintenance_proposal_controller.dart';
 import 'package:uth_room_booking/features/technician/data/maintenance_proposal_store.dart';
 import 'package:uth_room_booking/features/technician/data/technician_incident_store.dart';
 import 'package:uth_room_booking/features/technician/models/maintenance_proposal.dart';
 import 'package:uth_room_booking/features/technician/models/technician_task.dart';
+import 'package:uth_room_booking/features/technician/presentation/maintenance_proposals_page.dart';
+import 'package:uth_room_booking/features/technician/presentation/technician_assets_page.dart';
 import 'package:uth_room_booking/features/technician/presentation/technician_work_view.dart';
 import 'package:uth_room_booking/features/technician/widgets/technician_task_card.dart';
 import 'package:uth_room_booking/shared/layouts/main_shell.dart';
+import 'package:uth_room_booking/shared/widgets/empty_state_card.dart';
 
+import 'fixtures/shell_initial_data.dart';
 import 'support/widget_test_helpers.dart';
 
 void main() {
@@ -25,8 +30,9 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      const MaterialApp(
+      MaterialApp(
         home: MainShell(
+          initialData: testInitialData(UserRole.technician),
           name: 'Nguyễn Văn An',
           id: 'KT001',
           role: UserRole.technician,
@@ -44,7 +50,7 @@ void main() {
     await tester.tap(find.text('Mình đang xử lý những việc nào?'));
     await tester.pumpAndSettle();
     expect(find.textContaining('việc đang xử lý.'), findsOneWidget);
-    expect(find.text('1'), findsOneWidget);
+    expect(find.text('Xem chi tiết'), findsWidgets);
     expect(find.textContaining('Máy chiếu - H301'), findsOneWidget);
   });
 
@@ -123,7 +129,58 @@ void main() {
     await showJobs(loading: false);
     expect(find.byType(LinearProgressIndicator), findsNothing);
     expect(emptyMessage, findsOneWidget);
+    expect(find.byType(EmptyStateCard), findsOneWidget);
   });
+
+  testWidgets(
+    'trạng thái trống kỹ thuật viên đồng bộ ở trang chủ, đề xuất và tài sản',
+    (tester) async {
+      await useMobileScreen(tester);
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: MainShell(
+            name: 'Kỹ thuật viên',
+            id: 'KT01',
+            role: UserRole.technician,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Chưa có việc cần chú ý'), findsOneWidget);
+      expect(find.text('Chưa có thông báo'), findsOneWidget);
+      await tester.tap(find.text('Công việc'));
+      await tester.pumpAndSettle();
+      for (final label in ['Tất cả', 'Cần làm', 'Đang xử lý', 'Hoàn tất']) {
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+        expect(find.text('Không có công việc trong mục này'), findsOneWidget);
+        expect(find.byType(EmptyStateCard), findsOneWidget);
+      }
+      await unmountApp(tester);
+      final maintenance = MaintenanceProposalController();
+      addTearDown(maintenance.close);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MaintenanceProposalsPage(controller: maintenance),
+          ),
+        ),
+      );
+      expect(find.text('Chưa có đề xuất trong mục này'), findsOneWidget);
+      await tester.tap(find.text('Thiết bị'));
+      await tester.pumpAndSettle();
+      expect(find.byType(EmptyStateCard), findsOneWidget);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: TechnicianAssetsPage(onAsset: (_) {})),
+        ),
+      );
+      expect(find.text('Chưa có phòng máy'), findsOneWidget);
+      expect(find.text('Chưa có thiết bị'), findsOneWidget);
+      expect(find.byType(EmptyStateCard), findsNWidgets(2));
+      await unmountApp(tester);
+    },
+  );
 
   testWidgets('Công việc giữ danh sách trong lúc thử kết nối lại', (
     tester,
@@ -150,6 +207,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: MainShell(
+          initialData: testInitialData(UserRole.technician),
           name: 'Nguyễn Văn An',
           id: 'KT001',
           role: UserRole.technician,
@@ -209,9 +267,10 @@ void main() {
   ) async {
     await useMobileScreen(tester);
     await tester.pumpWidget(
-      const MaterialApp(
+      MaterialApp(
         onGenerateRoute: AppRouter.onGenerateRoute,
         home: MainShell(
+          initialData: testInitialData(UserRole.technician),
           name: 'Trần Minh Khoa',
           id: 'KT-0217',
           role: UserRole.technician,

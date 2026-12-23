@@ -105,7 +105,7 @@ mobile/
 │   │   │   │   ├── gemini_chat_repository.dart  —  Dùng Gemini cho câu hỏi công khai về trường UTH.
 │   │   │   │   ├── lab_activity_chat_repository.dart  —  Tra thông báo và đề xuất bảo trì, giữ ngữ cảnh câu hỏi nối tiếp.
 │   │   │   │   ├── lab_help_chat_repository.dart  —  Hướng dẫn theo vai trò và tra tiến độ báo cáo của tài khoản.
-│   │   │   │   ├── mock_chat_repository.dart  —  Trả phản hồi mẫu cho đặt phòng, thiết bị và sự cố, đồng thời tra lịch cá nhân.
+│   │   │   │   ├── booking_chat_repository.dart  —  Tra lịch cá nhân, trạng thái đơn và hướng dẫn mở màn Lịch/Báo cáo.
 │   │   │   │   ├── technician_chat_repository.dart  —  Lọc công việc kỹ thuật theo trạng thái hoặc mức gấp để trả lời.
 │   │   │   │   └── uth_campus_chat_repository.dart  —  Trả lời về các cơ sở UTH từ thông tin công khai có dẫn nguồn.
 │   │   │   ├── models/
@@ -122,6 +122,7 @@ mobile/
 │   │   │       ├── chat_history_sheet.dart  —  Hiển thị cuộc đang mở và danh sách cuộc trò chuyện trong phiên.
 │   │   │       ├── chat_incident_draft_dialog.dart  —  Cho sửa, kiểm tra và xác nhận bản nháp báo cáo mẫu.
 │   │   │       ├── chat_input_bar.dart  —  Dựng ô nhập, nút đính kèm, micro và nút gửi.
+│   │   │       ├── chat_job_card.dart  —  Hiển thị công việc trong UTH AI và kiểm tra trạng thái trước khi mở.
 │   │   │       ├── chat_voice_sheet.dart  —  Bảng nhập giọng nói bằng thao tác giữ và thả.
 │   │   │       ├── chat_reply_cards.dart  —  Chọn thẻ phù hợp với phản hồi và chuyển thao tác về chat.
 │   │   │       ├── chat_room_card.dart  —  Hiển thị phòng, ca, số máy trống và nút đặt trong chat.
@@ -140,22 +141,25 @@ mobile/
 │   │   │   └── widgets/
 │   │   │       ├── academic_login_form.dart  —  Dựng ô nhập tài khoản và mật khẩu cho sinh viên, giảng viên.
 │   │   │       ├── login_password_options.dart  —  Hiển thị tùy chọn ghi nhớ đăng nhập và quên mật khẩu.
+│   │   │       ├── password_field.dart  —  Che ngay ký tự và bật/tắt hiển thị mật khẩu khi đăng nhập hoặc khôi phục.
 │   │   │       ├── password_recovery_dialog.dart  —  Dựng các bước nhập email, xác minh OTP và đặt lại mật khẩu.
 │   │   │       └── technician_login_sheet.dart  —  Dựng bảng trượt đăng nhập dành cho nhân viên kỹ thuật.
 │   │   ├── booking/
 │   │   │   ├── controllers/
+│   │   │   │   ├── group_booking_session.dart  —  Giao diện nguồn phiên nhóm cục bộ được tiêm trong kiểm thử.
 │   │   │   │   ├── schedule_refresh_cubit.dart  —  Theo dõi tải ca trống và lịch cá nhân.
 │   │   │   │   └── booking_controller.dart  —  Quản lý lịch cá nhân, ca trống, đăng ký, hủy và tra cứu lịch cho UTH AI.
 │   │   │   ├── data/
 │   │   │   │   ├── asset_catalog.dart  —  Tải danh mục phòng và thiết bị, cùng điều kiện sử dụng theo vai trò.
 │   │   │   │   ├── booking_store.dart  —  Đọc, tạo, hủy lịch và tra ca bận, lớp học phần qua Supabase.
-│   │   │   │   └── sample_booking_data.dart  —  Cung cấp phòng, thiết bị, lớp và lịch mẫu cho chế độ demo.
+│   │   │   │   └── group_booking_errors.dart  —  Ánh xạ lỗi thao tác nhóm.
 │   │   │   ├── models/
 │   │   │   │   └── booking.dart  —  Định nghĩa tài sản, ca, trạng thái và câu hỏi tra cứu lịch.
 │   │   │   ├── presentation/
 │   │   │   │   ├── booking_history_page.dart  —  Hiển thị lịch sử đăng ký phòng và thiết bị.
 │   │   │   │   └── schedule_view.dart  —  Điều phối màn Lịch với ngày, ca và ba mục Phòng máy, Thiết bị, Của tôi.
 │   │   │   └── widgets/
+│   │   │       ├── asset_catalog_list.dart  —  Tải và hiển thị danh mục dùng chung cho màn phòng và thiết bị.
 │   │   │       ├── booking_action_dialogs.dart  —  Mở bảng xác nhận đăng ký và hộp thoại xác nhận hủy.
 │   │   │       ├── booking_asset_card.dart  —  Hiển thị một phòng hoặc thiết bị cùng trạng thái của ca.
 │   │   │       ├── booking_asset_list.dart  —  Ghép bộ chọn ca với danh sách tài sản có thể đăng ký.
@@ -167,12 +171,9 @@ mobile/
 │   │   │       ├── booking_panel.dart  —  Cung cấp kiểu khung nền và viền chung cho các thẻ lịch.
 │   │   │       ├── booking_slot_picker.dart  —  Hiển thị các ca và số tài sản trống để người dùng chọn.
 │   │   │       ├── booking_status_badge.dart  —  Dựng nhãn trạng thái nhỏ có màu theo dữ liệu đầu vào.
-│   │   │       └── my_bookings_section.dart  —  Hiển thị danh sách Của tôi và bộ lọc tất cả ngày.
+│   │   │       ├── my_bookings_section.dart  —  Hiển thị danh sách Của tôi và bộ lọc tất cả ngày.
+│   │   │       └── student_count_field.dart  —  Nhập số sinh viên, tăng giảm và kiểm tra sức chứa phòng.
 │   │   ├── equipment/
-│   │   │   ├── data/
-│   │   │   │   └── sample_devices.dart  —  Cung cấp danh sách thiết bị mẫu.
-│   │   │   ├── models/
-│   │   │   │   └── device.dart  —  Định nghĩa dữ liệu thiết bị dùng cho màn danh sách.
 │   │   │   └── presentation/
 │   │   │       └── device_list_page.dart  —  Hiển thị danh mục thiết bị.
 │   │   ├── home/
@@ -206,8 +207,7 @@ mobile/
 │   │   │       └── incident_reporter_card.dart  —  Hiển thị avatar, tên và vai trò của người báo cáo.
 │   │   ├── notifications/
 │   │   │   ├── data/
-│   │   │   │   ├── notice_store.dart  —  Tải thông báo, lưu trạng thái đọc và đồng bộ tùy chọn push.
-│   │   │   │   └── sample_notices.dart  —  Cung cấp thông báo mẫu theo nhóm người dùng.
+│   │   │   │   └── notice_store.dart  —  Tải thông báo, lưu trạng thái đọc và đồng bộ tùy chọn push.
 │   │   │   ├── models/
 │   │   │   │   └── app_notice.dart  —  Định nghĩa dữ liệu và trường liên kết của thông báo.
 │   │   │   ├── presentation/
@@ -232,10 +232,6 @@ mobile/
 │   │   │       ├── edit_profile_dialog.dart  —  Dựng hộp thoại chỉnh thông tin và đổi mật khẩu.
 │   │   │       └── profile_sections.dart  —  Cung cấp tiêu đề nhóm, khung và hàng thông tin của trang Cá nhân.
 │   │   ├── room/
-│   │   │   ├── data/
-│   │   │   │   └── sample_rooms.dart  —  Cung cấp danh sách phòng mẫu.
-│   │   │   ├── models/
-│   │   │   │   └── room.dart  —  Định nghĩa dữ liệu phòng dùng cho màn danh sách.
 │   │   │   └── presentation/
 │   │   │       └── room_list_page.dart  —  Hiển thị danh mục phòng.
 │   │   ├── splash/
@@ -252,13 +248,13 @@ mobile/
 │   │   │   │   ├── task_details_cubit.dart  —  Theo dõi trạng thái và khả năng cập nhật công việc.
 │   │   │   │   └── technician_work_controller.dart  —  Quản lý danh sách công việc và làm mới khi tab kỹ thuật đang hiển thị.
 │   │   │   ├── data/
-│   │   │   │   ├── demo_incident_queue.dart  —  Chia sẻ báo cáo mẫu giữa màn người gửi và kỹ thuật viên trong chế độ demo.
+│   │   │   │   ├── incident_queue.dart  —  Giao diện nguồn báo cáo cục bộ được tiêm trong kiểm thử.
 │   │   │   │   ├── maintenance_proposal_store.dart  —  Đọc và ghi đề xuất bảo trì qua Supabase.
 │   │   │   │   └── technician_incident_store.dart  —  Tải công việc, ảnh minh chứng và cập nhật tiến độ sự cố qua Supabase.
 │   │   │   ├── models/
 │   │   │   │   ├── maintenance_proposal.dart  —  Định nghĩa đề xuất bảo trì và trạng thái xét duyệt.
 │   │   │   │   ├── task_filter.dart  —  Định nghĩa và áp dụng các bộ lọc công việc kỹ thuật.
-│   │   │   │   └── technician_task.dart  —  Định nghĩa công việc, trạng thái xử lý và dữ liệu công việc mẫu.
+│   │   │   │   └── technician_task.dart  —  Định nghĩa công việc và trạng thái xử lý.
 │   │   │   ├── presentation/
 │   │   │   │   ├── maintenance_proposals_page.dart  —  Hiển thị danh sách đề xuất và mở form tạo đề xuất.
 │   │   │   │   ├── task_details_page.dart  —  Hiển thị chi tiết sự cố và thao tác nhận hoặc hoàn tất công việc.
@@ -291,6 +287,8 @@ mobile/
 │   │   └── widgets/
 │   │       ├── connection_notice_motion.dart  —  Vẽ vòng quay, robot và các dấu chấm trong thông báo kết nối.
 │   │       ├── connection_status_notice.dart  —  Hiển thị thông báo mất mạng và xác nhận đồng bộ cho Lịch và Công việc.
+│   │       ├── dashed_rounded_border.dart  —  Vẽ viền bo góc nét đứt dùng chung.
+│   │       ├── empty_state_card.dart  —  Hiển thị khung nội dung trống và hướng dẫn.
 │   │       ├── evidence_photos.dart  —  Dựng vùng hiển thị ảnh minh chứng dùng chung.
 │   │       ├── pill_tabs.dart  —  Cung cấp thanh tab dạng pill dùng lại ở nhiều tính năng.
 │   │       └── uth_ai_robot.dart  —  Hiển thị robot UTH AI và các biểu cảm dùng trong thông báo kết nối.
@@ -300,6 +298,7 @@ mobile/
 │   │   └── app_theme.dart  —  Khai báo theme Material cho màu, nút, ô nhập và thông báo.
 │   └── main.dart  —  Khởi tạo app, cấu hình Supabase, theo dõi điều hướng và khôi phục phiên.
 ├── test/
+│   ├── fixtures/  —  Dữ liệu mẫu và repository/queue/cubit mô phỏng chỉ dành cho kiểm thử.
 │   ├── support/
 │   │   └── widget_test_helpers.dart  —  Cung cấp tiện ích giả lập kích thước màn hình và dọn widget khi test.
 │   ├── auth_widget_test.dart  —  Kiểm tra đăng nhập, khôi phục mật khẩu và đổi tài khoản trên widget.

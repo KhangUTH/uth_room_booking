@@ -1,13 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-
-import '../../../theme/app_colors.dart';
-import '../../booking/models/booking.dart';
-import '../../booking/widgets/booking_history_card.dart';
-import '../../incident_report/data/incident_report_store.dart';
-import '../../incident_report/widgets/incident_report_details_sheet.dart';
-import '../models/app_notice.dart';
+import 'package:uth_room_booking/features/booking/models/booking.dart';
+import 'package:uth_room_booking/features/booking/widgets/booking_history_card.dart';
+import 'package:uth_room_booking/features/incident_report/data/incident_report_store.dart';
+import 'package:uth_room_booking/features/incident_report/widgets/incident_report_details_sheet.dart';
+import 'package:uth_room_booking/features/notifications/models/app_notice.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
 const _muted = Color(0xFF596577);
 

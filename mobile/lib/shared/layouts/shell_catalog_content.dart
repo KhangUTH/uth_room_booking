@@ -1,13 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-
-import '../../features/booking/data/asset_catalog.dart';
+import 'package:uth_room_booking/features/booking/data/asset_catalog.dart';
 
 typedef CatalogState = ({AssetCatalog? catalog, bool loading, bool failed});
 
 class ShellCatalogController extends Cubit<CatalogState> {
-  ShellCatalogController({this.load})
-    : super((catalog: null, loading: load != null, failed: false)) {
+  ShellCatalogController({this.load, AssetCatalog? initialCatalog})
+    : super((catalog: initialCatalog, loading: load != null, failed: false)) {
     reload();
   }
 
@@ -59,7 +58,7 @@ class ShellCatalogContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (controller.load == null) return builder(null);
+    if (controller.load == null) return builder(controller.state.catalog);
     return BlocBuilder<ShellCatalogController, CatalogState>(
       bloc: controller,
       builder: (context, state) {

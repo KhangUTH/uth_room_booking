@@ -1,5 +1,5 @@
-import '../../auth/models/user_role.dart';
-import '../models/booking.dart';
+import 'package:uth_room_booking/features/auth/models/user_role.dart';
+import 'package:uth_room_booking/features/booking/models/booking.dart';
 
 const sampleLibraryRoomName = 'Phòng thư viện';
 

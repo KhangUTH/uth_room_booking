@@ -1,12 +1,11 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-
-import '../../../theme/app_colors.dart';
-import '../controllers/chat_voice_input.dart';
-import 'chat_entrance.dart';
-import 'chat_voice_sheet.dart';
-import 'chat_surface.dart';
+import 'package:uth_room_booking/features/ai_chat/controllers/chat_voice_input.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_entrance.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_surface.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_voice_sheet.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
 const _composerTextMuted = Color(0xFF4A6B6B);
 const _composerIcon = Color(0xFF006D6F);

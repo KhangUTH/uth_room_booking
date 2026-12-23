@@ -1,18 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-
-import '../widgets/password_recovery_dialog.dart';
-
-import '../../../core/router/app_route.dart';
-import '../../../shared/widgets/pill_tabs.dart';
-import '../../../theme/app_colors.dart';
-import '../controllers/login_bloc.dart';
-import '../data/auth_store.dart';
-import '../data/remembered_session_storage.dart';
-import '../models/user_role.dart';
-import '../widgets/academic_login_form.dart';
-import '../widgets/technician_login_sheet.dart';
+import 'package:uth_room_booking/core/router/app_route.dart';
+import 'package:uth_room_booking/features/auth/controllers/login_bloc.dart';
+import 'package:uth_room_booking/features/auth/data/auth_store.dart';
+import 'package:uth_room_booking/features/auth/data/remembered_session_storage.dart';
+import 'package:uth_room_booking/features/auth/models/user_role.dart';
+import 'package:uth_room_booking/features/auth/widgets/academic_login_form.dart';
+import 'package:uth_room_booking/features/auth/widgets/password_recovery_dialog.dart';
+import 'package:uth_room_booking/features/auth/widgets/technician_login_sheet.dart';
+import 'package:uth_room_booking/shared/widgets/pill_tabs.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key, this.supabase, this.sessionStorage})

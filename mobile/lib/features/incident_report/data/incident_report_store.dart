@@ -5,11 +5,10 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
-
-import '../../../core/network/connection_failure.dart';
-import '../../../core/realtime/foreground_realtime_refresh.dart';
-import '../../../shared/images/encode_jpeg_photo.dart';
-import '../models/incident_report.dart';
+import 'package:uth_room_booking/core/network/connection_failure.dart';
+import 'package:uth_room_booking/core/realtime/foreground_realtime_refresh.dart';
+import 'package:uth_room_booking/features/incident_report/models/incident_report.dart';
+import 'package:uth_room_booking/shared/images/encode_jpeg_photo.dart';
 
 typedef StoredIncidentReport = ({
   String id,

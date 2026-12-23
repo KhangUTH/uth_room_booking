@@ -1,15 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-
-import '../../auth/models/user_role.dart';
-import '../../notifications/data/notice_store.dart';
-import '../data/profile_contact_store.dart';
-import '../controllers/profile_cubit.dart';
-import '../widgets/edit_profile_dialog.dart';
-import '../widgets/profile_sections.dart';
-import 'profile_support_page.dart';
-
 import 'package:uth_room_booking/core/router/app_route.dart';
+import 'package:uth_room_booking/features/auth/models/user_role.dart';
+import 'package:uth_room_booking/features/notifications/data/notice_store.dart';
+import 'package:uth_room_booking/features/profile/controllers/profile_cubit.dart';
+import 'package:uth_room_booking/features/profile/data/profile_contact_store.dart';
+import 'package:uth_room_booking/features/profile/presentation/profile_support_page.dart';
+import 'package:uth_room_booking/features/profile/widgets/edit_profile_dialog.dart';
+import 'package:uth_room_booking/features/profile/widgets/profile_sections.dart';
 import 'package:uth_room_booking/theme/app_colors.dart';
 
 const _red = Color(0xFFCB313B);
@@ -42,7 +40,6 @@ class _ProfileViewState extends State<ProfileView> {
   late final _profile = ProfileCubit(
     contactStore: widget.contactStore,
     noticeStore: NoticeStore.supportsPush ? widget.noticeStore : null,
-    preferenceKey: NoticeStore.pushKey(widget.role.name, widget.id),
   );
 
   @override

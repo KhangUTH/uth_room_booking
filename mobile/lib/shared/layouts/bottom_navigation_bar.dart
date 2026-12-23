@@ -24,6 +24,8 @@ class AppBottomNavigationBar extends StatelessWidget {
       unselectedItemColor: const Color(0xFF53797B),
       selectedFontSize: 12,
       unselectedFontSize: 12,
+      selectedLabelStyle: const TextStyle(fontWeight: FontWeight.w600),
+      unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w400),
       showUnselectedLabels: true,
       items: items,
     );

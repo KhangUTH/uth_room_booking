@@ -1,13 +1,18 @@
-import 'package:flutter_bloc/flutter_bloc.dart';
+import 'dart:async';
 
-import '../../auth/models/user_role.dart';
-import '../data/asset_catalog.dart';
-import '../data/booking_store.dart';
-import '../data/sample_booking_data.dart';
-import '../models/booking.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:uth_room_booking/features/auth/models/user_role.dart';
+import 'package:uth_room_booking/features/booking/data/asset_catalog.dart';
+import 'package:uth_room_booking/features/booking/data/booking_store.dart';
+import 'package:uth_room_booking/features/booking/models/booking.dart';
 
 typedef _BookingEntry = ({String? id, Booking booking});
-typedef BookingState = ({List<_BookingEntry> entries, bool hasHistory});
+typedef BookingState = ({
+  List<_BookingEntry> entries,
+  bool hasHistory,
+  Map<String, BookingDetails> details,
+  GroupBookingSettings settings,
+});
 
 /// Keeps the booking list and slot availability in sync for one app session.
 class BookingController extends Cubit<BookingState> {
@@ -18,19 +23,115 @@ class BookingController extends Cubit<BookingState> {
     required this.role,
     required Iterable<Booking> initialBookings,
     this.store,
-  }) : super((
+    this.initialCatalog,
+    this.initialCourses = const [],
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now,
+       super((
          entries: List<_BookingEntry>.unmodifiable(
            initialBookings.map((booking) => (id: null, booking: booking)),
          ),
          hasHistory: false,
+         details: const {},
+         settings: (minimumStudents: minimumStudentCount, approvedOnly: true),
        ));
 
   final DateTime today;
   final UserRole role;
   final BookingStore? store;
+  final AssetCatalog? initialCatalog;
+  final List<CourseSection> initialCourses;
+  final DateTime Function() _clock;
+  Timer? _statusTimer;
   List<_BookingEntry> get _bookings => state.entries;
   int _historyRequest = 0;
   bool get hasHistory => state.hasHistory;
+  bool get liveGroups =>
+      role == UserRole.student && store?.studentGroups == true;
+  GroupBookingSettings get groupSettings => state.settings;
+
+  void _setSettings(GroupBookingSettings settings) {
+    if (!isClosed && settings != state.settings) {
+      emit((
+        entries: state.entries,
+        hasHistory: state.hasHistory,
+        details: state.details,
+        settings: settings,
+      ));
+    }
+  }
+
+  BookingDetails? detailsAt(int index) => state.details[savedBookingId(index)];
+  StudentGroup? groupById(String id) {
+    final entry = _bookings.where((entry) => entry.id == id).firstOrNull;
+    final details = state.details[id];
+    if (entry == null || details == null || details.inviteCode == null) {
+      return null;
+    }
+    return (id: id, booking: _effectiveBooking(entry), details: details);
+  }
+
+  Future<int> minimumForGroup() async {
+    if (liveGroups) _setSettings(await store!.groupSettings());
+    return groupSettings.minimumStudents;
+  }
+
+  bool canBorrow(StudentGroup group) =>
+      group.details.isLeader &&
+      (group.booking.status == BookingStatus.approved ||
+          (!groupSettings.approvedOnly &&
+              group.booking.status == BookingStatus.pending)) &&
+      !hasStarted(group.booking.slot.date, group.booking.slot.index);
+
+  Future<String> startStudentGroup(
+    BookingSlot slot,
+    BookingAsset asset,
+    int count,
+  ) async {
+    final group = await store!.createStudentGroup(slot, asset, count);
+    if (!isClosed) {
+      _historyRequest++;
+      emit((
+        entries: List.unmodifiable([
+          ..._bookings.where((entry) => entry.id != group.id),
+          (id: group.id, booking: group.booking),
+        ]),
+        hasHistory: hasHistory,
+        details: Map.unmodifiable({...state.details, group.id: group.details}),
+        settings: state.settings,
+      ));
+    }
+    return group.id;
+  }
+
+  Future<String> joinStudentGroup(String code) async {
+    final id = await store!.joinStudentGroup(code);
+    try {
+      await refreshHistory();
+    } catch (_) {
+      // The RPC succeeded. Realtime/reconnect refresh will recover the list.
+    }
+    return id;
+  }
+
+  Future<void> restoreCachedHistory() async {
+    if (hasHistory || !liveGroups) return;
+    final request = _historyRequest;
+    final snapshot = await store!.cachedHistory();
+    if (snapshot == null ||
+        isClosed ||
+        hasHistory ||
+        request != _historyRequest) {
+      return;
+    }
+    emit((
+      entries: List.unmodifiable(snapshot.entries),
+      hasHistory: true,
+      details: snapshot.details,
+      settings: state.settings,
+    ));
+  }
+
   Set<BookingSlot> busy = {};
 
   ({int upcoming, int inUse, int used})? homeCounts() {
@@ -48,7 +149,7 @@ class BookingController extends Cubit<BookingState> {
     var inUse = 0;
     var used = 0;
     for (final entry in _bookings) {
-      final booking = entry.booking;
+      final booking = _effectiveBooking(entry);
       if (booking.status == BookingStatus.completed) {
         used++;
         continue;
@@ -79,11 +180,11 @@ class BookingController extends Cubit<BookingState> {
   }
 
   List<BookingAsset> assetsFor(AssetCatalog? catalog, {required bool isRoom}) {
-    if (!isRoom) return catalog?.equipment ?? sampleBookingEquipment;
-    final rooms = catalog?.rooms ?? sampleBookingRooms;
+    catalog ??= initialCatalog;
+    if (!isRoom) return catalog?.equipment ?? const [];
+    final rooms = catalog?.rooms ?? const [];
     if (role != UserRole.teacher) return rooms;
-    final blockedRooms =
-        catalog?.roomsUnavailableToTeachers ?? {sampleLibraryRoomName};
+    final blockedRooms = catalog?.roomsUnavailableToTeachers ?? const {};
     return rooms
         .where((room) => !blockedRooms.contains(room.bookingKey))
         .toList();
@@ -111,20 +212,101 @@ class BookingController extends Cubit<BookingState> {
     final source = store;
     if (source == null) return;
     final request = ++_historyRequest;
-    final rows = await source.history();
+    final snapshot = liveGroups
+        ? await source.historySnapshot()
+        : (
+            entries: await source.history(),
+            details: const <String, BookingDetails>{},
+          );
+    var settings = state.settings;
+    if (liveGroups) {
+      try {
+        settings = await source.groupSettings();
+      } catch (_) {}
+    }
     if (request != _historyRequest) return;
-    emit((entries: List.unmodifiable(rows), hasHistory: true));
+    emit((
+      entries: List.unmodifiable(snapshot.entries),
+      hasHistory: true,
+      details: snapshot.details,
+      settings: settings,
+    ));
+  }
+
+  @override
+  void onChange(Change<BookingState> change) {
+    super.onChange(change);
+    _scheduleStatusUpdate(change.nextState);
+  }
+
+  void _scheduleStatusUpdate(BookingState snapshot) {
+    _statusTimer?.cancel();
+    _statusTimer = null;
+    if (store == null || isClosed) return;
+    final now = _clock();
+    DateTime? nextDeadline;
+    for (final entry in snapshot.entries) {
+      final deadline = entry.booking.status.deadline(
+        entry.booking.slot.date,
+        expiresAt: snapshot.details[entry.id]?.expiresAt,
+      );
+      if (deadline != null &&
+          deadline.isAfter(now) &&
+          (nextDeadline == null || deadline.isBefore(nextDeadline))) {
+        nextDeadline = deadline;
+      }
+    }
+    if (nextDeadline == null) return;
+    _statusTimer = Timer(nextDeadline.difference(now), () {
+      if (isClosed) return;
+      // The clock changes independently of Realtime. Notify all listeners even
+      // when the server has not yet committed the expiry update.
+      emit((
+        entries: List.unmodifiable(state.entries),
+        hasHistory: state.hasHistory,
+        details: state.details,
+        settings: state.settings,
+      ));
+      unawaited(_refreshAfterDeadline());
+    });
+  }
+
+  Future<void> _refreshAfterDeadline() async {
+    try {
+      await refreshHistory();
+    } catch (_) {
+      // Keep the local expired status while offline. Reconnect will refresh it.
+    }
   }
 
   @override
   Future<void> close() {
+    _statusTimer?.cancel();
     _historyRequest++;
     return super.close();
   }
 
   String? savedBookingId(int index) => _bookings[index].id;
 
-  Booking bookingAt(int index) => _bookings[index].booking;
+  Booking _effectiveBooking(_BookingEntry entry) {
+    final booking = entry.booking;
+    if (store == null) return booking;
+    final status = booking.status.effectiveAt(
+      booking.slot.date,
+      _clock(),
+      expiresAt: state.details[entry.id]?.expiresAt,
+    );
+    if (status == booking.status) return booking;
+    return (
+      slot: booking.slot,
+      asset: booking.asset,
+      section: booking.section,
+      studentCount: booking.studentCount,
+      status: status,
+    );
+  }
+
+  Booking bookingAt(int index) => _effectiveBooking(_bookings[index]);
 
   Future<Booking?> findBookingForSlot(BookingSlot slot) async {
     final rows = store == null ? _bookings : await store!.history();
@@ -187,6 +369,7 @@ class BookingController extends Cubit<BookingState> {
         if (!start.isAfter(campusClock)) continue;
       } else if (slot.date != target ||
           booking.status == BookingStatus.cancelled ||
+          booking.status == BookingStatus.expired ||
           booking.status == BookingStatus.rejected) {
         continue;
       }
@@ -225,6 +408,10 @@ class BookingController extends Cubit<BookingState> {
     if (source == null) {
       return register(slot, asset, section, studentCount: studentCount);
     }
+    if (liveGroups && asset.capacity > 0) {
+      await startStudentGroup(slot, asset, studentCount!);
+      return true;
+    }
     await source.create(
       slot,
       asset,
@@ -234,9 +421,55 @@ class BookingController extends Cubit<BookingState> {
     return true;
   }
 
+  Future<void> submitLinkedEquipment(String roomId, BookingAsset asset) async {
+    final group = groupById(roomId);
+    if (!liveGroups ||
+        group == null ||
+        !canBorrow(group) ||
+        asset.id == null ||
+        asset.capacity > 0) {
+      throw StateError('Phiếu phòng hoặc thiết bị không hợp lệ.');
+    }
+    await store!.createLinkedEquipment(roomId, asset.id!);
+  }
+
   Future<bool> cancelBooking(Booking booking, String? id) async {
     if (id != null) {
-      await store!.cancel(id);
+      final details = state.details[id];
+      if (liveGroups && details?.inviteCode != null) {
+        await store!.cancelStudentGroup(id);
+      } else if (liveGroups && details?.linkedRoomId != null) {
+        await store!.cancelLinkedEquipment(id);
+      } else {
+        await store!.cancel(id);
+      }
+      if (liveGroups && !isClosed) {
+        _historyRequest++;
+        emit((
+          entries: List.unmodifiable([
+            for (final entry in _bookings)
+              if (entry.id == id ||
+                  (details?.inviteCode != null &&
+                      state.details[entry.id]?.linkedRoomId == id &&
+                      entry.booking.status.holdsSlot))
+                (
+                  id: entry.id,
+                  booking: (
+                    slot: entry.booking.slot,
+                    asset: entry.booking.asset,
+                    section: entry.booking.section,
+                    studentCount: entry.booking.studentCount,
+                    status: BookingStatus.cancelled,
+                  ),
+                )
+              else
+                entry,
+          ]),
+          hasHistory: hasHistory,
+          details: state.details,
+          settings: state.settings,
+        ));
+      }
       return true;
     }
     final index = _bookings.indexWhere((entry) => entry.booking == booking);
@@ -249,7 +482,10 @@ class BookingController extends Cubit<BookingState> {
     for (var index = _bookings.length - 1; index >= 0; index--) {
       final booking = bookingAt(index);
       if (date != null && booking.slot.date != date) continue;
-      final target = cancelledLast && booking.status == BookingStatus.cancelled
+      final target =
+          cancelledLast &&
+              (booking.status == BookingStatus.cancelled ||
+                  booking.status == BookingStatus.expired)
           ? cancelled
           : indices;
       target.add(index);
@@ -266,7 +502,9 @@ class BookingController extends Cubit<BookingState> {
   SlotStatus statusFor(DateTime date, BookingAsset asset, int index) {
     final slot = (date: date, asset: asset.bookingKey, index: index);
     if (_bookings.any(
-      (entry) => entry.booking.slot == slot && entry.booking.status.holdsSlot,
+      (entry) =>
+          entry.booking.slot == slot &&
+          _effectiveBooking(entry).status.holdsSlot,
     )) {
       return SlotStatus.mine;
     }
@@ -287,7 +525,7 @@ class BookingController extends Cubit<BookingState> {
     Iterable<Booking>? bookings,
   }) =>
       role == UserRole.student &&
-      (bookings ?? _bookings.map((entry) => entry.booking)).any((booking) {
+      (bookings ?? _bookings.map(_effectiveBooking)).any((booking) {
         return booking.asset.capacity > 0 &&
             booking.status.holdsSlot &&
             booking.slot.date == date &&
@@ -371,7 +609,11 @@ class BookingController extends Cubit<BookingState> {
         return false;
       }
       if (role == UserRole.teacher &&
-          (section == null || asset.name == sampleLibraryRoomName)) {
+          (section == null ||
+              (initialCatalog?.roomsUnavailableToTeachers.contains(
+                    asset.bookingKey,
+                  ) ??
+                  false))) {
         return false;
       }
     }
@@ -389,6 +631,8 @@ class BookingController extends Cubit<BookingState> {
     emit((
       entries: List.unmodifiable([..._bookings, (id: null, booking: booking)]),
       hasHistory: hasHistory,
+      details: state.details,
+      settings: state.settings,
     ));
     return true;
   }
@@ -404,7 +648,12 @@ class BookingController extends Cubit<BookingState> {
       status: BookingStatus.cancelled,
     );
     final updated = [..._bookings]..[index] = (id: id, booking: cancelled);
-    emit((entries: List.unmodifiable(updated), hasHistory: hasHistory));
+    emit((
+      entries: List.unmodifiable(updated),
+      hasHistory: hasHistory,
+      details: state.details,
+      settings: state.settings,
+    ));
     return true;
   }
 }

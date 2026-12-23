@@ -2,15 +2,15 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-
-import '../../booking/data/asset_catalog.dart';
-import '../../booking/models/booking.dart';
-import '../../booking/widgets/booking_category_tabs.dart';
-import '../controllers/maintenance_proposal_controller.dart';
-import '../models/maintenance_proposal.dart';
-import '../widgets/maintenance_proposal_card.dart';
-import '../widgets/maintenance_proposal_dialog.dart';
-import '../widgets/technician_page_title.dart';
+import 'package:uth_room_booking/features/booking/data/asset_catalog.dart';
+import 'package:uth_room_booking/features/booking/models/booking.dart';
+import 'package:uth_room_booking/features/booking/widgets/booking_category_tabs.dart';
+import 'package:uth_room_booking/features/technician/controllers/maintenance_proposal_controller.dart';
+import 'package:uth_room_booking/features/technician/models/maintenance_proposal.dart';
+import 'package:uth_room_booking/features/technician/widgets/maintenance_proposal_card.dart';
+import 'package:uth_room_booking/features/technician/widgets/maintenance_proposal_dialog.dart';
+import 'package:uth_room_booking/features/technician/widgets/technician_page_title.dart';
+import 'package:uth_room_booking/shared/widgets/empty_state_card.dart';
 
 class MaintenanceProposalsPage extends StatefulWidget {
   const MaintenanceProposalsPage({
@@ -144,7 +144,13 @@ class _MaintenanceProposalsPageState extends State<MaintenanceProposalsPage> {
             child: const Text('Không tải được đề xuất. Thử lại'),
           ),
         if (proposals.isEmpty && !_loadFailed)
-          const Text('Chưa có đề xuất trong mục này.'),
+          if (_loading)
+            const LinearProgressIndicator()
+          else
+            const EmptyStateCard(
+              title: 'Chưa có đề xuất trong mục này',
+              message: 'Nhấn Tạo đề xuất để gửi yêu cầu bảo trì.',
+            ),
         for (final proposal in proposals)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),

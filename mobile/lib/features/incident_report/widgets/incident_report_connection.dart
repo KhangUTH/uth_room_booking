@@ -2,10 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-
-import '../../../core/network/app_connection_cubit.dart';
-import '../../../core/network/app_network_status.dart';
-import '../../../shared/widgets/connection_status_notice.dart';
+import 'package:uth_room_booking/core/network/app_connection_cubit.dart';
+import 'package:uth_room_booking/core/network/app_network_status.dart';
+import 'package:uth_room_booking/shared/widgets/connection_status_notice.dart';
 
 enum _ReportConnectivity { offline }
 

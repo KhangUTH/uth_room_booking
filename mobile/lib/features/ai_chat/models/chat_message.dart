@@ -1,10 +1,11 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import '../../../core/text/vietnamese_text.dart';
-import '../../booking/models/booking.dart';
-import '../../incident_report/models/incident_report.dart';
-import 'booking_asset_mention.dart';
+import 'package:uth_room_booking/core/text/vietnamese_text.dart';
+import 'package:uth_room_booking/features/ai_chat/models/booking_asset_mention.dart';
+import 'package:uth_room_booking/features/booking/models/booking.dart';
+import 'package:uth_room_booking/features/incident_report/models/incident_report.dart';
+import 'package:uth_room_booking/features/technician/models/technician_task.dart';
 
 enum RoomSearchShift { all, morning, afternoon, ca1, ca2, ca3, ca4 }
 
@@ -17,7 +18,9 @@ enum ChatTopic {
   labNotices,
   labReadNotices,
   labUnreadNotices,
-  labMaintenance;
+  labMaintenance,
+  equipmentProposal,
+  personLookup;
 
   bool get isLabNotice => switch (this) {
     labNotices || labReadNotices || labUnreadNotices => true,
@@ -47,6 +50,7 @@ class AvailabilitySearch {
     this.date,
     this.shift,
     this.people,
+    this.courseCode,
     this.isEquipment = false,
     this.computerRoomsOnly = false,
     this.assetName,
@@ -55,6 +59,7 @@ class AvailabilitySearch {
   final DateTime? date;
   final RoomSearchShift? shift;
   final int? people;
+  final String? courseCode;
   final bool isEquipment;
   final bool computerRoomsOnly;
   final String? assetName;
@@ -64,6 +69,7 @@ typedef ChatAvailabilitySlot = ({
   BookingSlot slot,
   bool isEquipment,
   int? studentCount,
+  String? courseCode,
 });
 
 typedef ChatRoom = ({
@@ -94,6 +100,8 @@ class ChatReply {
     this.bookings = const [],
     this.room,
     this.availableAssets = const [],
+    this.courses = const [],
+    this.jobs = const [],
     this.roomSearch,
     this.topic,
     this.sources = const [],
@@ -113,6 +121,8 @@ class ChatReply {
   final ChatRoom? room;
   final List<({BookingSlot slot, BookingAsset asset})> availableAssets;
   final AvailabilitySearch? roomSearch;
+  final List<CourseSection> courses;
+  final List<TechnicianTask> jobs;
   final ChatTopic? topic;
   final List<ChatSource> sources;
   final bool retainsContext;
@@ -136,6 +146,7 @@ class ChatMessage {
     this.previousReportNumbers = const [],
     this.previousCampusNumber,
     this.previousCatalogYear,
+    this.history = const [],
     this.preferLocal = false,
   });
 
@@ -151,6 +162,7 @@ class ChatMessage {
   final List<int> previousReportNumbers;
   final int? previousCampusNumber;
   final int? previousCatalogYear;
+  final List<Map<String, String>> history;
   final bool preferLocal;
   final _cancellation = Completer<void>();
 

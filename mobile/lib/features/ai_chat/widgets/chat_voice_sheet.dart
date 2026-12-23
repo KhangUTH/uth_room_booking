@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
-
-import '../controllers/chat_voice_input.dart';
-import 'chat_surface.dart';
+import 'package:uth_room_booking/features/ai_chat/controllers/chat_voice_input.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_surface.dart';
 
 class ChatVoiceSheet extends StatefulWidget {
   const ChatVoiceSheet({super.key});

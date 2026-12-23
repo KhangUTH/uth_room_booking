@@ -1,6 +1,6 @@
-import '../models/booking_asset_mention.dart';
-import '../models/chat_message.dart';
-import 'chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/data/chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/models/booking_asset_mention.dart';
+import 'package:uth_room_booking/features/ai_chat/models/chat_message.dart';
 
 class UthCampusChatRepository implements ChatRepository {
   const UthCampusChatRepository(this.local);

@@ -1,21 +1,19 @@
 import 'package:flutter/material.dart';
-
+import 'package:uth_room_booking/features/booking/controllers/booking_controller.dart';
+import 'package:uth_room_booking/features/booking/presentation/booking_history_page.dart';
+import 'package:uth_room_booking/features/home/widgets/home_action_cards.dart';
+import 'package:uth_room_booking/features/home/widgets/home_notice_card.dart';
+import 'package:uth_room_booking/features/home/widgets/home_stats_card.dart';
+import 'package:uth_room_booking/features/notifications/models/app_notice.dart';
+import 'package:uth_room_booking/shared/widgets/empty_state_card.dart';
 import 'package:uth_room_booking/theme/app_colors.dart';
-
-import '../../../theme/app_text_sizes.dart';
-import '../../booking/controllers/booking_controller.dart';
-import '../../booking/presentation/booking_history_page.dart';
-import '../../notifications/models/app_notice.dart';
-import '../../room/data/sample_rooms.dart';
-import '../widgets/home_action_cards.dart';
-import '../widgets/home_notice_card.dart';
-import '../widgets/home_stats_card.dart';
+import 'package:uth_room_booking/theme/app_text_sizes.dart';
 
 class HomeDashboard extends StatelessWidget {
   const HomeDashboard({
     super.key,
     required this.bookings,
-    required this.usesSampleCatalog,
+    this.availableRooms,
     required this.onNotifications,
     required this.onRooms,
     required this.onEquipment,
@@ -25,7 +23,7 @@ class HomeDashboard extends StatelessWidget {
   });
 
   final BookingController bookings;
-  final bool usesSampleCatalog;
+  final int? availableRooms;
   final VoidCallback onNotifications;
   final VoidCallback onRooms;
   final VoidCallback onEquipment;
@@ -36,9 +34,6 @@ class HomeDashboard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final counts = bookings.homeCounts();
-    final availableRooms = usesSampleCatalog
-        ? sampleRooms.where((room) => room.status == 'Trống').length
-        : null;
     final content = SingleChildScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
       child: Stack(
@@ -117,7 +112,11 @@ class HomeDashboard extends StatelessWidget {
                     ),
                   ],
                 ),
-                if (notices.isEmpty) const Text('Chưa có thông báo'),
+                if (notices.isEmpty)
+                  const EmptyStateCard(
+                    title: 'Chưa có thông báo',
+                    message: 'Thông báo về lịch đăng ký và báo cáo sẽ xuất hiện tại đây.',
+                  ),
                 for (final notice in notices.take(2))
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),

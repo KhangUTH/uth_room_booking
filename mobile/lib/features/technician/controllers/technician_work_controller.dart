@@ -1,11 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
-
-import '../../../core/realtime/foreground_realtime_refresh.dart';
-import '../data/demo_incident_queue.dart';
-import '../data/technician_incident_store.dart';
-import '../models/technician_task.dart';
+import 'package:uth_room_booking/core/realtime/foreground_realtime_refresh.dart';
+import 'package:uth_room_booking/features/technician/data/incident_queue.dart';
+import 'package:uth_room_booking/features/technician/data/technician_incident_store.dart';
+import 'package:uth_room_booking/features/technician/models/technician_task.dart';
 
 typedef TechnicianWorkState = ({
   List<TechnicianTask> jobs,
@@ -15,19 +14,22 @@ typedef TechnicianWorkState = ({
 });
 
 class TechnicianWorkController extends Cubit<TechnicianWorkState> {
-  TechnicianWorkController({required this.store, required this.queue})
-    : super((
-        jobs: const [],
-        loading: false,
-        refreshing: false,
-        loadFailure: null,
-      )) {
+  TechnicianWorkController({
+    required this.store,
+    required this.queue,
+    this.initialJobs = const [],
+  }) : super((
+         jobs: const [],
+         loading: false,
+         refreshing: false,
+         loadFailure: null,
+       )) {
     _publish();
   }
 
   final TechnicianIncidentStore? store;
-  final DemoIncidentQueue queue;
-  late final _sampleJobs = createSampleTechnicianTasks();
+  final IncidentQueue? queue;
+  final List<TechnicianTask> initialJobs;
   List<TechnicianTask> _liveJobs = [];
   bool _loading = false;
   Object? _loadFailure;
@@ -39,7 +41,7 @@ class TechnicianWorkController extends Cubit<TechnicianWorkState> {
   Object? get loadFailure => _loadFailure;
   bool get refreshing => _refreshing;
   List<TechnicianTask> get jobs =>
-      store == null ? [...queue.tasks, ..._sampleJobs] : _liveJobs;
+      store == null ? [...?queue?.tasks, ...initialJobs] : _liveJobs;
 
   void _publish() {
     emit((

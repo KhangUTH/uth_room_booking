@@ -1,17 +1,17 @@
 import 'dart:async';
 
 import "package:flutter/material.dart";
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
-
 import 'package:uth_room_booking/core/platform/app_permissions.dart';
-import 'package:uth_room_booking/shared/widgets/app_connection_notice.dart';
 import 'package:uth_room_booking/core/router/app_route.dart';
 import 'package:uth_room_booking/core/router/app_router.dart';
-import 'package:uth_room_booking/features/technician/data/demo_incident_queue.dart';
+import 'package:uth_room_booking/shared/widgets/app_connection_notice.dart';
+
 import "package:uth_room_booking/theme/app_theme.dart";
 
-import 'features/auth/data/remembered_session_storage.dart';
+import 'package:uth_room_booking/features/auth/data/remembered_session_storage.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -78,7 +78,6 @@ class MyApp extends StatefulWidget {
 }
 
 class _MyAppState extends State<MyApp> {
-  final _incidentQueue = DemoIncidentQueue();
   final _navigation = _AppNavigationObserver();
   StreamSubscription<AuthState>? _authSubscription;
   late final AppLifecycleListener _lifecycle;
@@ -88,6 +87,8 @@ class _MyAppState extends State<MyApp> {
   @override
   void initState() {
     super.initState();
+    // A hot restart can leave the platform keyboard open without a focused field.
+    unawaited(SystemChannels.textInput.invokeMethod<void>('TextInput.hide'));
     _authSubscription = widget.supabase?.auth.onAuthStateChange.listen(
       (state) {
         if (state.event == AuthChangeEvent.signedOut && state.session == null) {
@@ -133,7 +134,6 @@ class _MyAppState extends State<MyApp> {
       onGenerateRoute: (settings) => AppRouter.onGenerateRoute(
         settings,
         initialPermissions: _initialPermissions.future,
-        incidentQueue: _incidentQueue,
         supabase: widget.supabase,
         sessionStorage: widget.sessionStorage,
       ),

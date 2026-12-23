@@ -3,12 +3,11 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-
-import '../../core/network/app_connection_cubit.dart';
-import '../../core/network/connection_failure.dart';
-import '../../theme/app_colors.dart';
-import 'animated_status_label.dart';
-import 'uth_ai_robot.dart';
+import 'package:uth_room_booking/core/network/app_connection_cubit.dart';
+import 'package:uth_room_booking/core/network/connection_failure.dart';
+import 'package:uth_room_booking/shared/widgets/animated_status_label.dart';
+import 'package:uth_room_booking/shared/widgets/uth_ai_robot.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
 part 'connection_notice_motion.dart';
 

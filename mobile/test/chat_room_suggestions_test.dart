@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-
 import 'package:uth_room_booking/features/ai_chat/widgets/chat_room_suggestions.dart';
 import 'package:uth_room_booking/features/booking/models/booking.dart';
 

@@ -1,8 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
-
-import 'app_network_status.dart';
+import 'package:uth_room_booking/core/network/app_network_status.dart';
 
 /// A null state means the platform has not reported connectivity.
 class AppConnectionCubit extends Cubit<bool?> {

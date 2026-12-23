@@ -1,8 +1,8 @@
-import '../../technician/models/task_filter.dart';
-import '../../technician/models/technician_task.dart';
-import '../models/chat_message.dart';
-import '../models/booking_asset_mention.dart';
-import 'chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/data/chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/models/booking_asset_mention.dart';
+import 'package:uth_room_booking/features/ai_chat/models/chat_message.dart';
+import 'package:uth_room_booking/features/technician/models/task_filter.dart';
+import 'package:uth_room_booking/features/technician/models/technician_task.dart';
 
 class TechnicianChatRepository implements ChatRepository {
   const TechnicianChatRepository({required this.loadJobs});
@@ -55,6 +55,7 @@ class TechnicianChatRepository implements ChatRepository {
           '${index + 1}. ${job.title}${job.location.isEmpty ? '' : ' · ${job.location}'}',
         if (jobs.length > 5) '\nMở tab Công việc để xem tất cả.',
       ].join('\n'),
+      jobs: jobs.take(5).toList(),
     );
   }
 }

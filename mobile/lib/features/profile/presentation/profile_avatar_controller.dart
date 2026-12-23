@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-
-import '../data/profile_avatar_storage.dart';
+import 'package:uth_room_booking/features/profile/data/profile_avatar_storage.dart';
 
 typedef ProfileAvatarState = ({ImageProvider? image, bool saving});
 

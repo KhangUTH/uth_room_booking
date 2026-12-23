@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
-
-import '../../../core/router/app_route.dart';
-import '../../incident_report/data/incident_report_store.dart';
-import '../../technician/controllers/maintenance_proposal_controller.dart';
-import '../../technician/data/technician_incident_store.dart';
-import '../../technician/widgets/maintenance_proposal_card.dart';
-import '../models/app_notice.dart';
-import '../widgets/notice_details_sheet.dart';
+import 'package:uth_room_booking/core/router/app_route.dart';
+import 'package:uth_room_booking/features/incident_report/data/incident_report_store.dart';
+import 'package:uth_room_booking/features/notifications/models/app_notice.dart';
+import 'package:uth_room_booking/features/notifications/widgets/notice_details_sheet.dart';
+import 'package:uth_room_booking/features/technician/controllers/maintenance_proposal_controller.dart';
+import 'package:uth_room_booking/features/technician/data/technician_incident_store.dart';
+import 'package:uth_room_booking/features/technician/widgets/maintenance_proposal_card.dart';
 
 Future<void> openProposalNotice(
   BuildContext context,

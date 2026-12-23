@@ -56,6 +56,61 @@ Migration `limit_lecturer_library_room_bookings` loại phòng thư viện khỏ
 danh sách đặt phòng của giảng viên theo cờ `rooms.allows_teacher_booking`.
 Giảng viên chọn lớp học phần khi đặt phòng máy. Đơn thiết bị chỉ cần chọn ca.
 
+## Đặt phòng theo nhóm sinh viên
+
+Áp dụng lần lượt hai migration `20261221095049_add_collecting_members_status.sql`
+và `20261221095107_student_group_bookings.sql`. PostgreSQL cần commit migration
+thêm giá trị enum trước khi sử dụng giá trị đó trong migration kế tiếp.
+
+- `booking_settings.minimum_students` mặc định 10, đổi thành 4 trên môi trường
+  demo. Trần đặt phòng nhóm lấy từ `rooms.capacity` khi tạo và duyệt đơn; `ready_pcs` tiếp tục lưu số máy sẵn sàng phục vụ kỹ thuật.
+- `booking_settings.equipment_policy` chọn `pending_or_approved` (mặc định)
+  hoặc `approved_only`. Admin có phiên web hợp lệ được đọc/sửa cấu hình.
+- Giữ `pending` trong database để tương thích luồng duyệt hiện hành. Mobile
+  ánh xạ `collecting_members` thành Đang gom nhóm và `pending` thành Chờ duyệt
+  (`pending_approval` trong đặc tả). Đơn nhóm nhận `cancelled` khi hết hạn.
+- Giữ chỗ tối đa 15 phút, đến sớm nhất giữa thời hạn và giờ bắt đầu ca.
+  RPC tra ca trống bỏ qua giữ chỗ đã hết hạn, lần đặt tiếp theo dọn giữ chỗ
+  hết hạn ngay, còn pg_cron cập nhật trạng thái mỗi phút.
+
+RPC dùng JWT của sinh viên, mỗi giao dịch tự kiểm tra vai trò, thời hạn và
+quyền đại diện/thành viên. RPC trả hàng `bookings` trừ RPC danh sách thành viên.
+
+| RPC | Tham số | Kết quả |
+| --- | --- | --- |
+| `create_student_group_booking` | `p_room_id`, `p_start_time`, `p_end_time`, `p_student_count` | Giữ phòng, tạo `invite_code`, `expires_at`, `joined_count = 1` |
+| `join_student_group_booking` | `p_invite_code` | Thêm sinh viên, tự chuyển `pending` khi đủ quân số |
+| `cancel_student_group_booking` | `p_booking_id` | Đại diện hủy giữ chỗ hoặc đơn chờ duyệt |
+| `student_group_members` | `p_booking_id` | `student_id`, `display_name`, `is_leader`, `joined_at` |
+| `create_linked_equipment_booking` | `p_room_booking_id`, `p_equipment_id` | Đại diện mượn thiết bị cùng ngày/ca của phiếu cha |
+| `cancel_linked_equipment_booking` | `p_booking_id` | Đại diện hủy thiết bị chờ duyệt hoặc đã duyệt trước giờ bắt đầu |
+
+Đọc `bookings` theo RLS cho Của tôi, bỏ điều kiện `user_id = auth.uid()` ở
+client khi cần cả phiếu tham gia nhóm. `user_id` là đại diện; thành viên nằm
+trong `booking_members`. Thiết bị kèm theo dùng `linked_room_booking_id`.
+Đại diện đọc tất cả trạng thái thiết bị của mình, thành viên đọc thiết bị
+`pending` và `approved`. Mã mời dùng `uthlab://join?code=<invite_code>`.
+Sau khi admin gọi RPC duyệt hiện có, cả nhóm nhận `checkin_token` và
+`checkin_short_code`; Flutter vẽ QR từ `uthlab://checkin?t=<checkin_token>`.
+
+Tiếp tục dùng kênh Realtime riêng `uth-mobile-booking-owner:<UUID tài khoản>`
+và `uth-mobile-booking-slots:rooms:<YYYY-MM-DD>` / `equipment:<YYYY-MM-DD>`.
+Khi thành viên gia nhập hoặc phiếu phòng/thiết bị kèm thay đổi, các tài khoản
+trong nhóm nhận sự kiện `changed`. Client tải lại danh sách và thay cache.
+Hủy thiết bị cập nhật `updated_at` của phiếu cha và tạo thông báo cho thành viên.
+
+Tạo đơn phòng sinh viên mới bắt buộc dùng RPC nhóm. Dữ liệu lịch cũ vẫn đọc,
+hủy, duyệt theo API hiện hành. Hai migration đã áp dụng trên UTHBookingApp ngày 21/12/2026. Phiên bản mobile mới cần được cài trên thiết bị trước khi tạo đơn phòng sinh viên.
+
+Kiểm thử trên PostgreSQL 17 trống bằng `psql -v ON_ERROR_STOP=1` lần lượt với
+`tests/database/fixtures/student_group_standalone.sql`,
+`tests/database/student_group_bookings.sql` và
+`tests/database/student_group_concurrency.sql`. Fixture lấy các migration
+đặt lịch liên quan và mô phỏng giao diện Auth, Realtime, cron; bộ concurrency
+dùng `dblink` và cần quyền kết nối socket cục bộ tới database thử nghiệm.
+Trên Supabase local thật, chạy `student_group_bookings.sql` sau khi áp dụng
+toàn bộ migration để kiểm tra lại quyền và sự kiện.
+
 Migration `prepare_mobile_bookings_and_teaching_sections` và
 `expose_busy_booking_slots_without_user_details` đã áp dụng trên
 `UTHBookingApp`. Lớp thật được nhập vào `teaching_sections` với mã lớp,

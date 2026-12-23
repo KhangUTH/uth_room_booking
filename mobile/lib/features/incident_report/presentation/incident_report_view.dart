@@ -1,19 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-
-import '../../../core/realtime/foreground_realtime_refresh.dart';
-import '../../../shared/widgets/pill_tabs.dart';
-import '../../auth/models/user_role.dart';
-import '../../booking/data/asset_catalog.dart';
-import '../../booking/models/booking.dart';
-import '../../technician/data/demo_incident_queue.dart';
-import '../controllers/incident_history_cubit.dart';
-import '../data/incident_report_store.dart';
-import '../models/incident_report.dart';
-import '../widgets/incident_report_connection.dart';
-import '../widgets/incident_report_details_sheet.dart';
-import '../widgets/incident_report_form.dart';
-import '../widgets/incident_report_history.dart';
+import 'package:uth_room_booking/core/realtime/foreground_realtime_refresh.dart';
+import 'package:uth_room_booking/features/auth/models/user_role.dart';
+import 'package:uth_room_booking/features/booking/data/asset_catalog.dart';
+import 'package:uth_room_booking/features/booking/models/booking.dart';
+import 'package:uth_room_booking/features/incident_report/controllers/incident_history_cubit.dart';
+import 'package:uth_room_booking/features/incident_report/data/incident_report_store.dart';
+import 'package:uth_room_booking/features/incident_report/models/incident_report.dart';
+import 'package:uth_room_booking/features/incident_report/widgets/incident_report_connection.dart';
+import 'package:uth_room_booking/features/incident_report/widgets/incident_report_details_sheet.dart';
+import 'package:uth_room_booking/features/incident_report/widgets/incident_report_form.dart';
+import 'package:uth_room_booking/features/incident_report/widgets/incident_report_history.dart';
+import 'package:uth_room_booking/features/technician/data/incident_queue.dart';
+import 'package:uth_room_booking/shared/widgets/pill_tabs.dart';
 
 class IncidentReportView extends StatefulWidget {
   const IncidentReportView({
@@ -37,7 +36,7 @@ class IncidentReportView extends StatefulWidget {
     required String name,
     required String id,
     required UserRole role,
-    required DemoIncidentQueue queue,
+    required IncidentQueue? queue,
     ImageProvider? avatar,
     IncidentReportStore? store,
     Future<List<CourseSection>> Function()? loadCourses,
@@ -79,7 +78,7 @@ class IncidentReportView extends StatefulWidget {
   final String name;
   final String id;
   final UserRole role;
-  final DemoIncidentQueue queue;
+  final IncidentQueue? queue;
   final ImageProvider? avatar;
   final Iterable<IncidentAssetOption>? rooms;
   final Iterable<IncidentAssetOption>? equipment;
@@ -94,9 +93,10 @@ class IncidentReportView extends StatefulWidget {
 }
 
 class _IncidentReportViewState extends State<IncidentReportView> {
-  ReportOwner get _owner => demoReportOwner(widget.role, widget.id);
+  ReportOwner get _owner => reportOwner(widget.role, widget.id);
   late bool _showHistory =
-      widget.store == null && widget.queue.reportsFor(_owner).isNotEmpty;
+      widget.store == null &&
+      (widget.queue?.reportsFor(_owner).isNotEmpty ?? false);
   final _history = IncidentHistoryCubit();
   ForegroundRealtimeRefresh? _historyRealtime;
 
@@ -137,7 +137,9 @@ class _IncidentReportViewState extends State<IncidentReportView> {
     if (widget.store case final store?) {
       return _history.submit(store, report, onPhotoUploadChanged);
     }
-    widget.queue.submit(_owner, report, widget.name);
+    final queue = widget.queue;
+    if (queue == null) return null;
+    queue.submit(_owner, report, widget.name);
     return report;
   }
 
@@ -188,7 +190,7 @@ class _IncidentReportViewState extends State<IncidentReportView> {
                 rooms: widget.rooms,
                 equipment: widget.equipment,
                 nextReportId: () =>
-                    widget.store == null ? widget.queue.nextId : 0,
+                    widget.store == null ? (widget.queue?.nextId ?? 0) : 0,
                 onSubmitted: _submit,
                 onSent: _showSentReport,
               ),
@@ -217,10 +219,10 @@ class _IncidentReportViewState extends State<IncidentReportView> {
           child: IncidentReportHistory(
             reports: live
                 ? state.reports.values.map((entry) => entry.report).toList()
-                : widget.queue.reportsFor(_owner),
+                : (widget.queue?.reportsFor(_owner) ?? []),
             statusFor: (report) => live
                 ? state.reports[report.id]!.status
-                : widget.queue.progressFor(_owner, report).status,
+                : widget.queue!.progressFor(_owner, report).status,
             onOpen: _showReport,
             onRefresh: live ? _refreshHistory : null,
           ),
@@ -234,7 +236,7 @@ class _IncidentReportViewState extends State<IncidentReportView> {
     final saved = _history.state.reports[report.id];
     if (store != null && saved == null) return;
     final progress = saved == null
-        ? widget.queue.progressFor(_owner, report)
+        ? widget.queue!.progressFor(_owner, report)
         : (status: saved.status, updatedAt: saved.updatedAt);
     final evidence = saved?.hasPhoto == true
         ? store?.loadPhoto(saved!.id).catchError((Object _) => null)
@@ -267,7 +269,7 @@ class _IncidentReportViewState extends State<IncidentReportView> {
     if (!mounted) return;
     if (shouldCancel != true) return;
     if (store == null) {
-      setState(() => widget.queue.cancel(_owner, report));
+      setState(() => widget.queue?.cancel(_owner, report));
       return;
     }
     await _history.cancel(store, saved!.id);

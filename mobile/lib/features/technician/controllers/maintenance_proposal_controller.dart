@@ -1,29 +1,14 @@
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-
-import '../../booking/data/sample_booking_data.dart';
-import '../data/maintenance_proposal_store.dart';
-import '../models/maintenance_proposal.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uth_room_booking/features/technician/data/maintenance_proposal_store.dart';
+import 'package:uth_room_booking/features/technician/models/maintenance_proposal.dart';
 
 class MaintenanceProposalController extends Cubit<List<MaintenanceProposal>> {
-  MaintenanceProposalController({SupabaseClient? client})
-    : _store = client == null ? null : MaintenanceProposalStore(client),
-      super(
-        client == null
-            ? [
-                MaintenanceProposal(
-                  asset: sampleBookingRooms[1],
-                  reason: 'Kiểm tra định kỳ máy trạm.',
-                  status: MaintenanceStatus.approved,
-                ),
-                MaintenanceProposal(
-                  asset: sampleBookingEquipment.first,
-                  reason: 'Kiểm tra nguồn cấp ổ điện.',
-                  status: MaintenanceStatus.rejected,
-                ),
-              ]
-            : const [],
-      );
+  MaintenanceProposalController({
+    SupabaseClient? client,
+    List<MaintenanceProposal> initialProposals = const [],
+  }) : _store = client == null ? null : MaintenanceProposalStore(client),
+       super(List.unmodifiable(initialProposals));
 
   final MaintenanceProposalStore? _store;
   int _revision = 0;

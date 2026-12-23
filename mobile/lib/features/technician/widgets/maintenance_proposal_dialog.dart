@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
-
-import '../../booking/models/booking.dart';
-import '../controllers/maintenance_proposal_controller.dart';
-import '../models/maintenance_proposal.dart';
-import 'maintenance_asset_field.dart';
+import 'package:uth_room_booking/features/booking/models/booking.dart';
+import 'package:uth_room_booking/features/technician/controllers/maintenance_proposal_controller.dart';
+import 'package:uth_room_booking/features/technician/models/maintenance_proposal.dart';
+import 'package:uth_room_booking/features/technician/widgets/maintenance_asset_field.dart';
 
 Future<MaintenanceProposal?> showMaintenanceProposalDialog(
   BuildContext context,

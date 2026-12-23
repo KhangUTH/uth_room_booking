@@ -1,13 +1,13 @@
-import 'login_password_options.dart';
+import 'package:uth_room_booking/features/auth/widgets/password_field.dart';
+import 'package:uth_room_booking/features/auth/widgets/login_password_options.dart';
 
 import "package:flutter/material.dart";
 import 'package:flutter_bloc/flutter_bloc.dart';
-
-import '../../../shared/widgets/animated_status_label.dart';
-import '../controllers/login_bloc.dart';
-import '../models/user_role.dart';
-
 import 'package:uth_room_booking/core/router/app_route.dart';
+import 'package:uth_room_booking/features/auth/controllers/login_bloc.dart';
+import 'package:uth_room_booking/features/auth/models/user_role.dart';
+import 'package:uth_room_booking/shared/widgets/animated_status_label.dart';
+
 import "package:uth_room_booking/theme/app_colors.dart";
 
 Future<HomeRouteArgs?> showTechnicianLoginSheet(
@@ -52,7 +52,6 @@ class _TechnicianLoginSheetState extends State<TechnicianLoginSheet> {
   final _idCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
 
-  bool _obscure = true;
   late final _login = LoginBloc(
     (id, password, _, keepSignedIn) =>
         widget.authenticate(id, password, keepSignedIn),
@@ -192,25 +191,7 @@ class _TechnicianLoginSheetState extends State<TechnicianLoginSheet> {
           ),
           const SizedBox(height: 14),
           _label('Mật khẩu'),
-          TextFormField(
-            controller: _passCtrl,
-            obscureText: _obscure,
-            textInputAction: TextInputAction.done,
-            onFieldSubmitted: (_) => _submit(),
-            decoration: InputDecoration(
-              hintText: 'Nhập mật khẩu',
-              suffixIcon: IconButton(
-                icon: Icon(
-                  _obscure ? Icons.visibility_off : Icons.visibility,
-                  size: 20,
-                  color: AppColors.textMuted,
-                ),
-                onPressed: () => setState(() => _obscure = !_obscure),
-              ),
-            ),
-            validator: (v) =>
-                (v == null || v.isEmpty) ? 'Vui lòng nhập mật khẩu' : null,
-          ),
+          PasswordField(controller: _passCtrl, onSubmitted: _submit),
           LoginPasswordOptions(
             onForgotPassword: _submitting ? null : widget.onForgotPassword,
             keepSignedIn: _keepSignedIn,

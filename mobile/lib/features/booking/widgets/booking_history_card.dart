@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
-
-import '../models/booking.dart';
-import 'booking_panel.dart';
-
+import 'package:uth_room_booking/features/booking/models/booking.dart';
+import 'package:uth_room_booking/features/booking/widgets/booking_panel.dart';
 import 'package:uth_room_booking/theme/app_colors.dart';
 
 const _line = Color(0xFFD6E6E7);
@@ -10,6 +8,12 @@ const _muted = Color(0xFF526E74);
 
 extension _BookingStatusStyle on BookingStatus {
   (String, IconData, Color, Color) get _style => switch (this) {
+    BookingStatus.collectingMembers => (
+      'Đang gom nhóm',
+      Icons.groups_outlined,
+      const Color(0xFF005B5D),
+      const Color(0xFFE0F1EF),
+    ),
     BookingStatus.pending => (
       'Chờ duyệt',
       Icons.hourglass_top,
@@ -30,6 +34,12 @@ extension _BookingStatusStyle on BookingStatus {
     ),
     BookingStatus.cancelled => (
       'Đã hủy',
+      Icons.event_busy_outlined,
+      _muted,
+      const Color(0xFFEBEFEF),
+    ),
+    BookingStatus.expired => (
+      'Đã qua ngày',
       Icons.event_busy_outlined,
       _muted,
       const Color(0xFFEBEFEF),

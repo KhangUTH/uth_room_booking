@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
-
-import '../../../theme/app_colors.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
 class IncidentInlineMenu<T extends Object> extends StatelessWidget {
   const IncidentInlineMenu({

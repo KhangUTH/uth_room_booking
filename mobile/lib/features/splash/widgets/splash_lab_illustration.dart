@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
-
-import 'splash_lab_painter.dart';
+import 'package:uth_room_booking/features/splash/widgets/splash_lab_painter.dart';
 
 class SplashLabIllustration extends StatefulWidget {
   const SplashLabIllustration({

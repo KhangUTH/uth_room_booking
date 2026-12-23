@@ -3,16 +3,13 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-
-import '../../../shared/widgets/evidence_photos.dart';
-
-import '../../../theme/app_colors.dart';
-import '../../../theme/app_text_sizes.dart';
-
-import '../controllers/task_details_cubit.dart';
-import '../models/technician_task.dart';
-import '../widgets/technician_panel.dart';
-import '../widgets/technician_task_overview.dart';
+import 'package:uth_room_booking/features/technician/controllers/task_details_cubit.dart';
+import 'package:uth_room_booking/features/technician/models/technician_task.dart';
+import 'package:uth_room_booking/features/technician/widgets/technician_panel.dart';
+import 'package:uth_room_booking/features/technician/widgets/technician_task_overview.dart';
+import 'package:uth_room_booking/shared/widgets/evidence_photos.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
+import 'package:uth_room_booking/theme/app_text_sizes.dart';
 
 class TaskDetailsPage extends StatefulWidget {
   final TechnicianTask task;

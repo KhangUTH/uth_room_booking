@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
-
-import '../models/booking.dart';
-
-import '../../../theme/app_colors.dart';
-import 'booking_status_badge.dart';
+import 'package:uth_room_booking/features/booking/models/booking.dart';
+import 'package:uth_room_booking/features/booking/widgets/booking_status_badge.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
 const _pale = Color(0xFFDCEFEF);
 const _line = Color(0xFFD6E6E7);
@@ -16,11 +14,13 @@ class BookingSlotPicker extends StatelessWidget {
     required this.selectedIndex,
     required this.availableCount,
     required this.onSelected,
+    this.locked = false,
   });
 
   final int selectedIndex;
   final int Function(int) availableCount;
   final ValueChanged<int> onSelected;
+  final bool locked;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -70,7 +70,7 @@ class BookingSlotPicker extends StatelessWidget {
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: () => onSelected(index),
+          onTap: locked ? null : () => onSelected(index),
           child: Ink(
             decoration: BoxDecoration(
               gradient: selected ? AppColors.primaryGradient : null,

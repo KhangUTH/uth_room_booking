@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
-
-import '../models/app_notice.dart';
+import 'package:uth_room_booking/features/notifications/models/app_notice.dart';
 
 const List<AppNotice> demoNotices = [
   (

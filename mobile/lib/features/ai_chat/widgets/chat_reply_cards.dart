@@ -1,13 +1,12 @@
 import 'package:flutter/material.dart';
-
-import '../../../theme/app_colors.dart';
-import '../../booking/widgets/booking_history_card.dart';
-import '../../incident_report/widgets/incident_photo_picker.dart';
-import '../controllers/chat_controller.dart';
-import '../models/chat_message.dart';
-import 'chat_incident_draft_dialog.dart';
-import 'chat_room_card.dart';
-import 'chat_room_suggestions.dart';
+import 'package:uth_room_booking/features/ai_chat/controllers/chat_controller.dart';
+import 'package:uth_room_booking/features/ai_chat/models/chat_message.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_incident_draft_dialog.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_room_card.dart';
+import 'package:uth_room_booking/features/ai_chat/widgets/chat_room_suggestions.dart';
+import 'package:uth_room_booking/features/booking/widgets/booking_history_card.dart';
+import 'package:uth_room_booking/features/incident_report/widgets/incident_photo_picker.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
 class ChatReplyCards extends StatelessWidget {
   const ChatReplyCards({
@@ -53,6 +52,7 @@ class ChatReplyCards extends StatelessWidget {
             slot: slot,
             isEquipment: false,
             studentCount: reply.roomSearch?.people,
+            courseCode: reply.roomSearch?.courseCode,
           )),
         ),
       ChatReplyType.availability => Column(
@@ -65,6 +65,7 @@ class ChatReplyCards extends StatelessWidget {
               onOpen: () => onOpenAvailability((
                 slot: slot,
                 isEquipment: asset.capacity == 0,
+                courseCode: reply.roomSearch?.courseCode,
                 studentCount: asset.capacity == 0
                     ? null
                     : reply.roomSearch?.people,

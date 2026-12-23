@@ -1,12 +1,14 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-
-import '../models/booking_asset_mention.dart';
-import '../models/chat_message.dart';
-import 'chat_repository.dart';
-import 'uth_campus_chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/data/chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/data/lab_help_chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/data/uth_campus_chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/models/booking_asset_mention.dart';
+import 'package:uth_room_booking/features/ai_chat/models/chat_history_privacy.dart';
+import 'package:uth_room_booking/features/ai_chat/models/chat_message.dart';
 
 class GeminiChatRepository implements ChatRepository {
   GeminiChatRepository(this.client, this.local);
@@ -31,7 +33,8 @@ class GeminiChatRepository implements ChatRepository {
     r'\b(?:uth|dai hoc giao thong(?: van tai)?|truong minh|hieu truong|'
     r'ban giam hieu|tuyen sinh|xet tuyen|diem chuan|chuong trinh dao tao|'
     r'nganh|chuyen nganh|phong dao tao|hoc phi|co so|lich thi|tin chi|'
-    r'giang duong|nghi tet|nghi le|thong bao cua truong)\b',
+    r'giang duong|nghi tet|nghi le|thong bao cua truong|cntt|htttql|httt|mis|'
+    r'khdl|mmt|qtkd|lscm|nna|tdh|dtvt|khhh|pdt)\b',
   );
   static final _appTerms = RegExp(
     r'\b(?:uth lab|bao cao|su co|ky thuat vien|cong viec|bao tri|'
@@ -93,6 +96,15 @@ class GeminiChatRepository implements ChatRepository {
 
   @override
   Future<ChatReply> replyTo(ChatMessage message) async {
+    final refusal = ChatHistoryPrivacy.refusal(
+      message.text,
+      afterPersonLookup: message.previousTopic == ChatTopic.personLookup,
+      teacherContext: message.previousTopic == ChatTopic.personLookup,
+    );
+    if (refusal != null) return refusal;
+    if (LabHelpChatRepository.personLookupReply(message) case final lookup?) {
+      return lookup;
+    }
     if (!_canAskUniversity(message)) return local.replyTo(message);
     final explicitCampus = UthCampusChatRepository.campusNumberIn(message.text);
     final previousCampus = message.previousCampusNumber;
@@ -106,10 +118,20 @@ class GeminiChatRepository implements ChatRepository {
         ? previousCampus
         : null;
     final campus = explicitCampus ?? referencedCampus;
-    final queryText = referencedCampus == null
-        ? message.text
-        : '${message.text} (Cơ sở $referencedCampus, '
-              '${UthCampusChatRepository.campusNames[referencedCampus - 1]} của UTH)';
+    final history = [...message.history];
+    if (referencedCampus != null && history.isEmpty) {
+      history.add({
+        'role': 'assistant',
+        'content':
+            'Cơ sở $referencedCampus, ${UthCampusChatRepository.campusNames[referencedCampus - 1]} của UTH',
+      });
+    }
+    while (history.isNotEmpty &&
+        utf8.encode(jsonEncode(history)).length +
+                utf8.encode(jsonEncode(message.text)).length >
+            3800) {
+      history.removeRange(0, history.length >= 2 ? 2 : 1);
+    }
     if (_retryAfter case final retryAfter?
         when DateTime.now().isBefore(retryAfter)) {
       return _localAfterFailure(
@@ -126,7 +148,8 @@ class GeminiChatRepository implements ChatRepository {
             'classify-uth-chat',
             abortSignal: message.whenCancelled,
             body: {
-              'message': queryText,
+              'message': message.text,
+              if (history.isNotEmpty) 'history': history,
               'afterSchedule': false,
               if (_isUniversityTopic(message.previousTopic))
                 'previousTopic': message.previousTopic!.name,
@@ -225,6 +248,21 @@ class GeminiChatRepository implements ChatRepository {
       return const ChatReply(
         ChatReplyType.text,
         'Bạn hãy bỏ thông tin cá nhân hoặc mã bí mật khỏi câu hỏi rồi thử lại nhé.',
+      );
+    }
+    if (intent == 'restricted_data') {
+      if (wording is String &&
+          wording.trim().isNotEmpty &&
+          wording.length <= 240 &&
+          !ChatHistoryPrivacy.containsSensitiveText(wording)) {
+        return ChatReply(ChatReplyType.text, wording.trim());
+      }
+      return ChatHistoryPrivacy.otherAccountReply;
+    }
+    if (intent == 'out_of_scope') {
+      return const ChatReply(
+        ChatReplyType.text,
+        'Mình chỉ hỗ trợ thông tin về UTH và các chức năng của UTH Lab. Bạn muốn hỏi gì về trường hoặc ứng dụng?',
       );
     }
 

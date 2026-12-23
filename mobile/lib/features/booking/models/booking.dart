@@ -1,4 +1,4 @@
-import '../../../core/text/vietnamese_text.dart';
+import 'package:uth_room_booking/core/text/vietnamese_text.dart';
 
 const bookingStartTimes = ['07:00', '09:30', '13:00', '15:30'];
 const bookingEndTimes = ['09:00', '11:30', '15:00', '17:30'];
@@ -86,13 +86,38 @@ DateTime? readBookingDate(String input, DateTime today) {
 }
 
 enum BookingStatus {
+  collectingMembers,
   pending,
   approved,
   rejected,
   cancelled,
+  expired,
   completed;
 
-  bool get holdsSlot => this == pending || this == approved;
+  bool get holdsSlot =>
+      this == collectingMembers || this == pending || this == approved;
+
+  /// The booking date is a Vietnam campus calendar day, independent of device zone.
+  DateTime? deadline(DateTime bookingDay, {DateTime? expiresAt}) =>
+      switch (this) {
+        collectingMembers => expiresAt,
+        pending => DateTime.utc(
+          bookingDay.year,
+          bookingDay.month,
+          bookingDay.day + 1,
+        ).subtract(const Duration(hours: 7)),
+        _ => null,
+      };
+
+  BookingStatus effectiveAt(
+    DateTime bookingDay,
+    DateTime now, {
+    DateTime? expiresAt,
+  }) {
+    final end = deadline(bookingDay, expiresAt: expiresAt);
+    if (end == null || end.isAfter(now)) return this;
+    return this == pending ? expired : cancelled;
+  }
 }
 
 typedef BookingAsset = ({
@@ -115,4 +140,27 @@ typedef Booking = ({
   CourseSection? section,
   int? studentCount,
   BookingStatus status,
+});
+
+typedef BookingDetails = ({
+  bool isLeader,
+  String? inviteCode,
+  DateTime? expiresAt,
+  int joinedCount,
+  String? checkinToken,
+  String? checkinShortCode,
+  String? linkedRoomId,
+});
+
+typedef GroupBookingSettings = ({int minimumStudents, bool approvedOnly});
+
+typedef StudentGroup = ({String id, Booking booking, BookingDetails details});
+
+typedef GroupInvitation = ({
+  BookingSlot slot,
+  BookingAsset asset,
+  String code,
+  int count,
+  int joined,
+  DateTime expiresAt,
 });
