@@ -161,7 +161,10 @@ class UthCampusChatRepository implements ChatRepository {
         );
       }
       if (campus != null &&
-          (text.contains('o dau') || text.contains('dia chi'))) {
+          (text.contains('o dau') ||
+              text.contains('dia chi') ||
+              RegExp(r'\b(?:tren |o |nam o |nam tren )?duong (?:gi|nao)\b')
+                  .hasMatch(text))) {
         final known = campus >= 1 && campus <= _campuses.length;
         return ChatReply(
           ChatReplyType.text,

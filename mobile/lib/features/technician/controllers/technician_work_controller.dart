@@ -52,10 +52,14 @@ class TechnicianWorkController extends Cubit<TechnicianWorkState> {
     ));
   }
 
-  void start({required bool Function() isWorkVisible}) {
+  void start({
+    required bool Function() isWorkVisible,
+    void Function()? onAssetsChanged,
+  }) {
     if (store == null) return;
     unawaited(refresh());
     _realtime ??= store?.watchChanges(() {
+      onAssetsChanged?.call();
       _revision++;
       return refresh(silent: true);
     }, isVisible: isWorkVisible);

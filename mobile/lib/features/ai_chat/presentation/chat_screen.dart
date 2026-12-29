@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:uth_room_booking/features/ai_chat/controllers/chat_controller.dart';
@@ -50,6 +51,7 @@ class _ChatScreenState extends State<ChatScreen> {
   final _inputFocus = FocusNode();
   int _entranceSequence = 0;
   ChatReply? _newAvailabilityReply;
+  (ChatMessage, Stopwatch)? _pendingTiming;
   final _scroll = ScrollController();
   _ChatDraft _draft = (image: null, replyTo: null);
   ChatController get _chat => widget.controller;
@@ -112,6 +114,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final draft = _draft;
     final photo = attachImage ? draft.image : null;
     if (_chat.isLoading || (text.trim().isEmpty && photo == null)) return;
+    final timer = kDebugMode ? (Stopwatch()..start()) : null;
     FocusManager.instance.primaryFocus?.unfocus();
     _chat.send(
       text,
@@ -120,6 +123,9 @@ class _ChatScreenState extends State<ChatScreen> {
       replyTo: attachImage ? draft.replyTo : null,
       preferLocal: !attachImage,
     );
+    if (timer != null && _chat.messages.isNotEmpty) {
+      _pendingTiming = (_chat.messages.last, timer);
+    }
     if (attachImage) {
       _input.clear();
       _clearDraft();
@@ -306,7 +312,20 @@ class _ChatScreenState extends State<ChatScreen> {
         previous.isLoading &&
         !current.isLoading,
     listener: (_, conversation) {
-      final reply = conversation.messages.lastOrNull?.reply;
+      final last = conversation.messages.lastOrNull;
+      final reply = last?.reply;
+      final timing = _pendingTiming;
+      _pendingTiming = null;
+      if (timing != null && identical(last, timing.$1) && reply != null) {
+        final ready = timing.$2.elapsedMilliseconds;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && identical(_chat.state.messages.lastOrNull, last)) {
+            debugPrint(
+              'UTH AI timing readyMs=$ready frameMs=${timing.$2.elapsedMilliseconds}',
+            );
+          }
+        });
+      }
       _newAvailabilityReply = reply?.type == ChatReplyType.availability
           ? reply
           : null;

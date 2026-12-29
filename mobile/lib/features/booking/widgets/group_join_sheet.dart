@@ -11,6 +11,13 @@ const _ink = Color(0xFF103E45);
 const _teal = Color(0xFF0B5D65);
 const _border = Color(0xFFC7E0E5);
 
+String? groupCodeFromQr(String? value) {
+  final uri = value == null ? null : Uri.tryParse(value);
+  if (uri == null || uri.scheme != 'uthlab' || uri.host != 'join') return null;
+  final code = uri.queryParameters['code'];
+  return code != null && RegExp(r'^[A-Z0-9]{6}$').hasMatch(code) ? code : null;
+}
+
 Future<void> showGroupJoinSheet(
   BuildContext context, {
   Future<void> Function(String)? join,
@@ -357,12 +364,8 @@ class _GroupQrScannerPageState extends State<_GroupQrScannerPage> {
       return;
     }
     for (final barcode in capture.barcodes) {
-      final value = barcode.rawValue;
-      final uri = value == null ? null : Uri.tryParse(value);
-      final code = uri?.scheme == 'uthlab' && uri?.host == 'join'
-          ? uri?.queryParameters['code']
-          : null;
-      if (code == null || !RegExp(r'^[A-Z0-9]{6}$').hasMatch(code)) continue;
+      final code = groupCodeFromQr(barcode.rawValue);
+      if (code == null) continue;
       _isHandlingScan = true;
       Navigator.of(context).pop(code);
       return;

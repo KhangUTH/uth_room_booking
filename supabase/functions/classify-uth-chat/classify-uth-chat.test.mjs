@@ -45,6 +45,101 @@ const ask = (message, context = {}) => handler(new Request(
 
 const isDecision = (url) => String(url).endsWith("/v1beta/decisions");
 const neutralDecision = () => Response.json({ answers: {} });
+const toolResponse = (...calls) => Response.json({
+  candidates: [{ finishReason: "STOP", content: { parts: calls.map((functionCall) => ({ functionCall })) } }],
+});
+const tools = { mode: "tools_v1" };
+
+test("tomorrow uses the campus calendar despite a stale model date", async (t) => {
+  t.mock.method(globalThis, "fetch", () => toolResponse({
+    name: "search_available_rooms", args: { date: "2020-01-01", shifts: [3, 4], people: 20 },
+  }));
+  const response = await ask("Tui can cho code chung cho hai chuc dua chieu mai co may tinh", tools);
+  const body = await response.json();
+  assert.equal(body.args.date, new Date(Date.now() + 31 * 3600000).toISOString().slice(0, 10));
+  assert.deepEqual(body.args.shifts, [3, 4]);
+});
+
+test("class size updates reuse context and campus addresses survive upstream outages", async (t) => {
+  const upstream = t.mock.method(globalThis, "fetch", () => new Response(null, { status: 503 }));
+  const size = await ask("Neu si so tang len 40 em thi sao", { ...tools, afterRoomSearch: true });
+  assert.deepEqual(await size.json(), { intent: "tool_call", name: "search_available_rooms", args: { reuse: true, people: 40 } });
+  for (const q of ["Co so 3 cua UTH nam tren duong gi vay", "CS3 ở đường nào?"]) {
+    const answer = await (await ask(q)).json();
+    assert.match(answer.wording, /70 đường Tô Ký/);
+    assert.ok(answer.sources.length);
+  }
+  assert.equal(upstream.mock.callCount(), 0);
+});
+
+test("a task in progress cannot be reclassified as pending by the model", async (t) => {
+  t.mock.method(supabase, "from", () => ({
+    select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { role: "technician", is_active: true } }) }) }),
+  }));
+  t.mock.method(globalThis, "fetch", () => toolResponse({name: "get_technician_tasks", args: { status: "pending", urgent: true }}));
+  const result = await ask("Tôi còn đang lo dở những đầu việc gì", tools);
+  assert.deepEqual((await result.json()).args, { status: "active", urgent: true });
+});
+
+test("read tools use 3.1 first, no Decision pass, no history or client role", async (t) => {
+  const requests = [];
+  const call = { name: "search_available_rooms", args: { shifts: [1, 3], people: 21, computers: true } };
+  t.mock.method(globalThis, "fetch", (url, options) => {
+    requests.push({ url, body: JSON.parse(options.body) });
+    return toolResponse(call);
+  });
+  const response = await ask("Kiếm chỗ làm đồ án cho tụi em", {
+    ...tools, role: "technician", history: [{ role: "assistant", content: "hidden" }],
+  });
+  assert.deepEqual(await response.json(), { intent: "tool_call", ...call });
+  assert.equal(requests.length, 1);
+  const [{ url, body }] = requests;
+  assert.match(url, /gemini-3\.1-flash-lite:generateContent$/);
+  assert.equal(body.toolConfig.functionCallingConfig.mode, "ANY");
+  assert.doesNotMatch(JSON.stringify(body), /hidden|get_technician_tasks/);
+  assert.ok(body.tools[0].functionDeclarations.some((f) => f.name === call.name));
+});
+
+test("rejects writes, wrong role, invalid dates, fabricated context, extra args and multiple reads", async (t) => {
+  let calls;
+  t.mock.method(globalThis, "fetch", () => toolResponse(...calls));
+  const search = (args) => ({ name: "search_available_rooms", args });
+  for (calls of [
+    [{ name: "create_booking", args: {} }], [{ name: "get_technician_tasks", args: { urgent: true } }],
+    [search({ date: "2027-02-29" })], [search({ shifts: [2, 2] })], [search({ shifts: [5] })],
+    [search({ people: -1 })], [search({ reuse: true, delta: 5 })], [search({ userId: "abc" })],
+    [search({ people: 25 }), search({ people: 20 })], [], [search({ equipment: "mouse" })],
+  ]) {
+    const response = await ask("Kiếm chỗ ngồi", tools);
+    assert.deepEqual(await response.json(), { intent: "unknown" });
+  }
+});
+
+test("technician gets only task and clarification tools, retries once on 429", async (t) => {
+  t.mock.method(supabase, "from", () => ({
+    select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { role: "technician", is_active: true } }) }) }),
+  }));
+  const requests = [];
+  const call = { name: "get_technician_tasks", args: { urgent: true, status: "pending", room: "H003" } };
+  t.mock.method(globalThis, "fetch", (url, options) => {
+    requests.push({ url, body: JSON.parse(options.body) });
+    return requests.length === 1 ? new Response(null, { status: 429 }) : toolResponse(call);
+  });
+  assert.deepEqual(await (await ask("Việc cần ưu tiên?", tools)).json(), { intent: "tool_call", ...call });
+  assert.equal(requests.length, 2);
+  assert.match(requests[1].url, /3\.5-flash-lite/);
+  assert.deepEqual(requests[1].body.tools[0].functionDeclarations.map((f) => f.name), [call.name, "clarify"]);
+});
+
+test("privacy and account quota apply before tool inference", async (t) => {
+  let requests = 0;
+  t.mock.method(globalThis, "fetch", () => { requests++; return generated(); });
+  t.mock.method(supabase, "rpc", async () => ({ data: false }));
+  const blocked = await ask("Mật khẩu của mình là abcdef123456", tools);
+  assert.equal((await blocked.json()).intent, "privacy_blocked");
+  assert.equal((await ask("Kiếm chỗ ngồi", tools)).status, 429);
+  assert.equal(requests, 0);
+});
 const generated = (intent = "university_overview") => Response.json({
   candidates: [{ content: { parts: [{ text: JSON.stringify({ intent }) }] } }],
 });
@@ -88,6 +183,8 @@ test("AI overview returns four explicit parent-major/specialization pairs from t
   t.mock.method(globalThis, "fetch", () => assert.fail("Known AI catalog overview must not call Gemini"));
   for (const question of [
     "Thích AI thì ở UTH có ngành hoặc hướng nào?",
+    "UTH co nhung huong nao de hoc AI vay",
+    "Ở UTH có ngành nào để học trí tuệ nhân tạo?",
     "UTH có ngành nào liên quan đến trí tuệ nhân tạo?",
   ]) {
     const response = await ask(question, { previousTopic: "universityMajors", previousCatalogYear: 2026 });
@@ -510,4 +607,102 @@ test("Decision 429, 503, timeout or malformed result cannot block generation", a
     assert.equal(calls, 1);
     mocked.mock.restore();
   }
+});
+
+const planContext = { ...tools, planVersion: 2 };
+test("plans normalize two reads, pass only allowed memory and avoid a decision call",async t=>{
+  const schedule={name:"get_my_schedule",args:{date:"2027-02-01"}};
+  const search={name:"search_available_rooms",args:{changes:[5,-2],reuse:true,shifts:[1,2,4],onlyFree:true}};
+  const mock=t.mock.method(globalThis,"fetch",(_url,options)=>{
+    const payload=JSON.parse(options.body);
+    const data=JSON.parse(payload.contents[0].parts[0].text);
+    assert.deepEqual(data.memory,["room"]);
+    return toolResponse(search,schedule);
+  });
+  const result=await ask("Xem lịch rồi tìm phòng nếu rảnh",{...planContext,afterRoomSearch:true,memory:["room","hidden"]});
+  const plan=await result.json();
+  assert.equal(plan.intent,"read_plan");
+  assert.deepEqual(plan.steps.map(step=>step.name),[schedule.name,search.name]);
+  assert.equal(plan.steps[1].args.date,schedule.args.date);
+  assert.equal(mock.mock.callCount(),1);
+});
+test("invalid, conflicting, oversized or unauthorized plans are rejected in full",async t=>{
+  let steps;
+  t.mock.method(globalThis,"fetch",()=>toolResponse(...steps));
+  const first={name:"get_my_schedule",args:{date:"2027-03-05"}};
+  const search=args=>({name:"search_available_rooms",args});
+  for(steps of [[first,first],[first,search({date:"2027-03-04"})],[first,search({changes:[0]})],
+      [first,{name:"get_technician_tasks",args:{status:"active"}}],[first,search({}),first],
+      [search({exclude:[1,1]})],[search({onlyFree:true})],[search({offsetDays:3})]]){
+    assert.equal((await (await ask("Tra lịch",planContext)).json()).intent,"unknown");
+  }
+});
+test("summary uses aggregate facts only and never echoes declarations of success",async t=>{
+  let wording="Bạn muốn xem chi tiết phòng nào?";
+  const mock=t.mock.method(globalThis,"fetch",(_url,options)=>{
+    assert.doesNotMatch(options.body,/hidden/);
+    return Response.json({candidates:[{content:{parts:[{text:wording}]}}]});
+  });
+  const body={mode:"summary_v1",bookings:2,options:3,equipment:false};
+  assert.equal((await (await ask("hidden",body)).json()).wording,wording);
+  wording="Đã đặt phòng H001.";
+  assert.equal((await (await ask("hidden",body)).json()).intent,"unknown");
+  assert.equal((await ask("hidden",{...body,options:-1})).status,400);
+  assert.equal(mock.mock.callCount(),2);
+});
+
+test("edits constrain declared functions and reject invented dates and relative replacements",async t=>{
+  let args;
+  t.mock.method(globalThis,"fetch",(_url,options)=>{
+    const declarations=JSON.parse(options.body).tools[0].functionDeclarations;
+    assert.ok(!declarations.some(d=>d.name==="get_my_schedule"));
+    const fields=declarations.find(d=>d.name==="search_available_rooms").parameters.properties;
+    assert.ok(!fields.date && !fields.delta);
+    if(!args.shifts)assert.ok(!fields.changes);
+    return toolResponse({name:"search_available_rooms",args});
+  });
+  const query=async text=>(await ask(text,{...planContext,afterRoomSearch:true})).json();
+  args={reuse:true,changes:[35]};
+  assert.equal((await query("Tăng lên 40 người à nhầm 35 người")).intent,"unknown");
+  args={people:35};
+  assert.equal((await query("Tăng lên 40 người à nhầm 35 người")).steps[0].args.people,35);
+  args={shifts:[1,2,4],date:"2027-02-01"};
+  assert.equal((await query("Ca 1, 2 và 4")).intent,"unknown");
+  args={shifts:[1,2,4]};
+  assert.equal((await query("Ca 1, 2 và 4")).steps[0].args.reuse,true);
+});
+
+test("size edits expose only relevant fields and restore a local value by reference",async t=>{
+ let args={people:35};
+ const body={...planContext,scope:"size",afterRoomSearch:true,canRestore:true};
+ t.mock.method(globalThis,"fetch",(_url,options)=>{
+   const decl=JSON.parse(options.body).tools[0].functionDeclarations;
+   assert.deepEqual(decl.map(x=>x.name),["search_available_rooms","clarify"]);
+   assert.ok(!decl[0].parameters.properties.date);
+   assert.ok(decl[1].parameters.properties.reason);
+   return toolResponse({name:"search_available_rooms",args});
+ });
+ const run=async(q,b=body)=>(await ask(q,b)).json();
+ assert.deepEqual((await run("Nếu chỉ còn 35 người thì sao")).steps[0].args,{people:35,reuse:true});
+ args={changes:[35]};
+ assert.equal((await run("Tăng lên 40 người à nhầm 35 người")).intent,"unknown");
+ args={restorePeople:true};
+ assert.equal((await run("Dùng lại sĩ số cũ")).steps[0].args.restorePeople,true);
+ assert.equal((await run("Dùng lại sĩ số cũ",{...body,canRestore:false})).intent,"unknown");
+ args={people:20,shifts:[2]};
+ assert.equal((await run("20 người")).intent,"unknown");
+});
+test("asset calendar cannot query personal schedule or inherit a different search",async t=>{
+ let call={name:"get_my_schedule",args:{}};
+ t.mock.method(globalThis,"fetch",(_url,options)=>{
+   const decl=JSON.parse(options.body).tools[0].functionDeclarations;
+   assert.ok(!decl.some(x=>x.name==="get_my_schedule"));
+   return toolResponse(call);
+ });
+ const run=async()=>(await ask("Lịch phòng trống ngày mai",{...planContext,scope:"availability",afterRoomSearch:true})).json();
+ assert.equal((await run()).intent,"unknown");
+ call={name:"search_available_rooms",args:{reuse:true}};
+ assert.equal((await run()).intent,"unknown");
+ call.args={date:"2027-02-01"};
+ assert.equal((await run()).intent,"read_plan");
 });

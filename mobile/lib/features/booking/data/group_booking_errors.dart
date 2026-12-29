@@ -2,6 +2,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uth_room_booking/core/network/connection_failure.dart';
 
 String bookingGroupError(Object error) {
+  if (error is RangeError && error.name == 'studentCount') {
+    return 'Số sinh viên phải từ ${error.start} đến ${error.end}.';
+  }
   if (isConnectionFailure(error)) {
     return 'Mất kết nối. Kiểm tra mạng rồi thử lại.';
   }

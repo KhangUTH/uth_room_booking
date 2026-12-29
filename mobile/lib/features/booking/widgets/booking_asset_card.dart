@@ -101,6 +101,8 @@ class BookingAssetCard extends StatelessWidget {
                 color: AppColors.primary,
                 semanticLabel: 'Trống',
               )
+            : status == SlotStatus.maintenance && asset.capacity > 0
+            ? const BookingStatusBadge.maintenance()
             : BookingStatusBadge(
                 label,
                 color: foreground,

@@ -132,6 +132,10 @@ typedef BookingSlot = ({DateTime date, String asset, int index});
 
 extension BookingAssetIdentity on BookingAsset {
   String get bookingKey => id ?? name;
+  bool get roomUnderMaintenance =>
+      capacity > 0 &&
+      slots.isNotEmpty &&
+      slots.every((slot) => slot == SlotStatus.maintenance);
 }
 
 typedef Booking = ({

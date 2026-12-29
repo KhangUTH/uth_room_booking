@@ -10,6 +10,8 @@ import 'package:http/testing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uth_room_booking/features/ai_chat/controllers/chat_controller.dart';
 import 'package:uth_room_booking/features/ai_chat/data/chat_history_store.dart';
+import 'package:uth_room_booking/features/ai_chat/data/booking_chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/data/chat_tool_call.dart';
 import 'package:uth_room_booking/features/ai_chat/data/chat_repository.dart';
 import 'package:uth_room_booking/features/ai_chat/data/gemini_chat_repository.dart';
 import 'package:uth_room_booking/features/ai_chat/data/lab_activity_chat_repository.dart';
@@ -1806,6 +1808,22 @@ void main() {
         client,
         TechnicianChatRepository(loadJobs: () async => [task]),
       );
+      final pending = await repository.replyTo(
+        ChatMessage('Việc gấp nào chưa ai nhận?'),
+      );
+      expect(pending.jobs, isEmpty);
+      final filtered = await repository.replyTo(
+        ChatMessage('Việc gấp đang sửa ở H509'),
+      );
+      expect(filtered.jobs.single, same(task));
+      final wrongRoom = await repository.replyTo(
+        ChatMessage('Việc gấp đang sửa ở H003'),
+      );
+      expect(wrongRoom.jobs, isEmpty);
+      final normal = await repository.replyTo(
+        ChatMessage('Việc không gấp đang sửa ở H509'),
+      );
+      expect(normal.jobs, isEmpty);
       final urgent = await repository.replyTo(
         ChatMessage('Việc gap nao can lam?'),
       );
@@ -1815,10 +1833,326 @@ void main() {
         ChatMessage('Con viec dang sua thi sao?'),
       );
       expect(active.text, contains(task.title));
+      for (final q in [
+        'Toi con dang lo do nhung dau viec gi',
+        'Có việc nào đang làm dở không?',
+        'Việc đang phụ trách ở H509',
+      ]) {
+        final unfinished = await repository.replyTo(ChatMessage(q));
+        expect(unfinished.jobs.single, same(task));
+        expect(unfinished.text, contains('đang xử lý'));
+      }
       final done = await repository.replyTo(
         ChatMessage('Viec nao da sua xong?'),
       );
       expect(done.text, contains('chưa có việc đã hoàn tất'));
+    },
+  );
+
+  test(
+    'thu hồi ngày đoán sai của model và tra địa chỉ khi dịch vụ lỗi',
+    () async {
+      final now = BookingStore.campusNow;
+      final tool = ChatToolCall.decode(
+        {
+          'intent': 'tool_call',
+          'name': 'search_available_rooms',
+          'args': {
+            'date': '2020-01-01',
+            'shifts': [1],
+            'people': 20,
+          },
+        },
+        UserRole.student,
+        ChatMessage('Tìm chỗ chiều mai'),
+      );
+      expect(
+        tool?.toolSearch?.date,
+        DateTime(now.year, now.month, now.day + 1),
+      );
+      expect(tool?.toolSearch?.shift, RoomSearchShift.afternoon);
+      final client = SupabaseClient(
+        'https://example.supabase.co',
+        'test-key',
+        httpClient: MockClient((_) async => http.Response('{}', 503)),
+      );
+      addTearDown(client.dispose);
+      final repo = GeminiChatRepository(
+        client,
+        UthCampusChatRepository(_ContextRepository()),
+      );
+      final result = await repo.replyTo(
+        ChatMessage('Co so 3 cua UTH nam tren duong gi vay'),
+      );
+      expect(result.text, contains('70 đường Tô Ký'));
+      expect(result.sources, isNotEmpty);
+    },
+  );
+
+  test('tools validate roles, dates, equipment, unknown fields and disallow writes', () {
+    ChatMessage? read(
+      String name,
+      Map args, {
+      UserRole role = UserRole.student,
+    }) => ChatToolCall.decode(
+      {'intent': 'tool_call', 'name': name, 'args': args},
+      role,
+      ChatMessage('x'),
+    );
+    expect(read('create_booking', {}), isNull);
+    expect(read('get_my_schedule', {'date': '2027-02-29'}), isNull);
+    expect(read('get_my_schedule', {'userId': 'someone'}), isNull);
+    expect(read('get_my_reports', {}, role: UserRole.technician), isNull);
+    expect(read('get_technician_tasks', {'urgent': true}), isNull);
+    expect(
+      read('search_available_rooms', {
+        'shifts': [1, 5],
+      }),
+      isNull,
+    );
+    expect(read('search_available_rooms', {'reuse': true}), isNull);
+    expect(
+      read('search_equipment', {
+        'equipment': 'mouse',
+        'shifts': [3, 4],
+      })?.toolSearch?.assetName,
+      'chuột',
+    );
+    expect(
+      read('get_booking_status', {'resource': 'room'})?.asksBookingStatus,
+      isTrue,
+    );
+  });
+
+  test('tools resolve personal schedule and back off on quota without a second inference', () async {
+    var calls = 0;
+    final client = SupabaseClient(
+      'https://example.supabase.co',
+      'test-key',
+      httpClient: MockClient((request) async {
+        calls++;
+        return http.Response(
+          calls == 1
+              ? '{"intent":"tool_call","name":"get_my_schedule","args":{"date":"2030-03-12"}}'
+              : '{}',
+          calls == 1 ? 200 : 429,
+          headers: {'Content-Type': 'application/json'},
+        );
+      }),
+    );
+    addTearDown(client.dispose);
+    DateTime? requested;
+    final repo = GeminiChatRepository(
+      client,
+      BookingChatRepository(
+        loadSchedule: (_) async => [],
+        loadScheduleForDate: (date) async {
+          requested = date;
+          return [];
+        },
+      ),
+      toolRole: UserRole.teacher,
+    );
+    final reply = await repo.replyTo(
+      ChatMessage('Bữa 12/3/2030 tôi có phải lên trường chứ?'),
+    );
+    expect(reply.type, ChatReplyType.schedule);
+    expect(requested, DateTime(2030, 3, 12));
+    for (final text in ['Hỏi thêm một chút', 'Thử lại xem']) {
+      expect(
+        (await repo.replyTo(ChatMessage(text))).type,
+        ChatReplyType.unknown,
+      );
+    }
+    expect(calls, 2);
+  });
+
+  test(
+    'Function Calling giữ riêng tư, bỏ lệnh sai vai trò và bỏ kết quả khi hủy',
+    () async {
+      var calls = 0;
+      var loads = 0;
+      final started = Completer<void>();
+      final finish = Completer<void>();
+      final client = SupabaseClient(
+        'https://example.supabase.co',
+        'test-key',
+        httpClient: MockClient((request) async {
+          calls++;
+          if (calls == 3) {
+            started.complete();
+            await finish.future;
+          }
+          return http.Response(
+            jsonEncode({
+              'intent': 'tool_call',
+              'name': calls == 1 ? 'get_my_schedule' : 'get_technician_tasks',
+              'args': calls == 1 ? {} : {'status': 'pending', 'urgent': true},
+            }),
+            200,
+            headers: {'Content-Type': 'application/json'},
+          );
+        }),
+      );
+      addTearDown(client.dispose);
+      final repo = GeminiChatRepository(
+        client,
+        TechnicianChatRepository(
+          loadJobs: () async {
+            loads++;
+            return [];
+          },
+        ),
+        toolRole: UserRole.technician,
+      );
+      await repo.replyTo(ChatMessage('Liên hệ abc@example.org'));
+      await repo.replyTo(ChatMessage('Hỏi gì đây?', preferLocal: true));
+      expect(calls, 0);
+      expect(
+        (await repo.replyTo(ChatMessage('Mục nào cần tôi trước?'))).type,
+        ChatReplyType.unknown,
+      );
+      expect(loads, 0);
+      final result = await repo.replyTo(ChatMessage('Mục nào cần tôi trước?'));
+      expect(result.text, contains('chờ nhận'));
+      expect(loads, 1);
+      final message = ChatMessage('Mục nào cần tôi trước?');
+      final pending = repo.replyTo(message);
+      await started.future;
+      message.cancel();
+      finish.complete();
+      try {
+        await pending;
+      } on Object {
+        expect(message.isCancelled, isTrue);
+      }
+      expect(loads, 1);
+    },
+  );
+
+  test('ordered changes and exclusions use the recent structured search across an intervening turn', () {
+    final previous = AvailabilitySearch(
+      date: DateTime(2026, 12, 29),
+      people: 20,
+      shift: RoomSearchShift.all,
+      computerRoomsOnly: true,
+    );
+    final message = ChatMessage('như trước', recentSearch: previous);
+    ChatMessage? decode(Map args) => ChatToolCall.decode(
+      {'intent': 'tool_call', 'name': 'search_available_rooms', 'args': args},
+      UserRole.student,
+      message,
+      planned: true,
+    );
+    final result = decode({
+      'reuse': true,
+      'offsetDays': 7,
+      'changes': [5, -2],
+      'exclude': [2],
+      'rank': 'smallest',
+    });
+    expect(result?.toolSearch?.people, 23);
+    expect(result?.toolSearch?.selectedShifts, [0, 2, 3]);
+    expect(result?.toolSearch?.date, DateTime(2027, 1, 5));
+    expect(result?.toolSearch?.computerRoomsOnly, isTrue);
+    expect(
+      decode({
+        'reuse': true,
+        'changes': [-21],
+      }),
+      isNull,
+    );
+    expect(
+      decode({
+        'reuse': true,
+        'exclude': [1, 2, 3, 4],
+      }),
+      isNull,
+    );
+    expect(previous.people, 20);
+  });
+
+  test(
+    'unfinished includes pending and active and creation dates use campus time',
+    () async {
+      final runs = <Map>[];
+      final client = SupabaseClient(
+        'https://example.supabase.co',
+        'test-key',
+        httpClient: MockClient((r) async {
+          runs.add(jsonDecode(r.body) as Map);
+          return http.Response(
+            jsonEncode({
+              'intent': 'read_plan',
+              'steps': [
+                {
+                  'intent': 'tool_call',
+                  'name': 'get_technician_tasks',
+                  'args': {'status': 'unfinished', 'date': '2026-12-28'},
+                },
+              ],
+            }),
+            200,
+            headers: {'Content-Type': 'application/json'},
+          );
+        }),
+      );
+      addTearDown(client.dispose);
+      final repo = GeminiChatRepository(
+        client,
+        TechnicianChatRepository(
+          loadJobs: () async => [
+            for (final status in TaskStatus.values)
+              for (final hour in [16, 17])
+                TechnicianTask(
+                  title: status.name,
+                  location: '',
+                  description: '',
+                  reporter: '',
+                  createdAt: DateTime.utc(2026, 12, 27, hour),
+                  scheduledAt: null,
+                  status: status,
+                ),
+          ],
+        ),
+        toolRole: UserRole.technician,
+      );
+      final local = await repo.replyTo(ChatMessage('Việc chưa hoàn thành'));
+      expect(local.jobs, hasLength(4));
+      expect(
+        local.jobs.every((job) => job.status != TaskStatus.completed),
+        isTrue,
+      );
+      expect(runs, isEmpty);
+      final reply = await repo.replyTo(
+        ChatMessage('Những việc chưa hoàn thành ngày 28/12/2026'),
+      );
+      expect(runs.single['planVersion'], 2);
+      expect(reply.jobs.map((job) => job.status), [
+        TaskStatus.pending,
+        TaskStatus.inProgress,
+      ]);
+    },
+  );
+
+  test(
+    'empty technician results describe status and creation date accurately',
+    () async {
+      final repo = TechnicianChatRepository(loadJobs: () async => []);
+      final pending = await repo.replyTo(ChatMessage('Việc chưa hoàn thành'));
+      expect(pending.text, contains('chờ nhận hoặc đang xử lý'));
+      final urgent = await repo.replyTo(
+        ChatMessage(
+          '',
+          toolTasks: (
+            status: null,
+            urgent: true,
+            room: null,
+            createdOn: DateTime(2026, 12, 28),
+          ),
+        ),
+      );
+      expect(urgent.text, contains('cần xử lý gấp được tạo ngày 28/12/2026'));
     },
   );
 
@@ -1850,7 +2184,8 @@ void main() {
       ChatMessage('Hiệu trưởng UTH là ai?'),
     );
     expect(limited.type, ChatReplyType.error);
-    expect(limited.text, contains('hỏi khá nhanh'));
+    expect(limited.text, contains('đạt giới hạn tra cứu'));
+    expect(limited.text, contains('giây'));
   });
 
   test('accepts a restricted_data refusal without a local repository lookup', () async {
@@ -2500,7 +2835,7 @@ void main() {
       ChatMessage('Chính sách học phí UTH năm tới thế nào?'),
     );
     expect(fallback.type, ChatReplyType.error);
-    expect(fallback.text, 'Mình chưa trả lời được lúc này.');
+    expect(fallback.text, contains('Dịch vụ tra cứu thông tin trường'));
     expect(remoteCalls, 1);
     await repository.replyTo(ChatMessage('Thông tin tuyển sinh của UTH?'));
     expect(remoteCalls, 1);

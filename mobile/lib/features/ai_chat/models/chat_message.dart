@@ -49,6 +49,7 @@ class AvailabilitySearch {
   const AvailabilitySearch({
     this.date,
     this.shift,
+    this.shiftIndices = const [],
     this.people,
     this.courseCode,
     this.isEquipment = false,
@@ -58,6 +59,30 @@ class AvailabilitySearch {
 
   final DateTime? date;
   final RoomSearchShift? shift;
+
+  List<int> get selectedShifts => shiftIndices.isNotEmpty
+      ? shiftIndices
+      : switch (shift) {
+          null => const [],
+          RoomSearchShift.all => const [0, 1, 2, 3],
+          RoomSearchShift.morning => const [0, 1],
+          RoomSearchShift.afternoon => const [2, 3],
+          final value => [value.index - RoomSearchShift.ca1.index],
+        };
+
+  AvailabilitySearch withShifts(List<int> indices) => AvailabilitySearch(
+    date: date,
+    shift: RoomSearchShift.all,
+    shiftIndices: List.unmodifiable(indices),
+    people: people,
+    courseCode: courseCode,
+    isEquipment: isEquipment,
+    computerRoomsOnly: computerRoomsOnly,
+    assetName: assetName,
+  );
+
+  /// Explicit combinations use zero-based booking indices.
+  final List<int> shiftIndices;
   final int? people;
   final String? courseCode;
   final bool isEquipment;
@@ -134,6 +159,13 @@ class ChatReply {
   final int? catalogYear;
 }
 
+typedef TaskQuery = ({
+  String? status,
+  bool? urgent,
+  String? room,
+  DateTime? createdOn,
+});
+
 class ChatMessage {
   ChatMessage(
     this.text, {
@@ -141,7 +173,14 @@ class ChatMessage {
     this.hadImage = false,
     this.room,
     this.previousSchedule,
+    this.toolSearch,
+    this.toolTasks,
+    this.rank,
+    this.recentSearch,
+    this.previousPeople,
+    this.memoryKinds = const [],
     this.previousRoomSearch,
+    this.previousAssets = const [],
     this.previousTopic,
     this.previousReportNumbers = const [],
     this.previousCampusNumber,
@@ -157,7 +196,16 @@ class ChatMessage {
 
   final ChatRoom? room;
   final ChatReply? previousSchedule;
+
+  /// Transient, validated tool input. Never serialized to chat history.
+  final AvailabilitySearch? toolSearch;
+  final TaskQuery? toolTasks;
+  final String? rank;
+  final AvailabilitySearch? recentSearch;
+  final int? previousPeople;
+  final List<String> memoryKinds;
   final AvailabilitySearch? previousRoomSearch;
+  final List<({BookingSlot slot, BookingAsset asset})> previousAssets;
   final ChatTopic? previousTopic;
   final List<int> previousReportNumbers;
   final int? previousCampusNumber;

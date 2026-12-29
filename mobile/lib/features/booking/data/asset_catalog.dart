@@ -7,6 +7,13 @@ typedef AssetCatalog = ({
   Set<String> roomsUnavailableToTeachers,
 });
 
+extension RoomAvailability on AssetCatalog {
+  bool roomUnavailable(String key) {
+    final room = rooms.where((room) => room.bookingKey == key).firstOrNull;
+    return room == null || room.roomUnderMaintenance;
+  }
+}
+
 Future<AssetCatalog> loadAssetCatalog(SupabaseClient client) async {
   final rows = await Future.wait([
     client

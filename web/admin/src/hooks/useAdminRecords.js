@@ -3,7 +3,7 @@ import { useOutletContext } from "react-router-dom";
 import { supabase } from "../lib/supabase.js";
 import { dataErrorMessage, listRecords, loadReferences } from "../lib/adminData.js";
 
-export default function useAdminRecords(table, { page, search, filter }) {
+export default function useAdminRecords(table, { page, search, filter, skipReferences = false }) {
   const [result, setResult] = useState({ rows: [], count: 0, loading: true, error: "" });
   const [references, setReferences] = useState({ roles: [], rooms: [], loading: true, error: "" });
   const [revision, setRevision] = useState(0);
@@ -36,6 +36,7 @@ export default function useAdminRecords(table, { page, search, filter }) {
   }, [table, page, search, filter, queryKey, liveRevision]);
 
   useEffect(() => {
+    if (skipReferences) return;
     let active = true;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15000);
@@ -44,7 +45,7 @@ export default function useAdminRecords(table, { page, search, filter }) {
       (error) => { if (active) setReferences({ roles: [], rooms: [], loading: false, error: dataErrorMessage(error) }); },
     ).finally(() => clearTimeout(timeout));
     return () => { active = false; clearTimeout(timeout); controller.abort(); };
-  }, [table, revision, referenceRevision]);
+  }, [table, revision, referenceRevision, skipReferences]);
 
   return { ...result, references, reload };
 }

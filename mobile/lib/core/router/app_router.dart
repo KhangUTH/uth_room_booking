@@ -24,10 +24,12 @@ import 'package:uth_room_booking/features/technician/data/technician_incident_st
 import 'package:uth_room_booking/features/technician/presentation/task_details_page.dart';
 import 'package:uth_room_booking/features/technician/presentation/task_evidence_page.dart';
 import 'package:uth_room_booking/shared/layouts/main_shell.dart';
+import 'package:uth_room_booking/shared/layouts/shell_catalog_content.dart';
 
 abstract final class AppRouter {
   static Route<void> onGenerateRoute(
     RouteSettings settings, {
+    ShellCatalogController? catalogController,
     IncidentQueue? incidentQueue,
     ShellInitialData Function(UserRole)? initialData,
     SupabaseClient? supabase,
@@ -55,6 +57,7 @@ abstract final class AppRouter {
         sessionStorage: sessionStorage,
       ),
       (AppRoute.home, HomeRouteArgs args) => MainShell(
+        catalogController: catalogController,
         name: args.name,
         id: args.id,
         role: args.role,
@@ -64,7 +67,8 @@ abstract final class AppRouter {
         },
         connectChat: supabase == null
             ? null
-            : (local) => GeminiChatRepository(supabase, local),
+            : (local) =>
+                  GeminiChatRepository(supabase, local, toolRole: args.role),
         loadCatalog: supabase == null ? null : () => loadAssetCatalog(supabase),
         bookingStore: supabase == null
             ? null
@@ -110,6 +114,7 @@ abstract final class AppRouter {
         },
       ),
       (AppRoute.rooms, _) => RoomListPage(
+        controller: catalogController,
         catalog: supabase == null || supabase.auth.currentSession == null
             ? null
             : () => loadAssetCatalog(supabase),

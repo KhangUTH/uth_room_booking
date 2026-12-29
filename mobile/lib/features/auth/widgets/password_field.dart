@@ -31,7 +31,7 @@ class _PasswordFieldState extends State<PasswordField> {
   );
 
   TextEditingValue _masked(TextEditingValue value) =>
-      value.copyWith(text: '*' * value.text.length);
+      value.copyWith(text: '•' * value.text.length);
 
   @override
   void dispose() {
@@ -49,7 +49,7 @@ class _PasswordFieldState extends State<PasswordField> {
     final raw = widget.controller.text;
     final before = old.text;
     final after = next.text;
-    // Anchor unchanged masks to the selection so repeated '*' characters
+    // Anchor unchanged masks to the selection so repeated bullets
     // do not move an insertion or deletion to the end of the password.
     final previous = old.selection;
     final current = next.selection;
@@ -93,7 +93,6 @@ class _PasswordFieldState extends State<PasswordField> {
       controller: _display,
       enabled: widget.enabled,
       obscureText: !_visible,
-      obscuringCharacter: '*',
       autocorrect: false,
       enableSuggestions: false,
       keyboardType: TextInputType.visiblePassword,

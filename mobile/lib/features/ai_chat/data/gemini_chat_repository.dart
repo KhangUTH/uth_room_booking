@@ -4,6 +4,9 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uth_room_booking/features/ai_chat/data/chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/data/chat_plan.dart';
+import 'package:uth_room_booking/features/ai_chat/data/chat_tool_call.dart';
+import 'package:uth_room_booking/features/auth/models/user_role.dart';
 import 'package:uth_room_booking/features/ai_chat/data/lab_help_chat_repository.dart';
 import 'package:uth_room_booking/features/ai_chat/data/uth_campus_chat_repository.dart';
 import 'package:uth_room_booking/features/ai_chat/models/booking_asset_mention.dart';
@@ -11,7 +14,9 @@ import 'package:uth_room_booking/features/ai_chat/models/chat_history_privacy.da
 import 'package:uth_room_booking/features/ai_chat/models/chat_message.dart';
 
 class GeminiChatRepository implements ChatRepository {
-  GeminiChatRepository(this.client, this.local);
+  GeminiChatRepository(this.client, this.local, {this.toolRole});
+
+  final UserRole? toolRole;
 
   final SupabaseClient client;
   final ChatRepository local;
@@ -105,7 +110,42 @@ class GeminiChatRepository implements ChatRepository {
     if (LabHelpChatRepository.personLookupReply(message) case final lookup?) {
       return lookup;
     }
-    if (!_canAskUniversity(message)) return local.replyTo(message);
+    ChatReply? localAnswer;
+    final plan = toolRole == null ? null : ChatPlan(message, toolRole!);
+    final planning =
+        plan != null &&
+        plan.needsPlan &&
+        !_canAskUniversity(message) &&
+        !ChatHistoryPrivacy.containsSensitiveText(message.text);
+    if (planning) {
+      if (plan.ambiguousCalendar) return plan.clarification;
+      if (plan.localEdit case final edit?) return local.replyTo(edit);
+      localAnswer = plan.clarification;
+    } else if (!_canAskUniversity(message)) {
+      final answer = await local.replyTo(message);
+      if (toolRole == null ||
+          message.preferLocal ||
+          message.image != null ||
+          message.room != null ||
+          message.hadImage ||
+          message.isCancelled ||
+          message.text.length > 500 ||
+          message.text.trim().isEmpty ||
+          ChatHistoryPrivacy.containsSensitiveText(message.text) ||
+          answer.type != ChatReplyType.unknown ||
+          answer.topic != null ||
+          answer.retainsContext ||
+          answer.courses.isNotEmpty ||
+          answer.availableAssets.isNotEmpty ||
+          message.answersBookingSelection ||
+          message.asksPersonalSchedule ||
+          message.asksBookingStatus ||
+          message.previousTopic == ChatTopic.personLookup ||
+          (answer.roomSearch != null && message.previousRoomSearch != null)) {
+        return answer;
+      }
+      localAnswer = answer;
+    }
     final explicitCampus = UthCampusChatRepository.campusNumberIn(message.text);
     final previousCampus = message.previousCampusNumber;
     final referencedCampus =
@@ -134,6 +174,7 @@ class GeminiChatRepository implements ChatRepository {
     }
     if (_retryAfter case final retryAfter?
         when DateTime.now().isBefore(retryAfter)) {
+      if (localAnswer != null) return localAnswer;
       return _localAfterFailure(
         message,
         rateLimited: _rateLimited,
@@ -147,16 +188,39 @@ class GeminiChatRepository implements ChatRepository {
           .invoke(
             'classify-uth-chat',
             abortSignal: message.whenCancelled,
-            body: {
-              'message': message.text,
-              if (history.isNotEmpty) 'history': history,
-              'afterSchedule': false,
-              if (_isUniversityTopic(message.previousTopic))
-                'previousTopic': message.previousTopic!.name,
-              if (message.previousTopic?.isUniversityCatalog == true &&
-                  message.previousCatalogYear != null)
-                'previousCatalogYear': message.previousCatalogYear,
-            },
+            body: localAnswer != null
+                ? {
+                    'mode': 'tools_v1',
+                    if (planning) ...{
+                      'planVersion': 2,
+                      'memory': message.memoryKinds,
+                      if (plan.assetCalendar) 'scope': 'availability',
+                      if (plan.sizeEdit) ...{
+                        'scope': 'size',
+                        'canRestore': message.previousPeople != null,
+                      },
+                    },
+                    'message': message.text,
+                    'afterSchedule': message.afterSchedule,
+                    'afterRoomSearch':
+                        message.previousRoomSearch != null ||
+                        planning && message.recentSearch != null,
+                    'afterEquipmentSearch':
+                        (message.previousRoomSearch ??
+                                (planning ? message.recentSearch : null))
+                            ?.isEquipment ==
+                        true,
+                  }
+                : {
+                    'message': message.text,
+                    if (history.isNotEmpty) 'history': history,
+                    'afterSchedule': false,
+                    if (_isUniversityTopic(message.previousTopic))
+                      'previousTopic': message.previousTopic!.name,
+                    if (message.previousTopic?.isUniversityCatalog == true &&
+                        message.previousCatalogYear != null)
+                      'previousCatalogYear': message.previousCatalogYear,
+                  },
           )
           .timeout(const Duration(seconds: 11));
       final data = response.data;
@@ -188,6 +252,7 @@ class GeminiChatRepository implements ChatRepository {
           Duration(seconds: rateLimited ? retrySeconds : 8),
         );
       }
+      if (localAnswer != null) return localAnswer;
       return _localAfterFailure(
         message,
         rateLimited: rateLimited,
@@ -196,6 +261,32 @@ class GeminiChatRepository implements ChatRepository {
     }
 
     final intent = classification?['intent'];
+    if (localAnswer != null &&
+        intent != 'privacy_blocked' &&
+        intent != 'restricted_data') {
+      if (message.isCancelled || classification == null) return localAnswer;
+      if (planning) {
+        return plan.execute(classification, local);
+      }
+      if (intent == 'tool_call' &&
+          classification['name'] == 'clarify' &&
+          localAnswer.roomSearch == null) {
+        final args = classification['args'];
+        if (args is Map && args.length == 1) {
+          final hint = switch (args['reason']) {
+            'write' => 'Mình chỉ có thể tra cứu trong cuộc trò chuyện này. Bạn cần xác nhận thay đổi trong ứng dụng.',
+            'unsupported' => 'Mình hỗ trợ tra cứu thông tin UTH và các chức năng của UTH Lab. Bạn muốn kiểm tra mục nào?',
+            _ => null,
+          };
+          if (hint != null) {
+            return ChatReply(ChatReplyType.unknown, hint, retainsContext: true);
+          }
+        }
+      }
+      final command = ChatToolCall.decode(classification, toolRole!, message);
+      if (command == null) return localAnswer;
+      return local.replyTo(command);
+    }
     final topic = ChatTopic.values.asNameMap()[classification?['topic']];
     final previousTopic = message.previousTopic;
     final answerTopic = _isUniversityTopic(topic)
@@ -297,13 +388,17 @@ class GeminiChatRepository implements ChatRepository {
   }) async {
     final fallback = await local.replyTo(message);
     if (_hasLocalAnswer(fallback)) return fallback;
+    final seconds =
+        ((_retryAfter?.difference(DateTime.now()).inMilliseconds ?? 0) / 1000)
+            .ceil()
+            .clamp(1, 300);
     return ChatReply(
       ChatReplyType.error,
       providerRateLimited
           ? 'UTH AI đang giới hạn lượt tra cứu thông tin trường. Bạn thử lại sau nhé.'
           : rateLimited
-          ? 'Bạn vừa hỏi khá nhanh. Chờ một chút rồi thử lại nhé.'
-          : 'Mình chưa trả lời được lúc này.',
+          ? 'Bạn đã đạt giới hạn tra cứu thông tin trường. Bạn thử lại sau $seconds giây nhé.'
+          : 'Dịch vụ tra cứu thông tin trường chưa trả về kết quả. Bạn thử lại sau nhé.',
       topic: _isUniversityTopic(message.previousTopic)
           ? message.previousTopic
           : ChatTopic.university,

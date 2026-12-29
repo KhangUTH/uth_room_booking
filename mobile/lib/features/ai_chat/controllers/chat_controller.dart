@@ -232,8 +232,43 @@ class ChatController extends Cubit<ChatState> {
             : null);
     // Refusing a lookup does not make the question itself confidential.
     final blocked = privacyReply != null;
+    final recent = blocked
+        ? const <ChatReply>[]
+        : _messages.reversed
+              .skipWhile((turn) => turn != anchor)
+              .take(4)
+              .map((turn) => turn.reply)
+              .whereType<ChatReply>()
+              .toList();
+    final searches = recent.map((reply) => reply.roomSearch).nonNulls;
+    final active = searches.firstOrNull;
     final entry = ChatMessage(
       message,
+      recentSearch: active,
+      previousPeople: searches
+          .skip(1)
+          .takeWhile(
+            (s) =>
+                !s.isEquipment &&
+                s.courseCode == active?.courseCode &&
+                s.date == active?.date &&
+                s.computerRoomsOnly == active?.computerRoomsOnly,
+          )
+          .map((s) => s.people)
+          .nonNulls
+          .where((n) => n != active?.people)
+          .firstOrNull,
+      memoryKinds: [
+        for (final reply in recent)
+          if (reply.roomSearch case final search?)
+            search.isEquipment ? 'equipment' : 'room'
+          else if (reply.type == ChatReplyType.schedule)
+            'schedule'
+          else if (reply.jobs.isNotEmpty)
+            'jobs'
+          else if (reply.reportNumbers.isNotEmpty)
+            'reports',
+      ],
       history: blocked
           ? const []
           : ChatHistoryPrivacy.publicHistory(
@@ -242,6 +277,9 @@ class ChatController extends Cubit<ChatState> {
       image: blocked ? null : image,
       room: room,
       preferLocal: preferLocal,
+      previousAssets: blocked
+          ? const []
+          : anchor?.reply?.availableAssets ?? const [],
       previousRoomSearch: blocked ? null : anchor?.followUpRoomSearch,
       previousTopic: blocked ? null : anchor?.followUpTopic,
       previousSchedule: blocked ? null : anchor?.followUpSchedule,

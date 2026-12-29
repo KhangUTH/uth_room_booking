@@ -4,6 +4,7 @@
 
 - Quy tắc Flutter áp dụng cho `mobile/`. Dự án dùng Flutter và Dart (null safety); xem `mobile/pubspec.yaml` cho ràng buộc SDK và dependencies thực tế.
 - Backend chính là Supabase (`supabase_flutter`, và `http` cho yêu cầu HTTP riêng). Thư mục `supabase/` ở gốc repo là phần dùng chung: không sửa schema, RLS hoặc Edge Function trừ khi yêu cầu nêu rõ.
+- UTH AI ưu tiên xử lý cục bộ câu đơn. ChatPlan chuyển câu phức tạp sang Function Calling trước khi tra cứu. Giữ tương thích bản cũ, kiểm tra toàn bộ planVersion 2 trước khi chạy tối đa hai lệnh đọc (lịch rồi tìm tài sản cùng ngày). Giới hạn scope size cho sửa sĩ số, availability cho tìm tài sản, kiểm tra ở cả hai phía. Khôi phục sĩ số từ ngữ cảnh trên máy. Gợi ý sau tra cứu ghép tạo tại máy, giữ summary_v1 cho bản cũ chỉ dùng số lượng và loại tài sản. Giữ đồng bộ hợp đồng `tools_v1` trong `classify-uth-chat/chat-tools.ts` và `ai_chat/data/chat_tool_call.dart`, kiểm tra vai trò và tham số ở cả hai phía. Dùng repository của phiên để đọc dữ liệu. Luồng thông tin trường vẫn dùng nguồn công khai riêng.
 - Firebase trên Android chỉ phục vụ thông báo/push (`MainActivity.kt`, `google-services.json`). Chỉ sửa mã hoặc cấu hình native trong `android/`, `ios/` khi yêu cầu bao gồm phần đó.
 - State nghiệp vụ dùng `flutter_bloc`. Điều hướng dùng `Navigator`, `MaterialApp.onGenerateRoute` và `AppRouter`.
   - Dùng `Bloc` cho luồng có nhiều loại sự kiện cần điều phối hoặc kiểm soát thứ tự. Dùng `Cubit` cho luồng thao tác trực tiếp với trạng thái quan sát được.

@@ -9,6 +9,10 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uth_room_booking/features/ai_chat/data/booking_chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/data/lab_help_chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/data/availability_chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/models/chat_message.dart';
 import 'package:uth_room_booking/features/auth/models/user_role.dart';
 import 'package:uth_room_booking/features/booking/controllers/booking_controller.dart';
 import 'package:uth_room_booking/features/booking/data/booking_store.dart';
@@ -27,6 +31,8 @@ const _asset = (
 );
 
 class _Backend {
+  int minimum = 4;
+  bool simulateMembership = false;
   final calls = <http.Request>[];
   final rows = <Map<String, dynamic>>[];
   final tomorrow = DateTime.now().add(const Duration(days: 1));
@@ -59,23 +65,31 @@ class _Backend {
     'teaching_sections': null,
   };
 
+  Map<String, dynamic> join(http.Request request) {
+    if (!simulateMembership) {
+      return room(owner: 'leader', status: 'pending', joined: 4);
+    }
+    final current = rows.single;
+    expect(jsonDecode(request.body)['p_invite_code'], current['invite_code']);
+    final joined = (current['joined_count'] as int) + 1;
+    current['joined_count'] = joined;
+    if (joined == current['student_count']) current['status'] = 'pending';
+    return current;
+  }
+
   Future<http.Response> response(http.Request request) async {
     calls.add(request);
     final path = request.url.path;
     final body = switch (path) {
       '/rest/v1/booking_settings' => {
-        'minimum_students': 4,
+        'minimum_students': minimum,
         'equipment_policy': 'pending_or_approved',
       },
       '/rest/v1/rooms' => {'capacity': 32, 'ready_pcs': 12},
       '/rest/v1/bookings' => rows,
       '/rest/v1/rpc/mobile_busy_booking_slots' => <dynamic>[],
       '/rest/v1/rpc/create_student_group_booking' => room(),
-      '/rest/v1/rpc/join_student_group_booking' => room(
-        owner: 'leader',
-        status: 'pending',
-        joined: 4,
-      ),
+      '/rest/v1/rpc/join_student_group_booking' => join(request),
       '/rest/v1/rpc/cancel_student_group_booking' => room(status: 'cancelled'),
       '/rest/v1/rpc/create_linked_equipment_booking' ||
       '/rest/v1/rpc/cancel_linked_equipment_booking' => {
@@ -83,6 +97,9 @@ class _Backend {
       },
       _ => throw StateError('Unexpected endpoint $path'),
     };
+    if (simulateMembership && path.endsWith('/create_student_group_booking')) {
+      rows.add(body as Map<String, dynamic>);
+    }
     return http.Response(
       jsonEncode(body),
       200,
@@ -214,6 +231,116 @@ class _WidgetGroupStore extends BookingStore {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+
+  test(
+    'Cùng phiên sinh viên và UTH AI đọc lại ngưỡng, chặn đơn cũ trước RPC',
+    () async {
+      final backend = _Backend();
+      final client = await _client(backend, 'student');
+      addTearDown(client.dispose);
+      final controller = BookingController(
+        today: BookingStore.campusNow,
+        role: UserRole.student,
+        initialBookings: [],
+        store: BookingStore(client, studentGroups: true),
+      );
+      addTearDown(controller.close);
+      final local = BookingChatRepository(loadSchedule: (_) async => []);
+      final help = LabHelpChatRepository(
+        local,
+        UserRole.student,
+        bookings: controller,
+      );
+      final availability = AvailabilityChatRepository(
+        local,
+        controller,
+        () async => (
+          rooms: const [_asset],
+          equipment: const <BookingAsset>[],
+          roomsUnavailableToTeachers: const <String>{},
+        ),
+      );
+      for (final minimum in [10, 4, 1, 10]) {
+        backend.minimum = minimum;
+        final reply = await help.replyTo(
+          ChatMessage('Đặt phòng cần tối thiểu bao nhiêu người?'),
+        );
+        expect(reply.text, contains('ít nhất $minimum người'));
+        final search = await availability.replyTo(
+          ChatMessage('Ngày mai ca 3 phòng máy nào còn trống cho 4 người?'),
+        );
+        expect(search.text.contains('ít nhất 10 người'), minimum == 10);
+        if (minimum <= 4) expect(search.availableAssets.single.asset, _asset);
+      }
+      final slot = (date: backend.tomorrow, asset: 'room-id', index: 2);
+      await expectLater(
+        controller.startStudentGroup(slot, _asset, 4),
+        throwsRangeError,
+      );
+      expect(
+        backend.calls.where(
+          (call) => call.url.path.endsWith('create_student_group_booking'),
+        ),
+        isEmpty,
+      );
+    },
+  );
+
+  test(
+    'Một trưởng nhóm và ba tài khoản nhận mã QR, đủ 4 chuyển chờ duyệt',
+    () async {
+      final backend = _Backend();
+      Future<BookingController> student(String id) async {
+        final client = await _client(backend, id);
+        addTearDown(client.dispose);
+        final controller = BookingController(
+          today: BookingStore.campusNow,
+          role: UserRole.student,
+          initialBookings: [],
+          store: BookingStore(client, studentGroups: true),
+        );
+        addTearDown(controller.close);
+        return controller;
+      }
+
+      final leader = await student('student');
+      backend.simulateMembership = true;
+      final slot = (
+        date: DateUtils.dateOnly(backend.tomorrow),
+        asset: 'room-id',
+        index: 2,
+      );
+      final id = await leader.startStudentGroup(slot, _asset, 4);
+      final group = leader.groupById(id)!;
+      expect(group.details.isLeader, isTrue);
+      expect(group.details.joinedCount, 1);
+      final code = groupCodeFromQr(
+        'uthlab://join?code=${group.details.inviteCode}',
+      );
+      expect(code, 'AB7K92');
+      expect(groupCodeFromQr('https://join?code=AB7K92'), isNull);
+      for (var joined = 2; joined <= 4; joined++) {
+        final member = await student('member-$joined');
+        expect(await member.joinStudentGroup(code!), id);
+        expect(member.groupById(id)!.details.isLeader, isFalse);
+        await leader.refreshHistory();
+        final updated = leader.groupById(id)!;
+        expect(updated.details.joinedCount, joined);
+        expect(
+          updated.booking.status,
+          joined == 4 ? BookingStatus.pending : BookingStatus.collectingMembers,
+        );
+      }
+      expect(
+        backend.calls
+            .where(
+              (call) => call.url.path.endsWith('join_student_group_booking'),
+            )
+            .map((call) => jsonDecode(call.body)['p_invite_code']),
+        [code, code, code],
+      );
+    },
+  );
 
   test('RPC nhóm và thiết bị dùng đúng tham số; lịch thành viên và cache theo tài khoản', () async {
     final backend = _Backend();
@@ -469,6 +596,7 @@ void main() {
   testWidgets('chọn phòng mở ngay sheet khi còn chờ cấu hình tối thiểu', (
     tester,
   ) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     final client = (await tester.runAsync(
       () async => SupabaseClient(
         'https://example.supabase.co',
@@ -514,7 +642,11 @@ void main() {
       matching: find.byWidgetPredicate((widget) => widget is FilledButton),
     );
     expect(tester.widget<FilledButton>(confirmButton).onPressed, isNull);
-    store.pendingSettings!.complete((minimumStudents: 4, approvedOnly: false));
+    store.pendingSettings!.complete((minimumStudents: 10, approvedOnly: false));
+    await tester.pumpAndSettle();
+    expect(find.text('10–32'), findsOneWidget);
+    store.pendingSettings = null;
+    await tester.pump(const Duration(seconds: 15));
     await tester.pumpAndSettle();
     expect(find.text('4–32'), findsOneWidget);
     expect(tester.widget<FilledButton>(confirmButton).onPressed, isNotNull);
@@ -522,6 +654,35 @@ void main() {
       tester.widget<TextFormField>(find.byType(TextFormField)).controller!.text,
       '4',
     );
+    await tester.enterText(find.byType(TextFormField), '6');
+    store.pendingSettings = Completer<GroupBookingSettings>()
+      ..complete((minimumStudents: 10, approvedOnly: false));
+    await tester.pump(const Duration(seconds: 15));
+    await tester.pumpAndSettle();
+    expect(find.text('10–32'), findsOneWidget);
+    expect(find.text('6'), findsOneWidget);
+    expect(find.text('Cần ít nhất 10 sinh viên'), findsOneWidget);
+    await tester.tap(find.text('Đặt phòng'));
+    await tester.pumpAndSettle();
+    expect(store.group, isNull);
+    await tester.tap(find.byTooltip('Tăng số người'));
+    await tester.pumpAndSettle();
+    expect(find.text('10'), findsOneWidget);
+    expect(find.text('Cần ít nhất 10 sinh viên'), findsNothing);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    store.pendingSettings = null;
+    await tester.pump(const Duration(seconds: 15));
+    expect(find.text('10–32'), findsOneWidget);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('4–32'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField), '4');
+    store.pendingSettings = Completer<GroupBookingSettings>()
+      ..complete((minimumStudents: 10, approvedOnly: false));
+    await tester.tap(find.text('Đặt phòng'));
+    await tester.pumpAndSettle();
+    expect(store.group, isNull);
+    expect(find.text('Cần ít nhất 10 sinh viên'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     await controller.close();
   });

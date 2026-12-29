@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
 
 class BookingStatusBadge extends StatelessWidget {
+  const BookingStatusBadge.maintenance({super.key})
+    : label = 'Bảo trì',
+      color = const Color(0xFFB54708),
+      background = const Color(0xFFFFEAD5);
+
   const BookingStatusBadge(
     this.label, {
     super.key,

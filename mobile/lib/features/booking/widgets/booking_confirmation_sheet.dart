@@ -1,5 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:uth_room_booking/features/booking/data/asset_catalog.dart';
+import 'package:uth_room_booking/shared/layouts/shell_catalog_content.dart';
 import 'package:uth_room_booking/features/auth/models/user_role.dart';
 import 'package:uth_room_booking/features/booking/controllers/booking_controller.dart';
 import 'package:uth_room_booking/features/booking/controllers/group_booking_session.dart';
@@ -36,6 +41,7 @@ class BookingConfirmationSheet extends StatefulWidget {
     this.onEquipment,
     this.resumingGroup = false,
     this.liveBookings,
+    this.catalogController,
     this.loadRequirements = false,
     this.liveGroupId,
     this.minimumStudents = BookingController.minimumStudentCount,
@@ -52,6 +58,7 @@ class BookingConfirmationSheet extends StatefulWidget {
   final VoidCallback? onEquipment;
   final bool resumingGroup;
   final BookingController? liveBookings;
+  final ShellCatalogController? catalogController;
   final bool loadRequirements;
   final String? liveGroupId;
   final int minimumStudents;
@@ -63,6 +70,10 @@ class BookingConfirmationSheet extends StatefulWidget {
 
 class _BookingConfirmationSheetState extends State<BookingConfirmationSheet> {
   late int _minimum = widget.minimumStudents;
+  Timer? _settingsTimer;
+  AppLifecycleListener? _lifecycle;
+  bool _refreshing = false;
+  late bool _edited = widget.initialStudentCount != null;
   int get _maximum => widget.asset.capacity;
   late List<CourseSection> _courses = widget.courses;
   late bool _loadingRequirements = widget.loadRequirements;
@@ -78,6 +89,13 @@ class _BookingConfirmationSheetState extends State<BookingConfirmationSheet> {
   late bool _startedGroup = widget.resumingGroup;
 
   bool get _isRoom => widget.asset.capacity > 0;
+  bool get _maintenance =>
+      _isRoom &&
+      !_startedGroup &&
+      (widget.catalogController?.state.catalog?.roomUnavailable(
+            widget.asset.bookingKey,
+          ) ??
+          widget.asset.roomUnderMaintenance);
   bool get _needsCount => _isRoom && widget.role == UserRole.student;
   bool get _needsCourse => _isRoom && widget.role == UserRole.teacher;
 
@@ -86,6 +104,45 @@ class _BookingConfirmationSheetState extends State<BookingConfirmationSheet> {
     super.initState();
     if (_needsCourse) _section = _selectedCourse();
     if (widget.loadRequirements) _loadRequirements();
+    if (_needsCount && widget.loadRequirements && !_startedGroup) {
+      _lifecycle = AppLifecycleListener(onResume: _refreshMinimum);
+      _settingsTimer = Timer.periodic(
+        const Duration(seconds: 15),
+        (_) => _refreshMinimum(),
+      );
+    }
+  }
+
+  Future<void> _refreshMinimum() async {
+    if (_loadingRequirements ||
+        _refreshing ||
+        _submitting ||
+        _startedGroup ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      return;
+    }
+    _refreshing = true;
+    try {
+      await widget.liveBookings!.minimumForGroup();
+    } catch (_) {
+      // Keep the draft. Submission checks the current rule again.
+    } finally {
+      _refreshing = false;
+    }
+  }
+
+  @override
+  void didUpdateWidget(BookingConfirmationSheet oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_needsCount || _startedGroup || _loadingRequirements) return;
+    final minimum = widget.liveBookings?.groupSettings.minimumStudents;
+    if (minimum == null || minimum == _minimum) return;
+    _minimum = minimum;
+    _requirementsError = _maximum < minimum
+        ? 'Sức chứa phòng thấp hơn số sinh viên tối thiểu.'
+        : null;
+    if (!_edited && !_submitting) _countInput.text = '$minimum';
+    _submitError = null;
   }
 
   CourseSection? _selectedCourse() => _courses
@@ -119,7 +176,7 @@ class _BookingConfirmationSheetState extends State<BookingConfirmationSheet> {
       _minimum = minimum;
       _loadingRequirements = false;
       _requirementsError = error;
-      if (_needsCount && widget.initialStudentCount == null) {
+      if (_needsCount && !_edited) {
         _countInput.text = '$_minimum';
       }
     });
@@ -127,12 +184,17 @@ class _BookingConfirmationSheetState extends State<BookingConfirmationSheet> {
 
   @override
   void dispose() {
+    _settingsTimer?.cancel();
+    _lifecycle?.dispose();
     _countInput.dispose();
     super.dispose();
   }
 
   Future<void> _confirm() async {
-    if (_submitting || _loadingRequirements || _requirementsError != null) {
+    if (_maintenance ||
+        _submitting ||
+        _loadingRequirements ||
+        _requirementsError != null) {
       return;
     }
     if (!_form.currentState!.validate()) {
@@ -140,6 +202,28 @@ class _BookingConfirmationSheetState extends State<BookingConfirmationSheet> {
       return;
     }
     final live = widget.liveBookings;
+    final catalog = widget.catalogController;
+    if (_isRoom && catalog?.load != null) {
+      FocusScope.of(context).unfocus();
+      setState(() {
+        _submitting = true;
+        _submitError = null;
+      });
+      await catalog!.invalidate();
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        if (catalog.state.failed) {
+          _submitError =
+              'Chưa kiểm tra được trạng thái phòng. Vui lòng thử lại.';
+        }
+      });
+      if (_maintenance ||
+          catalog.state.failed ||
+          !_form.currentState!.validate()) {
+        return;
+      }
+    }
     if (_needsCount && live != null) {
       FocusScope.of(context).unfocus();
       setState(() {
@@ -147,12 +231,15 @@ class _BookingConfirmationSheetState extends State<BookingConfirmationSheet> {
         _submitError = null;
       });
       try {
+        _edited = true;
         final id = await live.startStudentGroup(
           widget.slot,
           widget.asset,
           int.parse(_countInput.text),
+          canSubmit: () => mounted && !_maintenance,
         );
         if (!mounted) return;
+        _settingsTimer?.cancel();
         setState(() {
           _liveGroupId = id;
           _startedGroup = true;
@@ -206,6 +293,17 @@ class _BookingConfirmationSheetState extends State<BookingConfirmationSheet> {
   @override
   Widget build(BuildContext context) {
     if (!_isRoom) return _equipmentSheet();
+    final catalog = widget.catalogController;
+    if (catalog == null) return _roomSheet();
+    return BlocSelector<ShellCatalogController, CatalogState, bool>(
+      bloc: catalog,
+      selector: (state) =>
+          state.catalog?.roomUnavailable(widget.asset.bookingKey) ?? false,
+      builder: (_, _) => _roomSheet(),
+    );
+  }
+
+  Widget _roomSheet() {
     final slot = widget.slot;
     final liveGroup = _liveGroupId == null
         ? null
@@ -326,7 +424,7 @@ class _BookingConfirmationSheetState extends State<BookingConfirmationSheet> {
                             liveGroup.booking,
                             liveGroup.id,
                           );
-                          if (mounted) Navigator.pop(this.context);
+                          if (mounted) Navigator.pop(context);
                         } catch (error) {
                           if (mounted) {
                             setState(
@@ -401,6 +499,7 @@ class _BookingConfirmationSheetState extends State<BookingConfirmationSheet> {
                 ),
               ] else if (_needsCount)
                 _StudentCountField(
+                  onEdited: () => _edited = true,
                   controller: _countInput,
                   minimum: _minimum,
                   maximum: _maximum,
@@ -437,7 +536,15 @@ class _BookingConfirmationSheetState extends State<BookingConfirmationSheet> {
                       course == null ? 'Vui lòng chọn lớp học phần' : null,
                 ),
               ],
-              if (_submitError case final error?)
+              if (_maintenance)
+                Semantics(
+                  liveRegion: true,
+                  child: const Text(
+                    'Phòng vừa chuyển sang bảo trì. Vui lòng chọn phòng khác.',
+                    style: TextStyle(color: Color(0xFFB54708), fontSize: 13),
+                  ),
+                )
+              else if (_submitError case final error?)
                 Text(
                   error,
                   style: const TextStyle(
@@ -460,7 +567,8 @@ class _BookingConfirmationSheetState extends State<BookingConfirmationSheet> {
                   ),
                   child: FilledButton.icon(
                     onPressed:
-                        _submitting ||
+                        _maintenance ||
+                            _submitting ||
                             _loadingRequirements ||
                             _requirementsError != null
                         ? null

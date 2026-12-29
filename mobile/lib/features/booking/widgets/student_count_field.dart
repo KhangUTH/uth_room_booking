@@ -2,12 +2,14 @@ part of 'booking_confirmation_sheet.dart';
 
 class _StudentCountField extends StatefulWidget {
   const _StudentCountField({
+    required this.onEdited,
     required this.controller,
     required this.minimum,
     required this.maximum,
   });
   final TextEditingController controller;
   final int minimum;
+  final VoidCallback onEdited;
   final int maximum;
 
   @override
@@ -15,7 +17,6 @@ class _StudentCountField extends StatefulWidget {
 }
 
 class _StudentCountFieldState extends State<_StudentCountField> {
-  final _countField = GlobalKey<FormFieldState<String>>();
   final _countFocus = FocusNode();
   late final _countChanges = Listenable.merge([widget.controller, _countFocus]);
 
@@ -56,10 +57,12 @@ class _StudentCountFieldState extends State<_StudentCountField> {
 
   void _stepCount(int delta) {
     final count = int.tryParse(widget.controller.text) ?? widget.minimum;
-    final next = count + delta;
+    final next = count < widget.minimum && delta > 0
+        ? widget.minimum
+        : count + delta;
     if (next >= widget.minimum && next <= widget.maximum && next <= 99) {
+      widget.onEdited();
       widget.controller.text = '$next';
-      _countField.currentState?.validate();
     }
   }
 
@@ -95,7 +98,6 @@ class _StudentCountFieldState extends State<_StudentCountField> {
       ListenableBuilder(
         listenable: _countChanges,
         child: TextFormField(
-          key: _countField,
           controller: widget.controller,
           focusNode: _countFocus,
           selectAllOnFocus: false,
@@ -128,7 +130,7 @@ class _StudentCountFieldState extends State<_StudentCountField> {
           ),
           errorBuilder: (_, _) => const SizedBox.shrink(),
           validator: _validateCount,
-          onChanged: (_) => _countField.currentState?.validate(),
+          onChanged: (_) => widget.onEdited(),
         ),
         builder: (context, field) {
           final count = int.tryParse(widget.controller.text) ?? 0;
@@ -181,7 +183,7 @@ class _StudentCountFieldState extends State<_StudentCountField> {
                   ],
                 ),
               ),
-              if (_countField.currentState?.errorText case final error?) ...[
+              if (_validateCount(widget.controller.text) case final error?) ...[
                 const SizedBox(height: 6),
                 Text(
                   error,

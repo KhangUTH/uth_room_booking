@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -29,6 +30,7 @@ import 'package:uth_room_booking/features/profile/presentation/profile_view.dart
 import 'package:uth_room_booking/features/room/presentation/room_list_page.dart';
 import 'package:uth_room_booking/shared/layouts/header.dart';
 import 'package:uth_room_booking/shared/layouts/main_shell.dart';
+import 'package:uth_room_booking/shared/layouts/shell_catalog_content.dart';
 import 'package:uth_room_booking/shared/widgets/app_connection_notice.dart';
 import 'package:uth_room_booking/shared/widgets/connection_status_notice.dart';
 
@@ -82,7 +84,217 @@ class _ScheduleStore extends BookingStore {
   }
 }
 
+class _RoomStore extends _ScheduleStore {
+  _RoomStore(super.client) : super(captureTopics: true);
+
+  @override
+  bool get studentGroups => true;
+
+  @override
+  bool hasStarted(DateTime day, int index) => false;
+
+  @override
+  Future<List<CourseSection>> courses() async => sampleTeachingCourses;
+
+  @override
+  Future<GroupBookingSettings> groupSettings() async =>
+      (minimumStudents: 4, approvedOnly: false);
+
+  @override
+  Future<BookingHistorySnapshot> historySnapshot() async =>
+      (entries: rows, details: const <String, BookingDetails>{});
+}
+
+AssetCatalog _roomCatalog(bool active) => (
+  rooms: [
+    (
+      id: 'room-1',
+      name: 'Phòng máy H003',
+      detail: 'Tòa H',
+      capacity: 32,
+      slots: List.filled(4, active ? SlotStatus.free : SlotStatus.maintenance),
+    ),
+  ],
+  equipment: const [],
+  roomsUnavailableToTeachers: const {},
+);
+
 void main() {
+  test('Tín hiệu bảo trì trong lúc tải không bị kết quả cũ ghi đè', () async {
+    final first = Completer<AssetCatalog>();
+    var loads = 0;
+    final catalog = ShellCatalogController(
+      load: () async => ++loads == 1 ? first.future : _roomCatalog(false),
+    );
+    addTearDown(catalog.close);
+    final change = catalog.invalidate();
+    first.complete(_roomCatalog(true));
+    await change;
+    expect(loads, 2);
+    expect(catalog.state.catalog!.roomUnavailable('room-1'), isTrue);
+  });
+
+  testWidgets(
+    'Kênh phòng làm mới khi trở lại foreground và lọc thẻ UTH AI đang mở',
+    (tester) async {
+      final client = (await tester.runAsync(
+        () async => SupabaseClient(
+          'https://example.com',
+          'test-key',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+        ),
+      ))!;
+      addTearDown(() => tester.runAsync(client.dispose));
+      var active = true;
+      var loads = 0;
+      final catalog = ShellCatalogController(
+        load: () async {
+          loads++;
+          return _roomCatalog(active);
+        },
+      );
+      final store = BookingStore(client);
+      catalog.watchRooms(store);
+      catalog.watchRooms(store);
+      final room = _roomCatalog(true).rooms.single;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BlocProvider.value(
+              value: catalog,
+              child: ChatRoomSuggestions(
+                assets: [
+                  (
+                    asset: room,
+                    slot: (
+                      asset: room.bookingKey,
+                      date: DateTime(2030),
+                      index: 0,
+                    ),
+                  ),
+                ],
+                animate: false,
+                onOpen: (_, _) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('H003'), findsOneWidget);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      active = false;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
+      expect(loads, 2);
+      expect(find.text('H003'), findsNothing);
+      expect(find.text('Mở ca trong Lịch'), findsNothing);
+      active = true;
+      await catalog.invalidate();
+      await tester.pumpAndSettle();
+      expect(find.text('H003'), findsOneWidget);
+      await unmountApp(tester);
+      await catalog.close();
+    },
+  );
+
+  for (final role in [UserRole.student, UserRole.teacher]) {
+    testWidgets('Bảo trì khóa và mở lại phòng ngay trong form ${role.name}', (
+      tester,
+    ) async {
+      await useMobileScreen(tester);
+      var active = true;
+      final client = (await tester.runAsync(
+        () async => SupabaseClient(
+          'https://example.com',
+          'test-key',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+        ),
+      ))!;
+      addTearDown(() => tester.runAsync(client.dispose));
+      final store = _RoomStore(client);
+      final catalog = ShellCatalogController(
+        load: () async => _roomCatalog(active),
+      );
+      addTearDown(catalog.close);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MainShell(
+            name: 'Test',
+            id: 'room-test',
+            role: role,
+            bookingStore: store,
+            catalogController: catalog,
+            loadCatalog: catalog.load,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Lịch'));
+      await tester.pumpAndSettle();
+      final refresh = store.refreshByTopic['uth-mobile-bookings']!;
+      await tester.tap(find.text('Phòng máy H003'));
+      await tester.pumpAndSettle();
+      if (role == UserRole.student) {
+        expect(find.text('4–32'), findsOneWidget);
+        await tester.enterText(find.byType(TextFormField), '7');
+      }
+      final button = find.ancestor(
+        of: find.text('Đặt phòng'),
+        matching: find.byWidgetPredicate((w) => w is FilledButton),
+      );
+      active = false;
+      await refresh();
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Phòng vừa chuyển sang bảo trì'),
+        findsOneWidget,
+      );
+      expect(tester.widget<FilledButton>(button).onPressed, isNull);
+      active = true;
+      await refresh();
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Phòng vừa chuyển sang bảo trì'),
+        findsNothing,
+      );
+      expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
+      if (role == UserRole.student) {
+        expect(find.text('7'), findsOneWidget);
+      } else {
+        await tester.tap(find.byType(DropdownButtonFormField<CourseSection>));
+        await tester.pumpAndSettle();
+        await tester.tap(find.textContaining('CN2302E').last);
+        await tester.pumpAndSettle();
+      }
+      // The admin can change the room before the broadcast arrives.
+      active = false;
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Phòng vừa chuyển sang bảo trì'),
+        findsOneWidget,
+      );
+      expect(tester.widget<FilledButton>(button).onPressed, isNull);
+      Navigator.of(tester.element(button)).pop();
+      await tester.pumpAndSettle();
+      expect(find.text('Bảo trì'), findsOneWidget);
+      await tester.tap(find.text('Phòng máy H003'));
+      await tester.pumpAndSettle();
+      expect(find.byType(BookingConfirmationSheet), findsNothing);
+      await tester.pumpWidget(
+        MaterialApp(home: RoomListPage(controller: catalog)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Bảo trì'), findsOneWidget);
+      active = true;
+      await refresh();
+      await tester.pumpAndSettle();
+      expect(find.text('Bảo trì'), findsNothing);
+      await unmountApp(tester);
+    });
+  }
   testWidgets('thông báo mạng dùng chung khi đổi tab và mở màn khác', (
     tester,
   ) async {

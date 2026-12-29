@@ -102,13 +102,15 @@ mobile/
 │   │   │   │   ├── booking_status_chat_reply.dart  —  Tra trạng thái đúng đơn đăng ký của tài khoản.
 │   │   │   │   ├── chat_history_store.dart  —  Đồng bộ lịch sử riêng của tài khoản và gửi lại thay đổi khi có mạng.
 │   │   │   │   ├── chat_repository.dart  —  Định nghĩa giao diện nguồn phản hồi cho bộ điều phối chat.
-│   │   │   │   ├── gemini_chat_repository.dart  —  Dùng Gemini cho câu hỏi công khai về trường UTH.
+│   │   │   │   ├── chat_plan.dart  —  Chọn và kiểm tra kế hoạch đọc, kết hợp lịch với danh sách còn trống.\n│   │   │   │   ├── chat_tool_call.dart  —  Kiểm tra lệnh tra cứu theo vai trò và chuyển tham số cho repository nội bộ.
+│   │   │   │   ├── gemini_chat_repository.dart  —  Điều phối tra cứu nội bộ, Gemini Function Calling và thông tin công khai UTH.
 │   │   │   │   ├── lab_activity_chat_repository.dart  —  Tra thông báo và đề xuất bảo trì, giữ ngữ cảnh câu hỏi nối tiếp.
 │   │   │   │   ├── lab_help_chat_repository.dart  —  Hướng dẫn theo vai trò và tra tiến độ báo cáo của tài khoản.
 │   │   │   │   ├── booking_chat_repository.dart  —  Tra lịch cá nhân, trạng thái đơn và hướng dẫn mở màn Lịch/Báo cáo.
 │   │   │   │   ├── technician_chat_repository.dart  —  Lọc công việc kỹ thuật theo trạng thái hoặc mức gấp để trả lời.
 │   │   │   │   └── uth_campus_chat_repository.dart  —  Trả lời về các cơ sở UTH từ thông tin công khai có dẫn nguồn.
 │   │   │   ├── models/
+│   │   │   │   ├── availability_question.dart  —  Phân tích ca, số người và tham chiếu đến kết quả tìm phòng.
 │   │   │   │   ├── booking_asset_mention.dart  —  Chuẩn hóa câu hỏi và đối chiếu tên, mã phòng hoặc thiết bị.
 │   │   │   │   ├── chat_history_entry.dart  —  Mã hóa lượt hỏi đáp và thẻ kết quả để mở lại từ lịch sử.
 │   │   │   │   ├── chat_history_privacy.dart  —  Nhận diện và ẩn đầu vào nhạy cảm trước khi lưu lịch sử.
@@ -238,10 +240,12 @@ mobile/
 │   │   │   ├── presentation/
 │   │   │   │   └── splash_screen.dart  —  Dựng màn khởi động và chuyển tiếp sau khi ứng dụng sẵn sàng.
 │   │   │   └── widgets/
+│   │   │       ├── splash_dot_wave_painter.dart  —  Vẽ sóng 15 chấm ở mỗi mép trái và phải.
 │   │   │       ├── splash_lab_illustration.dart  —  Hiển thị hình UTH Lab trên màn khởi động.
 │   │   │       ├── splash_lab_painter.dart  —  Vẽ và tạo chuyển động cho từng lớp của hình.
 │   │   │       ├── splash_lab_sprites.dart  —  Tọa độ các lớp trong atlas.
-│   │   │       └── splash_ring_painters.dart  —  Vẽ các vòng trang trí cho màn khởi động.
+│   │   │       ├── splash_ring_painters.dart  —  Vẽ các vòng trang trí cho màn khởi động.
+│   │   │       └── splash_tile_painter.dart  —  Vẽ thanh gradient và khung chữ nhật nghiêng chuyển động ở hai cạnh màn hình.
 │   │   ├── technician/
 │   │   │   ├── controllers/
 │   │   │   │   ├── maintenance_proposal_controller.dart  —  Quản lý tải, gửi và trạng thái đề xuất bảo trì.

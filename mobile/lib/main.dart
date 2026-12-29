@@ -7,6 +7,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uth_room_booking/core/platform/app_permissions.dart';
 import 'package:uth_room_booking/core/router/app_route.dart';
 import 'package:uth_room_booking/core/router/app_router.dart';
+import 'package:uth_room_booking/features/booking/data/asset_catalog.dart';
+import 'package:uth_room_booking/shared/layouts/shell_catalog_content.dart';
 import 'package:uth_room_booking/shared/widgets/app_connection_notice.dart';
 
 import "package:uth_room_booking/theme/app_theme.dart";
@@ -79,6 +81,20 @@ class MyApp extends StatefulWidget {
 
 class _MyAppState extends State<MyApp> {
   final _navigation = _AppNavigationObserver();
+  ShellCatalogController? _catalog;
+
+  ShellCatalogController? _catalogFor(RouteSettings settings) {
+    final client = widget.supabase;
+    if (client == null ||
+        client.auth.currentSession == null ||
+        (settings.name != AppRoute.home && settings.name != AppRoute.rooms)) {
+      return null;
+    }
+    return _catalog ??= ShellCatalogController(
+      load: () => loadAssetCatalog(client),
+    );
+  }
+
   StreamSubscription<AuthState>? _authSubscription;
   late final AppLifecycleListener _lifecycle;
   final _initialPermissions = Completer<void>();
@@ -92,6 +108,8 @@ class _MyAppState extends State<MyApp> {
     _authSubscription = widget.supabase?.auth.onAuthStateChange.listen(
       (state) {
         if (state.event == AuthChangeEvent.signedOut && state.session == null) {
+          _catalog?.close();
+          _catalog = null;
           _navigation.returnToLogin();
         }
       },
@@ -120,6 +138,7 @@ class _MyAppState extends State<MyApp> {
   @override
   void dispose() {
     _authSubscription?.cancel();
+    _catalog?.close();
     _lifecycle.dispose();
     super.dispose();
   }
@@ -133,6 +152,7 @@ class _MyAppState extends State<MyApp> {
       navigatorObservers: [_navigation],
       onGenerateRoute: (settings) => AppRouter.onGenerateRoute(
         settings,
+        catalogController: _catalogFor(settings),
         initialPermissions: _initialPermissions.future,
         supabase: widget.supabase,
         sessionStorage: widget.sessionStorage,

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -6,6 +8,9 @@ import 'package:uth_room_booking/features/ai_chat/controllers/chat_controller.da
 import 'package:uth_room_booking/features/ai_chat/data/availability_chat_repository.dart';
 import 'package:uth_room_booking/features/ai_chat/data/booking_chat_repository.dart';
 import 'package:uth_room_booking/features/ai_chat/data/gemini_chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/data/lab_help_chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/data/uth_campus_chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/models/chat_history_entry.dart';
 import 'package:uth_room_booking/features/ai_chat/models/chat_message.dart';
 import 'package:uth_room_booking/features/auth/models/user_role.dart';
 import 'package:uth_room_booking/features/booking/controllers/booking_controller.dart';
@@ -53,76 +58,479 @@ void main() {
     AvailabilitySearch? search,
   ) => (date: search?.date, shift: search?.shift, people: search?.people);
 
-  test('chuyển từ lịch cá nhân sang tìm phòng và giữ ca hỏi tiếp', () async {
-    var modelCalls = 0;
+  test('compound query validates both calls before reading and generates a local follow-up without a second request', () async {
+    final now = BookingStore.campusNow;
+    final day = DateTime(now.year, now.month, now.day + 2);
+    final iso = day.toIso8601String().split('T').first;
+    final requests = <Map>[];
+    var invalid = true;
     final client = SupabaseClient(
       'https://example.supabase.co',
       'test-key',
-      httpClient: MockClient((request) async {
-        expect(request.url.path, '/functions/v1/classify-uth-chat');
-        modelCalls++;
-        return http.Response('{}', 503);
+      httpClient: MockClient((r) async {
+        final body = jsonDecode(r.body) as Map;
+        requests.add(body);
+        if (body['mode'] == 'summary_v1') return http.Response('{}', 503);
+        return http.Response(
+          jsonEncode({
+            'intent': 'read_plan',
+            'steps': [
+              {
+                'intent': 'tool_call',
+                'name': 'get_my_schedule',
+                'args': {'date': iso},
+              },
+              {
+                'intent': 'tool_call',
+                'name': 'search_available_rooms',
+                'args': {
+                  'date': iso,
+                  'onlyFree': true,
+                  'shifts': [1, 2, 4],
+                  'people': invalid ? -1 : 20,
+                },
+              },
+            ],
+          }),
+          200,
+          headers: {'Content-Type': 'application/json'},
+        );
       }),
     );
     addTearDown(client.dispose);
-    final now = BookingStore.campusNow;
-    final today = DateTime(now.year, now.month, now.day);
-    final tomorrow = DateTime(today.year, today.month, today.day + 1);
     final store = _Store(client);
-    final bookings = BookingController(
-      today: today,
+    final controller = BookingController(
+      today: DateTime(now.year, now.month, now.day),
       role: UserRole.student,
       initialBookings: [],
       store: store,
     );
-    addTearDown(bookings.close);
-    const room = (
+    addTearDown(controller.close);
+    final asset = (
       id: 'free',
-      name: 'Phòng máy H509',
-      detail: 'Tầng 5',
+      name: 'Phòng H509',
+      detail: '',
       capacity: 32,
-      slots: [
-        SlotStatus.free,
-        SlotStatus.free,
-        SlotStatus.free,
-        SlotStatus.free,
-      ],
+      slots: List.filled(4, SlotStatus.free),
     );
-    final library = (
-      id: 'library',
-      name: 'Phòng thư viện',
-      detail: 'Tầng 1',
-      capacity: 20,
-      slots: room.slots,
-    );
-    final availability = AvailabilityChatRepository(
-      BookingChatRepository(loadSchedule: (_) async => []),
-      bookings,
-      () async => (
-        rooms: [room, library],
-        equipment: <BookingAsset>[],
-        roomsUnavailableToTeachers: <String>{},
+    var reads = 0;
+    final repo = GeminiChatRepository(
+      client,
+      AvailabilityChatRepository(
+        BookingChatRepository(
+          loadSchedule: (_) async => [],
+          loadScheduleForDate: (date) async {
+            reads++;
+            return [
+              (
+                slot: (date: date, asset: 'free', index: 0),
+                asset: asset,
+                status: BookingStatus.pending,
+                section: null,
+                studentCount: 20,
+              ),
+            ];
+          },
+        ),
+        controller,
+        () async => (
+          rooms: [asset],
+          equipment: <BookingAsset>[],
+          roomsUnavailableToTeachers: <String>{},
+        ),
       ),
+      toolRole: UserRole.student,
     );
-    final chat = ChatController(GeminiChatRepository(client, availability));
-    addTearDown(chat.close);
+    const text =
+        'Ngày mốt mình có lịch gì, nếu rảnh thì tìm phòng cho 20 người ca 1, 2 và 4';
+    expect((await repo.replyTo(ChatMessage(text))).type, ChatReplyType.unknown);
+    expect(reads, 0);
+    invalid = false;
+    final reply = await repo.replyTo(ChatMessage(text));
+    expect(requests.first['planVersion'], 2);
+    expect(reads, 1);
+    expect(reply.bookings, hasLength(1));
+    expect(reply.availableAssets.map((e) => e.slot.index), [1, 3]);
+    expect(requests, hasLength(2));
+    expect(reply.text, contains('xem chi tiết'));
+  });
 
-    final fallback = await GeminiChatRepository(client, availability).replyTo(
-      ChatMessage('Ở UTH ngày mai nhóm mình có 15 người, còn phòng nào trống?'),
-    );
-    expect(modelCalls, 1);
-    expect(fallback.roomSearch?.date, tomorrow);
-    expect(fallback.roomSearch?.people, 15);
-    expect(fallback.text, contains('ca 3'));
+  void conversation(
+    String name,
+    Future<void> Function(
+      Future<ChatReply> Function(String) ask,
+      ChatController chat,
+      _Store store,
+      DateTime tomorrow,
+      BookingAsset room,
+      BookingAsset library,
+      AvailabilityChatRepository availability,
+    )
+    verify,
+  ) {
+    test(name, () async {
+      var modelCalls = 0;
+      final client = SupabaseClient(
+        'https://example.supabase.co',
+        'test-key',
+        httpClient: MockClient((request) async {
+          expect(request.url.path, '/functions/v1/classify-uth-chat');
+          modelCalls++;
+          return http.Response('{}', 503);
+        }),
+      );
+      addTearDown(client.dispose);
+      final now = BookingStore.campusNow;
+      final today = DateTime(now.year, now.month, now.day);
+      final tomorrow = DateTime(today.year, today.month, today.day + 1);
+      final store = _Store(client);
+      final bookings = BookingController(
+        today: today,
+        role: UserRole.student,
+        initialBookings: [],
+        store: store,
+      );
+      addTearDown(bookings.close);
+      const room = (
+        id: 'free',
+        name: 'Phòng máy H509',
+        detail: 'Tầng 5',
+        capacity: 32,
+        slots: [
+          SlotStatus.free,
+          SlotStatus.free,
+          SlotStatus.free,
+          SlotStatus.free,
+        ],
+      );
+      final library = (
+        id: 'library',
+        name: 'Phòng thư viện',
+        detail: 'Tầng 1',
+        capacity: 20,
+        slots: room.slots,
+      );
+      final availability = AvailabilityChatRepository(
+        BookingChatRepository(loadSchedule: (_) async => []),
+        bookings,
+        () async => (
+          rooms: [room, library],
+          equipment: <BookingAsset>[],
+          roomsUnavailableToTeachers: <String>{},
+        ),
+      );
+      final chat = ChatController(GeminiChatRepository(client, availability));
+      addTearDown(chat.close);
 
-    Future<ChatReply> ask(String text) async {
-      chat.send(text);
-      while (chat.isLoading) {
-        await Future<void>.delayed(Duration.zero);
+      final fallback = await GeminiChatRepository(client, availability).replyTo(
+        ChatMessage(
+          'Ở UTH ngày mai nhóm mình có 15 người, còn phòng nào trống?',
+        ),
+      );
+      expect(modelCalls, 1);
+      expect(fallback.roomSearch?.date, tomorrow);
+      expect(fallback.roomSearch?.people, 15);
+      expect(fallback.text, contains('ca 3'));
+
+      Future<ChatReply> ask(String text) async {
+        chat.send(text);
+        while (chat.isLoading) {
+          await Future<void>.delayed(Duration.zero);
+        }
+        return chat.messages.last.reply!;
       }
-      return chat.messages.last.reply!;
-    }
 
+      await verify(ask, chat, store, tomorrow, room, library, availability);
+    });
+  }
+
+  conversation(
+    'local totals survive clarification and Gemini restores only the prior count',
+    (_, _, _, tomorrow, _, _, availability) async {
+      var calls = 0;
+      final client = SupabaseClient(
+        'https://example.supabase.co',
+        'test-key',
+        httpClient: MockClient((r) async {
+          final body = jsonDecode(r.body) as Map;
+          calls++;
+          expect(body['scope'], 'size');
+          expect(body['canRestore'], true);
+          return http.Response(
+            jsonEncode({
+              'intent': 'read_plan',
+              'steps': [
+                {
+                  'intent': 'tool_call',
+                  'name': 'search_available_rooms',
+                  'args': {'reuse': true, 'restorePeople': true},
+                },
+              ],
+            }),
+            200,
+            headers: {'Content-Type': 'application/json'},
+          );
+        }),
+      );
+      addTearDown(client.dispose);
+      final session = ChatController(
+        GeminiChatRepository(client, availability, toolRole: UserRole.student),
+      );
+      addTearDown(session.close);
+      Future<ChatReply> send(String text) async {
+        session.send(text);
+        while (session.isLoading) {
+          await Future<void>.delayed(Duration.zero);
+        }
+        return session.messages.last.reply!;
+      }
+
+      final initial = await send(
+        'Ngày mai ca 3 còn phòng máy nào cho 20 người?',
+      );
+      expect(initial.roomSearch?.people, 20);
+      final question = await send('Tìm giúp mình lịch phòng máy ngày mai');
+      expect(question.text, contains('mã phòng'));
+      expect(question.bookings, isEmpty);
+      final edited = await send('Neu chi con 35 nguoi thi sao');
+      expect(roomFields(edited.roomSearch), (
+        date: tomorrow,
+        shift: RoomSearchShift.ca3,
+        people: 35,
+      ));
+      expect(edited.availableAssets, isEmpty);
+      expect(calls, 0);
+      final restored = await send('Lấy lại sĩ số cũ');
+      expect(restored.roomSearch?.people, 20);
+      expect(restored.availableAssets, isNotEmpty);
+      final changed = await send('Nếu chỉ còn 25 người thì sao?');
+      expect(changed.roomSearch?.people, 25);
+      final shifts = await send('Ca 1, 2 và 4');
+      expect(shifts.roomSearch?.selectedShifts, [0, 1, 3]);
+      expect(shifts.roomSearch?.people, 25);
+      expect(shifts.roomSearch?.date, tomorrow);
+      expect(calls, 0);
+      final semantic = await send('Cho mình trở về sĩ số trước đó');
+      expect(calls, 1);
+      expect(semantic.roomSearch?.people, 20);
+    },
+  );
+
+  test(
+    'asset calendar rejects personal schedule and never reads bookings',
+    () async {
+      var reads = 0;
+      final client = SupabaseClient(
+        'https://example.supabase.co',
+        'test-key',
+        httpClient: MockClient((r) async {
+          expect(jsonDecode(r.body)['scope'], 'availability');
+          return http.Response(
+            jsonEncode({
+              'intent': 'read_plan',
+              'steps': [
+                {'intent': 'tool_call', 'name': 'get_my_schedule', 'args': {}},
+              ],
+            }),
+            200,
+            headers: {'Content-Type': 'application/json'},
+          );
+        }),
+      );
+      addTearDown(client.dispose);
+      final repo = GeminiChatRepository(
+        client,
+        BookingChatRepository(
+          loadSchedule: (_) async {
+            reads++;
+            return [];
+          },
+        ),
+        toolRole: UserRole.teacher,
+      );
+      final result = await repo.replyTo(
+        ChatMessage('Tra lịch phòng trống ngày mai'),
+      );
+      expect(result.text, contains('mã phòng'));
+      expect(reads, 0);
+    },
+  );
+
+  conversation('chiều mai dùng ngày trường và hai ca chiều cho nhóm hai chục', (
+    ask,
+    _,
+    store,
+    tomorrow,
+    room,
+    _,
+    _,
+  ) async {
+    final result = await ask(
+      'Tui can cho code chung cho hai chuc dua chieu mai co may tinh',
+    );
+    expect(result.roomSearch?.people, 20);
+    expect(result.roomSearch?.date, tomorrow);
+    expect(store.requestedDay, tomorrow);
+    expect(result.availableAssets.map((e) => e.slot.index), [2, 3]);
+    expect(result.availableAssets.every((e) => e.asset == room), isTrue);
+    final coding = await ask(
+      'Kiem giup tui cho ngoi code cho hai chuc dua ngay mai luc 13h',
+    );
+    expect(coding.availableAssets.single.asset, room);
+    expect(coding.roomSearch?.people, 20);
+    expect(coding.roomSearch?.shift, RoomSearchShift.ca3);
+  });
+  conversation(
+    'Function Calling tra phòng qua store mô phỏng, không gửi kết quả hoặc lịch sử',
+    (_, _, store, tomorrow, room, _, availability) async {
+      final requests = <Map>[];
+      final client = SupabaseClient(
+        'https://example.supabase.co',
+        'test-key',
+        httpClient: MockClient((request) async {
+          requests.add(jsonDecode(request.body) as Map);
+          return http.Response(
+            jsonEncode({
+              'intent': 'tool_call',
+              'name': 'search_available_rooms',
+              'args': requests.length == 1
+                  ? {
+                      'date': tomorrow.toIso8601String().split('T').first,
+                      'shifts': [1, 3],
+                      'people': 20,
+                      'computers': true,
+                    }
+                  : {'reuse': true, 'delta': 15},
+            }),
+            200,
+            headers: {'Content-Type': 'application/json'},
+          );
+        }),
+      );
+      addTearDown(client.dispose);
+      final repo = GeminiChatRepository(
+        client,
+        LabHelpChatRepository(
+          UthCampusChatRepository(availability),
+          UserRole.student,
+        ),
+        toolRole: UserRole.student,
+      );
+      final chat = ChatController(repo);
+      addTearDown(chat.close);
+      Future<ChatReply> send(String text) async {
+        chat.send(text);
+        while (chat.isLoading) {
+          await Future<void>.delayed(Duration.zero);
+        }
+        return chat.messages.last.reply!;
+      }
+
+      final first = await send(
+        'Tụi em hai chục đứa kiếm chỗ code chung mai đầu mỗi buổi',
+      );
+      expect(first.availableAssets.map((e) => e.asset), [room, room]);
+      expect(first.availableAssets.map((e) => e.slot.index), [0, 2]);
+      expect(store.requestedDay, tomorrow);
+      final next = await send('Bạn bên câu lạc bộ nhập hội thêm mười lăm đứa');
+      expect(next.roomSearch?.people, 35);
+      expect(next.availableAssets, isEmpty);
+      expect(requests, hasLength(2));
+      expect(requests.last.keys.toSet(), {
+        'mode',
+        'message',
+        'afterSchedule',
+        'afterRoomSearch',
+        'afterEquipmentSearch',
+      });
+      expect(requests.last['mode'], 'tools_v1');
+      expect(requests.last['afterRoomSearch'], isTrue);
+      expect(chat.messages.first.text, startsWith('Tụi em'));
+      await send('Ca 4');
+      expect(requests, hasLength(2));
+    },
+  );
+
+  conversation(
+    'đính chính, thay đổi nhóm, so sánh và tham chiếu theo thứ tự phòng',
+    (ask, chat, store, tomorrow, room, library, _) async {
+      final corrected = await ask(
+        'Mai tìm phòng cho 15 người, à nhầm 25 người, ca 2',
+      );
+      expect(corrected.roomSearch?.people, 25);
+      expect(corrected.availableAssets.single.asset, room);
+      final changed = await ask('Không phải ca 2, mình muốn ca 3');
+      expect(changed.availableAssets.single.slot.index, 2);
+      final smaller = await ask('Bớt đi 5 người nha');
+      expect(smaller.roomSearch?.people, 20);
+      expect(smaller.availableAssets, hasLength(2));
+      final second = await ask('Phòng thứ hai có bao nhiêu chỗ?');
+      expect(second.availableAssets.single.asset, library);
+      expect(second.roomSearch?.date, tomorrow);
+      expect(second.text, contains('20 chỗ'));
+      final multi = await ask('Ca 1 hoặc ca 3 thì sao?');
+      expect(multi.availableAssets.map((e) => e.slot.index), [0, 0, 2, 2]);
+      expect(multi.text, contains('Ca 3 có 2 phòng'));
+      final archived = ChatHistoryEntry.decode(
+        ChatHistoryEntry.encode(chat.messages.last),
+      );
+      expect(archived.followUpRoomSearch?.shiftIndices, [0, 2]);
+      final largest = await ask('Cái nào rộng nhất?');
+      expect(largest.availableAssets.map((e) => e.asset), [room, room]);
+      final range = await ask('Từ ca 1 đến ca 3');
+      expect(range.availableAssets.map((e) => e.slot.index).toSet(), {0, 1, 2});
+      final except = await ask('Ca nào cũng được, trừ ca 2');
+      expect(except.availableAssets.map((e) => e.slot.index).toSet(), {
+        0,
+        2,
+        3,
+      });
+      final night = await ask('Vậy ngày mai buổi tối thì sao?');
+      expect(night.roomSearch?.shift, isNull);
+      expect(night.text, contains('chưa có ca tối'));
+      expect(night.availableAssets, isEmpty);
+      final next = await ask('Ca 4');
+      expect(next.roomSearch?.people, 20);
+      expect(next.availableAssets.first.slot.index, 3);
+    },
+  );
+  conversation(
+    'phủ định, sửa ngày, rút gọn ca và tra lại khi danh sách thay đổi',
+    (ask, _, store, tomorrow, room, library, _) async {
+      final initial = await ask(
+        'Hôm nay à nhầm ngày mai tìm phòng ca 1 hoặc 3 cho 2 chục đứa',
+      );
+      expect(initial.roomSearch?.date, tomorrow);
+      expect(initial.roomSearch?.shiftIndices, [0, 2]);
+      expect(initial.roomSearch?.people, 20);
+      final noCount = await ask('Không phải 20 người');
+      expect(noCount.roomSearch?.people, isNull);
+      expect(noCount.text, contains('bao nhiêu người'));
+      final spoken = await ask('15 người, ý mình là hai mươi lăm người');
+      expect(spoken.roomSearch?.people, 25);
+      expect(spoken.availableAssets.map((e) => e.asset), [room, room]);
+      final missing = await ask('Lấy cái thứ hai');
+      expect(missing.type, ChatReplyType.unknown);
+      final noShift = await ask('Không phải ca 3');
+      expect(noShift.roomSearch?.shift, isNull);
+      expect(noShift.availableAssets, isEmpty);
+      final valid = await ask('Ca 2');
+      expect(valid.availableAssets.single.asset, room);
+      store.offline = true;
+      final refresh = await ask('Phòng đó còn trống không?');
+      expect(refresh.type, ChatReplyType.error);
+      expect(refresh.availableAssets, isEmpty);
+    },
+  );
+  conversation('chuyển từ lịch cá nhân sang tìm phòng và giữ ca hỏi tiếp', (
+    ask,
+    chat,
+    store,
+    tomorrow,
+    room,
+    library,
+    availability,
+  ) async {
     final personal = await ask('Ngày mai mình có lịch nào không?');
     expect(personal.type, ChatReplyType.schedule);
     expect(personal.scheduleDay, tomorrow);
@@ -416,7 +824,10 @@ void main() {
     );
     expect(morning.roomSearch?.date, initial.roomSearch?.date);
     expect(morning.roomSearch?.people, 15);
-    expect(morning.text, 'Sáng mai có 4 lựa chọn cho nhóm 15 người.');
+    expect(
+      morning.text,
+      'Sáng mai, mình tìm được 4 lựa chọn cho nhóm 15 người.',
+    );
     expect(morning.availableAssets.map((entry) => entry.slot.index), [
       0,
       0,
@@ -538,9 +949,30 @@ void main() {
     expect(withBooking.availableAssets.single.slot.index, 2);
     expect(withBooking.text, contains('Ca 4 trùng'));
     final teaching = repository(UserRole.teacher);
+    final initialClass = await teaching.replyTo(
+      ChatMessage(
+        'Ngày mai tôi cần chỗ code cho lớp 25 em lúc 13h có máy tính',
+      ),
+    );
+    expect(initialClass.roomSearch?.people, 25);
+    expect(initialClass.roomSearch?.shift, RoomSearchShift.ca3);
+    for (final (text, count) in [
+      ('Neu si so tang len 40 em thi sao', 40),
+      ('Nếu sĩ số tăng thêm 5 em?', 30),
+      ('Giảm còn 18 em', 18),
+    ]) {
+      final updated = await teaching.replyTo(
+        ChatMessage(text, previousRoomSearch: initialClass.roomSearch),
+      );
+      expect(updated.roomSearch?.people, count, reason: text);
+      expect(updated.roomSearch?.date, initialClass.roomSearch?.date);
+      expect(updated.roomSearch?.shift, RoomSearchShift.ca3);
+      expect(updated.roomSearch?.computerRoomsOnly, isTrue);
+    }
     final classes = await teaching.replyTo(
       ChatMessage('Ngày mai 2pm còn phòng máy nào trống?'),
     );
+    expect(classes.text, contains('Thầy cô'));
     expect(classes.courses.single.code, 'CN2302E');
     expect(classes.roomSearch?.shift, RoomSearchShift.ca3);
     final selected = await teaching.replyTo(

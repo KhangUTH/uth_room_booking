@@ -19,6 +19,7 @@ class BookingStore {
   Future<void> _cacheWrite = Future.value();
 
   final SupabaseClient _client;
+  static const roomStatusTopic = 'uth-mobile-bookings';
 
   ForegroundRealtimeRefresh watchChanges(
     String topic,
@@ -27,6 +28,7 @@ class BookingStore {
   }) => ForegroundRealtimeRefresh(
     _client,
     topic,
+    event: topic == roomStatusTopic ? 'room_status_changed' : 'changed',
     refresh: refresh,
     pollWhen: isVisible,
     fallbackInterval: const Duration(seconds: 30),

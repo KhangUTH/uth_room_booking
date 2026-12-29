@@ -5,9 +5,11 @@ import 'package:uth_room_booking/features/booking/controllers/booking_controller
 import 'package:uth_room_booking/features/booking/controllers/group_booking_session.dart';
 import 'package:uth_room_booking/features/booking/models/booking.dart';
 import 'package:uth_room_booking/features/booking/widgets/booking_confirmation_sheet.dart';
+import 'package:uth_room_booking/shared/layouts/shell_catalog_content.dart';
 
 Future<BookingSelection?> confirmBooking(
   BuildContext context, {
+  ShellCatalogController? catalogController,
   required BookingSlot slot,
   required BookingAsset asset,
   required UserRole role,
@@ -39,6 +41,7 @@ Future<BookingSelection?> confirmBooking(
         ),
   builder: (_) {
     BookingConfirmationSheet sheet() => BookingConfirmationSheet(
+      catalogController: catalogController,
       slot: slot,
       asset: asset,
       role: role,

@@ -18,9 +18,15 @@ class LabHelpChatRepository implements ChatRepository {
   final UserRole role;
   final IncidentReportStore? incidents;
   final BookingController? bookings;
-  int get _minimum =>
-      bookings?.groupSettings.minimumStudents ??
-      BookingController.minimumStudentCount;
+  Future<int?> _readMinimum() async {
+    try {
+      return await bookings?.minimumForGroup() ??
+          BookingController.minimumStudentCount;
+    } catch (_) {
+      return null;
+    }
+  }
+
   bool get _liveGroups => bookings?.liveGroups == true;
 
   static ChatReply? personLookupReply(ChatMessage message) {
@@ -128,11 +134,15 @@ class LabHelpChatRepository implements ChatRepository {
     if (personLookupReply(message) case final lookup?) return lookup;
     if (canAnswerOverview(message)) {
       final text = normalizeBookingQuestion(message.text);
+      final detailed =
+          !text.contains('uth lab') ||
+          RegExp(r'\b(?:tat ca|toan bo|chi tiet|chuc nang|tinh nang)\b')
+              .hasMatch(text);
       return _overview(
-        detailed:
-            !text.contains('uth lab') ||
-            RegExp(r'\b(?:tat ca|toan bo|chi tiet|chuc nang|tinh nang)\b')
-                .hasMatch(text),
+        detailed: detailed,
+        minimum: detailed && role == UserRole.student
+            ? await _readMinimum()
+            : null,
       );
     }
     if (message.image != null || message.room != null) {
@@ -202,6 +212,21 @@ class LabHelpChatRepository implements ChatRepository {
       r'\b(?:huong dan|cach|lam sao|the nao|o dau|bao nhieu nguoi|toi thieu|can may|vi sao|tai sao)\b',
     ).hasMatch(text);
     if (!asksHelp) return local.replyTo(message);
+    final asksMinimum =
+        text.contains('phong') &&
+        RegExp(r'bao nhieu nguoi|toi thieu|can may nguoi').hasMatch(text);
+    final asksBooking = RegExp(r'dat phong|dang ky phong').hasMatch(text);
+    int? minimum;
+    if (role == UserRole.student && (asksMinimum || asksBooking)) {
+      minimum = await _readMinimum();
+      if (minimum == null) {
+        return const ChatReply(
+          ChatReplyType.text,
+          'Chưa tải được quy định đặt phòng. Bạn thử lại nhé.',
+          topic: ChatTopic.labHelp,
+        );
+      }
+    }
     final answer = switch (text) {
       _ when text.contains('thong bao') =>
         'Để nhận thông báo khi app ở nền trên Android:\n'
@@ -241,23 +266,15 @@ class LabHelpChatRepository implements ChatRepository {
             '1. Chọn ngày, ca và thiết bị còn trống.\n'
             '2. Xác nhận đăng ký.\n\n'
             'Theo dõi kết quả duyệt ở Lịch → Của tôi.',
-      _
-          when role == UserRole.student &&
-              text.contains('phong') &&
-              RegExp(r'bao nhieu nguoi|toi thieu|can may nguoi')
-                  .hasMatch(text) =>
-        'Nhóm sinh viên cần ít nhất $_minimum người để đăng ký phòng máy.',
-      _
-          when RegExp(r'dat phong|dang ky phong').hasMatch(text) &&
-              role == UserRole.student =>
+      _ when role == UserRole.student && asksMinimum =>
+        'Nhóm sinh viên cần ít nhất $minimum người để đăng ký phòng máy.',
+      _ when asksBooking && role == UserRole.student =>
         'Bạn đăng ký ở Lịch → Phòng máy.\n'
             '1. Chọn ngày, ca và phòng còn trống.\n'
-            '2. Chọn số người và xác nhận. Nhóm cần ít nhất $_minimum người.\n\n'
+            '2. Chọn số người và xác nhận. Nhóm cần ít nhất $minimum người, tính cả trưởng nhóm.\n\n'
             '${_liveGroups ? '3. Chia sẻ mã mời nhóm trong thời gian giữ chỗ. Khi đủ thành viên, phiếu chuyển sang Chờ duyệt.\n\n' : ''}'
             'Nếu gặp lỗi, cho mình biết ngày, ca và thông báo bạn thấy nhé.',
-      _
-          when RegExp(r'dat phong|dang ky phong').hasMatch(text) &&
-              role == UserRole.teacher =>
+      _ when asksBooking && role == UserRole.teacher =>
         'Bạn đăng ký buổi thực hành ở Lịch → Phòng máy.\n'
             '1. Chọn ngày, ca và phòng còn trống.\n'
             '2. Chọn lớp học phần và xác nhận.\n\n'
@@ -335,11 +352,11 @@ class LabHelpChatRepository implements ChatRepository {
     );
   }
 
-  ChatReply _overview({required bool detailed}) {
+  ChatReply _overview({required bool detailed, required int? minimum}) {
     final booking = switch (role) {
       UserRole.student =>
         'Xem chỗ trống, đặt theo ca.'
-            '${detailed ? ' Đặt phòng máy cần nhóm từ $_minimum người.' : ''}',
+            '${minimum != null ? ' Đặt phòng máy cần nhóm từ $minimum người.' : ''}',
       UserRole.teacher =>
         'Xem chỗ trống, đặt phòng cho lớp học phần hoặc đặt thiết bị theo ca.',
       UserRole.technician => null,

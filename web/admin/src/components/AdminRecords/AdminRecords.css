@@ -32,5 +32,46 @@
 .data-details dd { overflow-wrap: anywhere; white-space: pre-wrap; }
 .data-management td { max-width: 300px; white-space: normal; overflow-wrap: anywhere; }
 @media (max-width: 600px) { .data-form-grid { grid-template-columns: 1fr; } .data-details > div { grid-template-columns: 1fr; gap: 6px; } }
+[data-table="profiles"] .admin-table { table-layout: fixed; min-width: 920px; }
+[data-table="profiles"] th:first-child { width: 25%; }
+[data-table="profiles"] th:nth-child(2) { width: 17%; }
+[data-table="profiles"] th:nth-child(3) { width: 19%; }
+[data-table="profiles"] th:nth-child(4) { width: 16%; }
+[data-table="profiles"] td:nth-child(2) { overflow-wrap: anywhere; }
+.room-edit { width: 600px; color: #243448; font: 14px/1.4 Arial, sans-serif; }
+.room-edit .data-dialog-header { background: white; color: #142132; padding: 23px; border-bottom: 1px solid #e2e8ef; align-items: flex-start; }
+.room-edit h2 { display: flex; align-items: center; gap: 12px; font-size: 18px; }
+.room-edit h2 i { padding: 13px; background: #e6f4f4; color: #078b8e; border-radius: 8px; }
+.room-edit small { display: block; font-size: 12px; font-weight: 400; color: #64748b; }
+.room-edit h2 small { font-size: 14px; margin-top: 3px; }
+.room-edit .data-dialog-header button { background: #f1f5f9; color: #475569; border-radius: 50%; width: 27px; height: 27px; font-size: 18px; }
+.room-fields, .room-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.room-fields .form-group { margin: 0; min-width: 0; }
+.room-fields > .form-group:first-child, .room-options { grid-column: 1 / -1; }
+.room-fields label > span:only-child { color: #c43737; }
+.room-input, .room-stepper { position: relative; }
+.room-input i { position: absolute; left: 13px; top: 11px; color: #8797ab; }
+.room-edit .form-group input { min-height: 36px; padding: 8px 34px; font: inherit; border-color: #cbd5e1; color: #142132; }
+.room-stepper input { text-align: center; appearance: textfield; }
+.room-stepper input::-webkit-inner-spin-button, .room-stepper input::-webkit-outer-spin-button { appearance: none; }
+.room-stepper button { position: absolute; inset-block: 0; width: 36px; border: none; background: transparent; color: #64748b; font-size: 20px; cursor: pointer; }
+.room-stepper button:last-child { right: 0; }
+.room-stepper button:first-child { left: 0; }
+.room-options { gap: 12px; }
+.room-options legend { margin-bottom: 8px; }
+.room-options label { position: relative; display: flex; gap: 8px; padding: 12px; border: 1px solid #e2e8ef; border-radius: 8px; cursor: pointer; }
+.room-options input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.room-options label:has(:checked) { background: #effbfa; border-color: #078b8e; color: #065f61; }
+.room-options label:focus-within { outline: 2px solid #078b8e; outline-offset: 2px; }
+.room-options i { line-height: 20px; }
+.room-options .fa-circle { font-size: 10px; color: #22c55e; }
+.room-options .fa-wrench { color: #ca8a04; }
+.room-options .fa-circle-check { margin-left: auto; color: #078b8e; }
+.room-options input:not(:checked) ~ .fa-circle-check { visibility: hidden; }
+.room-edit .data-dialog-footer { background: #f8fafc; }
+.room-edit .data-dialog-footer button { font: inherit; padding: 8px 15px; }
+@media (max-width: 510px) {
+  .room-fields, .room-options { grid-template-columns: 1fr; }
+}
 .data-user-identity { display: grid; gap: 4px; overflow-wrap: anywhere; }
 .data-user-identity span { color: #486568; font-size: .875rem; }

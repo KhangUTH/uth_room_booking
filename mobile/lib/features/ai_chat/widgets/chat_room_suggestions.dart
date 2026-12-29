@@ -1,6 +1,9 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:uth_room_booking/features/booking/data/asset_catalog.dart';
+import 'package:uth_room_booking/shared/layouts/shell_catalog_content.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:uth_room_booking/features/ai_chat/widgets/chat_surface.dart';
 import 'package:uth_room_booking/features/booking/models/booking.dart';
@@ -99,8 +102,19 @@ class _ChatRoomSuggestionsState extends State<ChatRoomSuggestions>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final rooms = _rooms.values;
+    final catalog = context.select<ShellCatalogController?, AssetCatalog?>(
+      (controller) => controller?.state.catalog,
+    );
+    final rooms = _rooms.values.where(
+      (entries) =>
+          catalog?.roomUnavailable(entries.first.asset.bookingKey) != true,
+    );
     final count = rooms.length;
+    if (count == 0) {
+      return const Text(
+        'Các phòng đã gợi ý hiện không khả dụng. Bạn hãy tìm lại nhé.',
+      );
+    }
     final visible = _expanded ? count : math.min(count, _limit);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

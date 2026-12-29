@@ -26,6 +26,61 @@ import 'fixtures/shell_initial_data.dart';
 import 'support/widget_test_helpers.dart';
 
 void main() {
+  testWidgets(
+    'Thông báo tạo sự cố cũ chỉ nằm trong hộp thư, việc chờ nhận lấy từ danh sách hiện tại',
+    (tester) async {
+      await useMobileScreen(tester);
+      const notice = (
+        id: 42,
+        icon: Icons.event_note_outlined,
+        title: 'Có báo cáo sự cố mới',
+        message: 'Báo cáo “Máy tính” đang chờ tiếp nhận.',
+        metadata: '18/12',
+        age: '',
+      );
+      Future<void> showHome(List<TechnicianTask> jobs) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            onGenerateRoute: AppRouter.onGenerateRoute,
+            home: MainShell(
+              name: 'Kỹ thuật viên',
+              id: 'KT01',
+              role: UserRole.technician,
+              initialData: ShellInitialData(
+                notices: const [notice],
+                jobs: () => jobs,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await showHome([]);
+      expect(find.text('Chưa có việc cần chú ý'), findsOneWidget);
+      expect(find.text(notice.title), findsNothing);
+      expect(find.text('Chưa có thông báo'), findsNothing);
+      await tester.tap(find.byTooltip('Thông báo'));
+      await tester.pumpAndSettle();
+      expect(find.text(notice.title), findsOneWidget);
+      await unmountApp(tester);
+      await showHome([
+        TechnicianTask(
+          title: 'Máy tính',
+          location: 'H003',
+          description: 'Mất nguồn',
+          reporter: 'Sinh viên',
+          scheduledAt: null,
+        ),
+      ]);
+      expect(find.text('Chưa có việc cần chú ý'), findsNothing);
+      expect(find.text('1 sự cố đang chờ'), findsOneWidget);
+      expect(find.text('H003 · Chờ nhận'), findsOneWidget);
+      expect(find.text(notice.title), findsNothing);
+      await unmountApp(tester);
+    },
+  );
+
   testWidgets('UTH AI kỹ thuật viên tra cứu công việc đang xử lý', (
     tester,
   ) async {

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef } from "react";
 
-export default function DataDialog({ title, onClose, busy = false, children }) {
+export default function DataDialog({ title, className = "", onClose, busy = false, children }) {
   const dialogRef = useRef(null);
   const titleId = useId();
   useEffect(() => {
@@ -10,7 +10,7 @@ export default function DataDialog({ title, onClose, busy = false, children }) {
   }, []);
 
   return (
-    <dialog className="data-dialog" ref={dialogRef} aria-labelledby={titleId} onCancel={(event) => {
+    <dialog className={`data-dialog ${className}`.trim()} ref={dialogRef} aria-labelledby={titleId} onCancel={(event) => {
       event.preventDefault();
       if (!busy) onClose();
     }}>

@@ -22,6 +22,7 @@ import 'package:uth_room_booking/features/booking/widgets/booking_hint.dart';
 import 'package:uth_room_booking/features/booking/widgets/group_join_sheet.dart';
 import 'package:uth_room_booking/features/booking/widgets/my_bookings_section.dart';
 import 'package:uth_room_booking/shared/widgets/connection_status_notice.dart';
+import 'package:uth_room_booking/shared/layouts/shell_catalog_content.dart';
 import 'package:uth_room_booking/theme/app_colors.dart';
 
 enum BookingCategory { rooms, equipment, mine }
@@ -32,6 +33,7 @@ class ScheduleView extends StatefulWidget {
     required this.bookings,
     this.categoryRequest,
     this.catalog,
+    this.catalogController,
     this.catalogUnavailable,
     this.refreshCatalog,
     this.active = true,
@@ -49,6 +51,7 @@ class ScheduleView extends StatefulWidget {
   })?
   categoryRequest;
   final AssetCatalog? catalog;
+  final ShellCatalogController? catalogController;
   final Widget? catalogUnavailable;
   final Future<AssetCatalog?> Function()? refreshCatalog;
   final bool active;
@@ -322,6 +325,7 @@ class _ScheduleViewState extends State<ScheduleView> {
     _groupSheetOpen = liveGroup;
     final selection = await confirmBooking(
       context,
+      catalogController: asset.capacity > 0 ? widget.catalogController : null,
       slot: slot,
       asset: asset,
       role: _bookings.role,

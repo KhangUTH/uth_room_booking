@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import { readPlan, readTool, toolBody } from "./chat-tools.ts";
 import { aiCatalogAnswer, normalized, retrieveUthDocuments } from "./uth-knowledge.ts";
 import { catalogAnswer, catalogSource, catalogTopics, catalogYear, type CatalogTopic, type UthMajor, uthMajors } from "./uth-programs-2026.ts";
 
@@ -84,12 +85,14 @@ function restrictedDataReply(wording?: unknown, person?: string) {
   return Response.json({ intent: "restricted_data", wording: valid ? text : restrictedDataWording });
 }
 
-async function generateWithGemini(key: string, body: string, signal: AbortSignal) {
+async function generateWithGemini(key: string, body: string, signal: AbortSignal, economical = false, brief = false) {
   const attempts = [
     { model: "gemini-3.5-flash-lite", timeout: 4500 },
     { model: "gemini-3.1-flash-lite", timeout: 3500 },
   ];
   const rateLimits: number[] = [];
+  if (economical) attempts.reverse();
+  if (brief) attempts.splice(0,attempts.length,{model:"gemini-3.1-flash-lite",timeout:1800});
   for (const { model, timeout } of attempts) {
     const started = performance.now();
     try {
@@ -104,7 +107,8 @@ async function generateWithGemini(key: string, body: string, signal: AbortSignal
       );
       if (response.ok) {
         const data = await response.json();
-        console.info("UTH AI Gemini attempt", { model, outcome: "success", elapsedMs: Math.round(performance.now() - started) });
+        console.info("UTH AI Gemini attempt", { model, outcome: "success", elapsedMs: Math.round(performance.now() - started),
+          tokens: data.usageMetadata?.totalTokenCount });
         return { rateLimited: false as const, data };
       }
       void response.body?.cancel().catch(() => {});
@@ -297,6 +301,87 @@ Deno.serve(async (request) => {
   const technician = profile.role === "technician";
   const afterRoomSearch = !technician && input.afterRoomSearch === true;
   const afterEquipmentSearch = afterRoomSearch && input.afterEquipmentSearch === true;
+  const campusDate = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  if (input.mode === "summary_v1") {
+    // Only non-identifying counts are accepted. Never forward the user's text.
+    const { bookings, options, equipment } = input;
+    if (technician || ![bookings,options].every(n=>Number.isInteger(n)&&n>=0&&n<=999) || typeof equipment!=="boolean") {
+      return Response.json({}, {status:400});
+    }
+    const key=Deno.env.get("GEMINI_API_KEY");
+    if(!key)return providerUnavailable();
+    const body=JSON.stringify({
+      contents:[{role:"user",parts:[{text:
+        "Viết một câu hỏi gợi ý tiếp theo bằng tiếng Việt cho người vừa xem lịch và tìm "+(equipment?"thiết bị":"phòng")+
+        ". Số đăng ký: "+bookings+". Số lựa chọn còn trống: "+options+
+        ". Chỉ hỏi có muốn xem ca khác nếu hết chỗ, hoặc xem chi tiết nếu có chỗ. Không nêu số, tên riêng, khẳng định, hay hứa thao tác. Dưới 100 ký tự, kết thúc bằng dấu hỏi."}]}],
+      generationConfig:{maxOutputTokens:56,thinkingConfig:{thinkingLevel:"MINIMAL"}}
+    });
+    try{
+      const result=await generateWithGemini(key,body,request.signal,true,true);
+      if(!result || "unavailable" in result || result.rateLimited)return Response.json({intent:"unknown"});
+      const line=result.data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+      if(typeof line==="string" && /^[\p{L}\p{M} ,]{8,99}\?$/u.test(line)){
+        return Response.json({intent:"suggestion",wording:line});
+      }
+    }catch { /* The verified local result is already available. */ }
+    return Response.json({intent:"unknown"});
+  }
+  if (input.mode === "tools_v1") {
+    const plan=input.planVersion===2;
+    const memory=plan && Array.isArray(input.memory)?input.memory.filter((v:unknown)=>typeof v==="string"&&["room","equipment","schedule","jobs","reports"].includes(v)).slice(0,4):[];
+
+    // Resolve a change of total locally without exposing the previous search.
+    const size = !plan && afterRoomSearch && !afterEquipmentSearch &&
+      /^(?:neu |vay |con )?(?:si so|quy mo lop|quy mo nhom) (?:tang len|giam xuong|giam con|doi thanh|la|con) (\d{1,4})(?: em| nguoi| sv| sinh vien| ban)?(?: thi sao| nhe)?$/.exec(question);
+    if (size && Number(size[1]) > 0) {
+      return Response.json({ intent: "tool_call", name: "search_available_rooms", args: { reuse: true, people: Number(size[1]) } });
+    }
+    const key = Deno.env.get("GEMINI_API_KEY");
+    if (!key) return providerUnavailable();
+    const terms = new Set(question.split(" "));
+    const has = (...keys:string[]) => keys.some(key => terms.has(key));
+    const scope=plan && !technician && (input.scope==="availability" || (input.scope==="size" && afterRoomSearch && !afterEquipmentSearch)) ? input.scope : undefined;
+    if(plan && input.scope!==undefined && !scope)return Response.json({intent:"unknown"});
+    const canRestore=scope==="size" && input.canRestore===true;
+    const editSearch = !scope && plan && afterRoomSearch && !has("lich","don","bao","viec") &&
+      has("ca","nguoi","tang","giam","them","bot","nham","sang","chieu","doi","phong","may");
+    const keepDate = editSearch && !has("hom","ngay","mai","kia","tuan","thang","thu","sau","nay","qua") && !message.includes("/") && !message.includes("-");
+    const replaceTotal = (editSearch || scope==="size") && has("len","con","thanh") && !has("them","bot","cong","tru");
+    const body = toolBody(message, technician, {
+      ...(plan?{plan,memory,editSearch,keepDate,replaceTotal,scope,canRestore}:{}),campusDate, afterRoomSearch, afterEquipmentSearch, afterSchedule: !technician && input.afterSchedule,
+    });
+    try {
+      const result = await generateWithGemini(key, body, request.signal, true);
+      if (!result || "unavailable" in result) return providerUnavailable();
+      if (result.rateLimited) return rateLimited(result.retryAfter, true);
+      if(plan){
+        const parsed=readPlan(result.data,technician,afterEquipmentSearch?"equipment":afterRoomSearch?"room":null,scope,canRestore);
+        if(parsed && scope==="size" && replaceTotal && parsed.steps[0].args.changes)return Response.json({intent:"unknown"});
+        if (parsed && editSearch) {
+          const [step] = parsed.steps;
+          const args = step.args;
+          if (parsed.steps.length !== 1 || !["search_available_rooms","search_equipment","clarify"].includes(step.name) ||
+            (keepDate && (args.date || args.offsetDays)) ||
+            (replaceTotal && (args.delta || args.changes))) return Response.json({intent:"unknown"});
+          if (keepDate && step.name === (afterEquipmentSearch ? "search_equipment" : "search_available_rooms")) args.reuse=true;
+        }
+        return Response.json(parsed??{intent:"unknown"});
+      }
+      const tool = readTool(result.data, technician, afterEquipmentSearch ? "equipment" : afterRoomSearch ? "room" : null);
+      if (tool && ["search_available_rooms", "search_equipment", "get_my_schedule"].includes(tool.name) &&
+          /\bmai\b/.test(question) && !/\b(?:hom nay|ngay kia|ngay mot|thu [2-7]|tuan|thang)\b/.test(question) && !/\d\s*\/\s*\d/.test(message)) {
+        tool.args.date = new Date(Date.parse(campusDate) + 86400000).toISOString().slice(0, 10);
+      }
+      if (tool?.name === "get_technician_tasks" && /\b(?:do dang|dang (?:lo|phu trach|dam nhan)|(?:lam|lo|xu ly|sua) do)\b/.test(question) &&
+          !/\b(?:chua nhan|cho nhan|chua ai nhan|hoan tat|hoan thanh)\b/.test(question)) {
+        tool.args.status = "active";
+      }
+      return Response.json(tool ?? { intent: "unknown" });
+    } catch {
+      return providerUnavailable();
+    }
+  }
   const previousCatalogTopic = (Object.keys(catalogTopics) as CatalogTopic[])
     .find((topic) => topic === input.previousTopic);
   const previousTopic = previousCatalogTopic ?? (["university", "labHelp"].includes(input.previousTopic)
@@ -306,22 +391,25 @@ Deno.serve(async (request) => {
       /^(?:alo|cai kia|(?:check|kiem tra|tra cuu|xem)(?: (?:gium|giup|ho|cho minh|giup minh|nhe))*)$/.test(question)) {
     return Response.json({ intent: "clarify", wording: "Mình chưa rõ ý bạn. Bạn nói thêm một chút nhé." });
   }
-  const asksCampusThree = /^(?:cho (?:minh|toi) )?(?:dia chi co so 3 (?:cua )?(?:truong )?uth|(?:truong )?uth co so 3 (?:o dau|dia chi o dau)|co so 3 (?:cua )?(?:truong )?uth o dau)$/.test(question);
+  const asksCampusThree = /^(?:cho (?:minh|toi) )?(?:dia chi co so 3 (?:cua )?(?:truong )?uth|(?:truong )?uth co so 3 (?:o dau|dia chi o dau)|co so 3 (?:cua )?(?:truong )?uth o dau)$/.test(question) ||
+    /^(?:(?:truong )?uth )?(?:co so|cs) ?3(?: (?:cua )?(?:truong )?uth)? (?:nam )?(?:(?:tren|o) )?duong (?:gi|nao)(?: vay| a| the)?$/.test(question);
   const asksAuditorium = /^giang duong (?:o do|o co so 3) (?:duoc dat theo ten ai|mang ten ai)(?: co so 3 to ky cua uth)?$/.test(question) &&
     /\bco so 3\b/.test(question);
   const directCatalogCount = /^(?:truong )?uth co bao nhieu nganh(?: dao tao)?(?: dai hoc chinh quy)?(?: (?:khoa|nam) 20\d{2})?$/.test(question);
   const directAiCatalog = /^(?:(?:minh|toi|em) )?(?:thich|quan tam den|muon hoc) (?:ai|tri tue nhan tao)(?: thi)? (?:o|tai) (?:truong )?uth co (?:nhung )?(?:nganh|chuyen nganh|huong)(?: (?:hoac|va) (?:nganh|chuyen nganh|huong))? (?:nao|gi)(?: (?:khoa|nam) 20\d{2})?(?: vay|nhe)?$/.test(question) ||
+    (/\buth\b/.test(question) && /\b(?:huong|nganh) (?:nao|gi)\b/.test(question) &&
+      /\b(?:hoc|nghien cuu|theo duoi) (?:ve )?(?:ai|tri tue nhan tao)\b/.test(question) &&
+      !/\b(?:thac si|tien si|sau dai hoc|diem|hoc phi|mon hoc|cntt|cong nghe thong tin)\b/.test(question)) ||
     /^(?:truong )?uth co (?:nhung )?(?:nganh|chuyen nganh|huong)(?: (?:nao|gi))? (?:ve|lien quan (?:den|toi)) (?:ai|tri tue nhan tao)(?: (?:nao|gi))?(?: (?:khoa|nam) 20\d{2})?$/.test(question);
   const bareList = /^(?:(?:ban co the|hay|ban|minh muon|cho minh) )?(?:liet ke|xem danh sach|ke ten)(?: (?:ra|cho minh|giup minh|voi|nhe|di|het|tat ca|cac nganh|cac nganh do))*$/.test(question);
   const explicitList = /\b(?:liet ke|danh sach|ke ten) (?:tat ca )?(?:cac )?nganh(?: dao tao)? (?:co )?(?:trong|cua|tai|o) (?:truong )?(?:uth|dai hoc giao thong(?: van tai)?(?: thanh pho ho chi minh)?)(?: (?:khoa |nam )?20\d{2})?$/.test(question);
   const directListTopic = explicitList ? "universityMajors" : bareList ? previousCatalogTopic : undefined;
   const cohortOnly = previousCatalogTopic &&
     /^(?:(?:vay )?con )?(?:(?:khoa|nam) )?20\d{2}(?: thi sao)?$/.test(question);
-  const campusDate = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
   if (!technician && /^(?:2 ?pm )?chieu nay con (?:pm|phong may) nao trong (?:k|ko|hk|khong)$/.test(question)) {
     return Response.json({ intent: "room_availability", date: campusDate, shift: "afternoon", people: null, reusePrevious: false });
   }
-  let documents = retrieveUthDocuments(message);
+  let documents = retrieveUthDocuments(asksCampusThree ? "địa chỉ cơ sở 3 UTH" : message);
   const directFact = asksOfficePhone
     ? ["contacts", "Số điện thoại Văn thư của UTH là 028 3899 1373."]
     : asksCampusThree

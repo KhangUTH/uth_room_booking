@@ -5,6 +5,7 @@ import Pagination from "../../../components/Pagination/Pagination.jsx";
 import { profileRoleLabels } from "../../../lib/adminData.js";
 import { supabase } from "../../../lib/supabase.js";
 import BookingDatePicker from "./BookingDatePicker.jsx";
+import StudentMinimumDialog from "./StudentMinimumDialog.jsx";
 import { bookingAsset, bookingSetup, bookingStatuses, bookingType, countBookings, decideBooking, displayDate, displayDateTime, displayTime, emptyPage, listBookings, pageSize, readBooking, vietnameseNumber } from "./operationsData.js";
 import { Heading, Icon, QueryError, Status } from "./OperationsUi.jsx";
 import useAdminQuery from "./useAdminQuery.js";
@@ -74,6 +75,7 @@ export default function Bookings() {
     status: Object.hasOwn(bookingStatuses, initialStatus) ? initialStatus : "", search: "", type: "", date: "", page: 1,
   }));
   const [notice, setNotice] = useState("");
+  const [editingMinimum, setEditingMinimum] = useState(false);
   const load = useCallback((signal) => listBookings(supabase, filters, signal), [filters]);
   const listing = useAdminQuery(load, 200, bookingDetailsSources);
   const summary = useAdminQuery(fetchBookingCounts);
@@ -99,7 +101,16 @@ export default function Bookings() {
   }
 
   return <>
-    <Heading title="Đăng ký lịch" description="Tra cứu và xử lý yêu cầu đặt phòng hoặc mượn thiết bị." />
+    <Heading title="Đăng ký lịch" description="Tra cứu và xử lý yêu cầu đặt phòng hoặc mượn thiết bị.">
+      <button className="pv-button" type="button" onClick={() => {
+        setNotice("");
+        setEditingMinimum(true);
+      }}>Điều kiện đặt phòng sinh viên</button>
+    </Heading>
+    {editingMinimum && <StudentMinimumDialog onClose={() => setEditingMinimum(false)} onSaved={(count) => {
+      setEditingMinimum(false);
+      setNotice(`Đã đặt số sinh viên tối thiểu là ${count} người mỗi nhóm.`);
+    }} />}
     <div className="pv-booking-summary" aria-label="Lọc theo nhóm đăng ký" aria-busy={summary.loading}>
       {[["", "Tất cả đăng ký", total, "list", "blue"], ["pending", "Chờ duyệt", pending, "clock", "amber"], ["approved", "Đã duyệt", approved, "circle-check", "green"]].map(([value, label, number, icon, tone]) =>
         <button type="button" className="pv-summary-button" key={label} aria-pressed={filters.status === value} onClick={() => updateFilters({ status: value })}>

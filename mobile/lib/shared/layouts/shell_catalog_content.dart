@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:uth_room_booking/core/realtime/foreground_realtime_refresh.dart';
 import 'package:uth_room_booking/features/booking/data/asset_catalog.dart';
+import 'package:uth_room_booking/features/booking/data/booking_store.dart';
 
 typedef CatalogState = ({AssetCatalog? catalog, bool loading, bool failed});
 
@@ -12,6 +14,28 @@ class ShellCatalogController extends Cubit<CatalogState> {
 
   final Future<AssetCatalog> Function()? load;
   Future<AssetCatalog?>? _reloading;
+  ForegroundRealtimeRefresh? _rooms;
+  bool _invalidated = false;
+
+  void watchRooms(BookingStore store) {
+    if (load == null || isClosed) return;
+    _rooms ??= store.watchChanges(
+      BookingStore.roomStatusTopic,
+      invalidate,
+      isVisible: () => !isClosed,
+    );
+  }
+
+  Future<void> invalidate() async {
+    _invalidated = true;
+    await reload();
+  }
+
+  @override
+  Future<void> close() {
+    _rooms?.dispose();
+    return super.close();
+  }
 
   Future<AssetCatalog?> reload() =>
       _reloading ??= _reloadOnce().whenComplete(() => _reloading = null);
@@ -21,12 +45,17 @@ class ShellCatalogController extends Cubit<CatalogState> {
     if (request == null || isClosed) return null;
     emit((catalog: state.catalog, loading: true, failed: false));
     try {
-      final catalog = await request();
+      AssetCatalog catalog;
+      do {
+        _invalidated = false;
+        catalog = await request();
+      } while (_invalidated && !isClosed);
       if (!isClosed) emit((catalog: catalog, loading: false, failed: false));
       return catalog;
     } catch (_) {
       if (!isClosed) {
         emit((catalog: state.catalog, loading: false, failed: true));
+        if (_invalidated) return _reloadOnce();
       }
       return null;
     }

@@ -3,8 +3,10 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:uth_room_booking/core/router/app_route.dart';
+import 'package:uth_room_booking/features/splash/widgets/splash_dot_wave_painter.dart';
 import 'package:uth_room_booking/features/splash/widgets/splash_lab_illustration.dart';
 import 'package:uth_room_booking/features/splash/widgets/splash_ring_painters.dart';
+import 'package:uth_room_booking/features/splash/widgets/splash_tile_painter.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key, this.restoreSession, this.initialPermissions});
@@ -29,7 +31,7 @@ class _SplashScreenState extends State<SplashScreen>
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 10),
-    )..repeat();
+    );
 
     // Sau 3 giây chuyển sang màn hình tiếp theo
     final pendingProfile = widget.restoreSession?.call();
@@ -45,6 +47,16 @@ class _SplashScreenState extends State<SplashScreen>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.stop();
+    } else if (!_controller.isAnimating) {
+      _controller.repeat();
+    }
+  }
+
+  @override
   void dispose() {
     _timer?.cancel();
     _controller.dispose();
@@ -56,40 +68,51 @@ class _SplashScreenState extends State<SplashScreen>
     backgroundColor: Colors.white,
     body: LayoutBuilder(
       builder: (context, viewport) {
-        const bottomArtRatio = 360 / 148;
-        final bottomArtHeight = math.min(
-          math.min(viewport.maxWidth, 720.0) / bottomArtRatio,
-          viewport.maxHeight * .29,
+        final artHeight = math.min(
+          math.min(viewport.maxWidth, 720.0) / 3,
+          viewport.maxHeight * .21,
         );
         final bottomClearance =
-            math.max(
-              0.0,
-              bottomArtHeight - MediaQuery.paddingOf(context).bottom,
-            ) +
+            math.max(0.0, artHeight - MediaQuery.paddingOf(context).bottom) +
             math.min(12.0, viewport.maxHeight * .022);
 
+        final waveSize =
+            SplashDotWavePainter.designSize *
+            math.min(
+              1.4,
+              math.min(viewport.maxWidth / 360, viewport.maxHeight / 728),
+            );
         return Stack(
           fit: StackFit.expand,
           children: [
-            const Align(
-              alignment: Alignment.topCenter,
-              child: Image(
-                image: AssetImage('assets/images/splash/splash_top.jpg'),
-                width: 720,
-                fit: BoxFit.contain,
-              ),
-            ),
-            Align(
-              alignment: Alignment.bottomCenter,
-              child: Image(
-                image: const AssetImage(
-                  'assets/images/splash/splash_bottom.jpg',
+            for (final bottom in [false, true])
+              Positioned(
+                left: 0,
+                right: 0,
+                top: bottom ? null : 0,
+                bottom: bottom ? 0 : null,
+                // Chừa khoảng trống cho vòng logo trên màn hình thấp.
+                height: bottom
+                    ? artHeight
+                    : math.min(artHeight, viewport.maxHeight * .15),
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: SplashTilePainter(_controller, bottom: bottom),
+                  ),
                 ),
-                width: bottomArtHeight * bottomArtRatio,
-                height: bottomArtHeight,
-                fit: BoxFit.contain,
               ),
-            ),
+            for (final right in [false, true])
+              Positioned(
+                left: right ? null : 0,
+                right: right ? 0 : null,
+                top: viewport.maxHeight * (446 / 728) - waveSize.height / 2,
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    size: waveSize,
+                    painter: SplashDotWavePainter(_controller, right: right),
+                  ),
+                ),
+              ),
             SafeArea(
               child: LayoutBuilder(
                 builder: (_, constraints) {
@@ -133,7 +156,7 @@ class _SplashScreenState extends State<SplashScreen>
                   );
                   return Column(
                     children: [
-                      SizedBox(height: height * .10),
+                      SizedBox(height: height * .14),
                       _logoRings(ringSize),
                       SizedBox(height: height * .03),
                       Expanded(
@@ -162,31 +185,19 @@ class _SplashScreenState extends State<SplashScreen>
     child: Stack(
       alignment: Alignment.center,
       children: [
-        // Vòng ngoài xoay thuận chiều kim đồng hồ
-        AnimatedBuilder(
-          animation: _controller,
-          builder: (_, child) => Transform.rotate(
-            angle: _controller.value * 2 * math.pi,
-            child: child,
+        for (final outer in [true, false])
+          RotationTransition(
+            turns: outer ? _controller : ReverseAnimation(_controller),
+            child: RepaintBoundary(
+              child: CustomPaint(
+                size: Size.square(ringSize),
+                isComplex: true,
+                painter: outer
+                    ? SplashOuterRingPainter()
+                    : SplashInnerRingPainter(),
+              ),
+            ),
           ),
-          child: CustomPaint(
-            size: Size(ringSize, ringSize),
-            painter: SplashOuterRingPainter(),
-          ),
-        ),
-
-        // Vòng trong xoay ngược chiều
-        AnimatedBuilder(
-          animation: _controller,
-          builder: (_, child) => Transform.rotate(
-            angle: -_controller.value * 2 * math.pi,
-            child: child,
-          ),
-          child: CustomPaint(
-            size: Size(ringSize, ringSize),
-            painter: SplashInnerRingPainter(),
-          ),
-        ),
 
         // Hình tròn nền mờ (đứng yên)
         Container(

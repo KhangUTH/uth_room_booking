@@ -10,11 +10,13 @@ class ForegroundRealtimeRefresh with WidgetsBindingObserver {
     this._topic, {
     required this._refresh,
     required this._fallbackInterval,
+    this.event = 'changed',
     this._pollWhen,
   });
 
   final SupabaseClient _client;
   final String _topic;
+  final String event;
   final Future<void> Function() _refresh;
   final Duration _fallbackInterval;
   final bool Function()? _pollWhen;
@@ -35,7 +37,7 @@ class ForegroundRealtimeRefresh with WidgetsBindingObserver {
     if (_client.auth.currentSession != null) {
       _channel = _client
           .channel(_topic, opts: const RealtimeChannelConfig(private: true))
-          .onBroadcast(event: 'changed', callback: (_) => _invalidate())
+          .onBroadcast(event: event, callback: (_) => _invalidate())
           .subscribe((status, _) {
             if (_disposed) return;
             _connected = status == RealtimeSubscribeStatus.subscribed;

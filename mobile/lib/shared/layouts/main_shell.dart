@@ -131,6 +131,7 @@ class MainShell extends StatefulWidget {
   final ProfileAvatarStorage? avatarStorage;
   final ProfileContactStore? contactStore;
   final Future<AssetCatalog> Function()? loadCatalog;
+  final ShellCatalogController? catalogController;
   final BookingStore? bookingStore;
   final NoticeStore? noticeStore;
   final TechnicianIncidentStore? technicianIncidentStore;
@@ -152,6 +153,7 @@ class MainShell extends StatefulWidget {
     this.avatarStorage,
     this.contactStore,
     this.loadCatalog,
+    this.catalogController,
     this.bookingStore,
     this.noticeStore,
     this.technicianIncidentStore,
@@ -178,24 +180,30 @@ class _MainShellState extends State<MainShell> {
   final _savedNotices = <int>{};
   ChatController? _chat;
   late final _avatar = ProfileAvatarController(widget.avatarStorage);
-  late final _assetCatalog = ShellCatalogController(
-    load: widget.loadCatalog,
-    initialCatalog: widget.loadCatalog == null
-        ? widget.initialData.catalog
-        : null,
-  );
+  late final _assetCatalog =
+      widget.catalogController ??
+      ShellCatalogController(
+        load: widget.loadCatalog,
+        initialCatalog: widget.loadCatalog == null
+            ? widget.initialData.catalog
+            : null,
+      );
 
   @override
   void initState() {
     super.initState();
-    if (!_isTechnician && widget.bookingStore != null) _refreshHomeBookings();
+    if (!_isTechnician && widget.bookingStore != null) {
+      _assetCatalog.watchRooms(widget.bookingStore!);
+      _refreshHomeBookings();
+    }
     if (_isTechnician) {
       _workController.start(
+        onAssetsChanged: () {
+          if (_assetsVisible) _assetCatalog.invalidate();
+        },
         isWorkVisible: () =>
             ModalRoute.isCurrentOf(context) == true &&
-            ((_selectedTab == _ShellTab.home &&
-                    !_assetsVisible &&
-                    !_maintenanceVisible) ||
+            ((_selectedTab == _ShellTab.home && !_maintenanceVisible) ||
                 _selectedTab == _ShellTab.work),
       );
     }
@@ -219,7 +227,7 @@ class _MainShellState extends State<MainShell> {
   void dispose() {
     _chat?.close();
     _avatar.close();
-    _assetCatalog.close();
+    if (widget.catalogController == null) _assetCatalog.close();
     if (_isTechnician) {
       _workController.close();
       _maintenance.close();
@@ -264,8 +272,10 @@ class _MainShellState extends State<MainShell> {
   bool get _assetsVisible =>
       _selectedTab == _ShellTab.home && _showTechnicianAssets;
 
-  void _setTechnicianAssets(bool value) =>
-      setState(() => _showTechnicianAssets = value);
+  void _setTechnicianAssets(bool value) {
+    if (value && _assetCatalog.state.catalog != null) _assetCatalog.reload();
+    setState(() => _showTechnicianAssets = value);
+  }
 
   void _workChanged(TechnicianWorkState work) {
     if (_workFilter == TaskFilter.urgent &&
@@ -353,7 +363,7 @@ class _MainShellState extends State<MainShell> {
       bloc: connection,
       listenWhen: (previous, current) => previous == false && current == true,
       listener: (_, _) {
-        _assetCatalog.reload();
+        _assetCatalog.invalidate();
         if (_isTechnician) {
           _workController.refresh();
         } else if (_selectedTab != _ShellTab.schedule) {
@@ -544,7 +554,7 @@ class _MainShellState extends State<MainShell> {
   }
 
   Widget _buildTechnicianHome() => TechnicianHomeContent(
-    jobs: _workController.jobs,
+    work: _workController.state,
     notices: _notices,
     catalog: _assetCatalog,
     refreshCatalog: widget.loadCatalog != null,
@@ -599,43 +609,46 @@ class _MainShellState extends State<MainShell> {
     final chat = _chat ??= _createChatController();
     final destination = await Navigator.of(context).push<Object>(
       MaterialPageRoute(
-        builder: (chatContext) => ChatScreen(
-          name: widget.name,
-          onOpenJob: _isTechnician
-              ? (job) async {
-                  await showTaskDetails(
-                    chatContext,
-                    job,
-                    _workController.taskChanged,
-                  );
-                }
-              : null,
-          onProposeEquipment: _isTechnician
-              ? () async {
-                  final catalog =
-                      _assetCatalog.state.catalog ??
-                      await _assetCatalog.reload();
-                  if (!chatContext.mounted) return;
-                  if (catalog == null || catalog.equipment.isEmpty) {
-                    ScaffoldMessenger.of(chatContext).showSnackBar(
-                      const SnackBar(
-                        content: Text('Chưa có thiết bị để đề xuất.'),
-                      ),
+        builder: (chatContext) => BlocProvider.value(
+          value: _assetCatalog,
+          child: ChatScreen(
+            name: widget.name,
+            onOpenJob: _isTechnician
+                ? (job) async {
+                    await showTaskDetails(
+                      chatContext,
+                      job,
+                      _workController.taskChanged,
                     );
-                    return;
                   }
-                  await showMaintenanceProposalDialog(
-                    chatContext,
-                    _maintenance,
-                    rooms: false,
-                    assets: catalog.equipment,
-                  );
-                }
-              : null,
-          controller: chat,
-          isTechnician: _isTechnician,
-          live: widget.connectChat != null,
-          incidentStore: _isTechnician ? null : widget.incidentStore,
+                : null,
+            onProposeEquipment: _isTechnician
+                ? () async {
+                    final catalog =
+                        _assetCatalog.state.catalog ??
+                        await _assetCatalog.reload();
+                    if (!chatContext.mounted) return;
+                    if (catalog == null || catalog.equipment.isEmpty) {
+                      ScaffoldMessenger.of(chatContext).showSnackBar(
+                        const SnackBar(
+                          content: Text('Chưa có thiết bị để đề xuất.'),
+                        ),
+                      );
+                      return;
+                    }
+                    await showMaintenanceProposalDialog(
+                      chatContext,
+                      _maintenance,
+                      rooms: false,
+                      assets: catalog.equipment,
+                    );
+                  }
+                : null,
+            controller: chat,
+            isTechnician: _isTechnician,
+            live: widget.connectChat != null,
+            incidentStore: _isTechnician ? null : widget.incidentStore,
+          ),
         ),
       ),
     );
@@ -692,7 +705,11 @@ class _MainShellState extends State<MainShell> {
     final catalogLoader = widget.loadCatalog;
     final withCampus = UthCampusChatRepository(
       !_isTechnician && _bookings.store != null && catalogLoader != null
-          ? AvailabilityChatRepository(effectiveLocal, _bookings, catalogLoader)
+          ? AvailabilityChatRepository(effectiveLocal, _bookings, () async {
+              final catalog = await _assetCatalog.reload();
+              if (catalog == null) throw StateError('Catalog unavailable');
+              return catalog;
+            })
           : effectiveLocal,
     );
     final withHelp = LabHelpChatRepository(
@@ -717,6 +734,7 @@ class _MainShellState extends State<MainShell> {
 
   Widget _buildSchedule(AssetCatalog? catalog, {Widget? catalogUnavailable}) =>
       ScheduleView(
+        catalogController: _assetCatalog,
         bookings: _bookings,
         noticeAccountId: widget.id,
         createLocalGroupSession: widget.bookingStore == null

@@ -10,6 +10,7 @@ import 'package:uth_room_booking/features/ai_chat/widgets/chat_report_status_car
 import 'package:uth_room_booking/features/ai_chat/widgets/chat_surface.dart';
 import 'package:uth_room_booking/features/ai_chat/widgets/chat_welcome.dart';
 import 'package:uth_room_booking/features/technician/models/technician_task.dart';
+import 'package:uth_room_booking/features/booking/widgets/booking_history_card.dart';
 import 'package:uth_room_booking/features/technician/widgets/task_details.dart';
 import 'package:uth_room_booking/theme/app_colors.dart';
 
@@ -222,6 +223,11 @@ class ChatTurn extends StatelessWidget {
                   ],
                 ),
               ),
+            if (reply.type != ChatReplyType.schedule &&
+                reply.scheduleDay != null &&
+                reply.roomSearch != null)
+              for (final booking in reply.bookings)
+                BookingHistoryCard(booking: booking),
             if (reply.reportStatus case final report?)
               Padding(
                 padding: const EdgeInsetsDirectional.only(start: 32),

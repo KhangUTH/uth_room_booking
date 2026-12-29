@@ -18,7 +18,9 @@ import 'package:uth_room_booking/features/auth/models/user_role.dart';
 import 'package:uth_room_booking/features/auth/presentation/login_page.dart';
 import 'package:uth_room_booking/features/auth/widgets/technician_login_sheet.dart';
 import 'package:uth_room_booking/features/splash/presentation/splash_screen.dart';
+import 'package:uth_room_booking/features/splash/widgets/splash_dot_wave_painter.dart';
 import 'package:uth_room_booking/features/splash/widgets/splash_lab_painter.dart';
+import 'package:uth_room_booking/features/splash/widgets/splash_tile_painter.dart';
 import 'package:uth_room_booking/features/technician/widgets/technician_task_card.dart';
 import 'package:uth_room_booking/main.dart';
 import 'package:uth_room_booking/shared/layouts/main_shell.dart';
@@ -412,7 +414,23 @@ void main() {
         await tester.binding.setSurfaceSize(size);
         await tester.pumpWidget(screen);
         final logo = tester.getRect(artwork('logo.jpg'));
-        final bottomArt = tester.getRect(artwork('splash_bottom.jpg'));
+        final tiles = find.byWidgetPredicate(
+          (w) => w is CustomPaint && w.painter is SplashTilePainter,
+        );
+        expect(tiles, findsNWidgets(2));
+        final waves = find.byWidgetPredicate(
+          (w) => w is CustomPaint && w.painter is SplashDotWavePainter,
+        );
+        expect(waves, findsNWidgets(2));
+        final left = tester.getRect(waves.first);
+        final right = tester.getRect(waves.last);
+        expect(left.left, 0);
+        expect(right.right, closeTo(size.width, .01));
+        expect(left.center.dy, closeTo(size.height * 446 / 728, .01));
+        expect(right.center.dy, left.center.dy);
+        final bottomArt = tester.getRect(tiles.last);
+        expect(bottomArt.bottom, closeTo(size.height, .01));
+        expect(tester.getRect(tiles.first).top, 0);
         final labArtwork = find.byKey(const ValueKey('splash-lab-artwork'));
         final lab = tester.getRect(labArtwork);
         final bounds = Offset.zero & size;
@@ -428,6 +446,63 @@ void main() {
         await tester.pump(const Duration(milliseconds: 200));
         expect(tester.getRect(labArtwork), lab);
       }
+      await unmountApp(tester);
+    });
+
+    testWidgets('thanh và sóng chấm Splash dừng khi giảm chuyển động', (
+      tester,
+    ) async {
+      Future<void> show(bool reduced) => tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(disableAnimations: reduced),
+            child: const SplashScreen(),
+          ),
+        ),
+      );
+      await show(false);
+      final tiles = tester
+          .widgetList<CustomPaint>(find.byType(CustomPaint))
+          .map((w) => w.painter)
+          .whereType<SplashTilePainter>()
+          .toList();
+      final motion = tiles.first.motion;
+      final waves = tester
+          .widgetList<CustomPaint>(find.byType(CustomPaint))
+          .map((w) => w.painter)
+          .whereType<SplashDotWavePainter>();
+      for (final wave in waves) {
+        expect(wave.motion, same(motion));
+        expect(
+          (Canvas canvas) =>
+              wave.paint(canvas, SplashDotWavePainter.designSize),
+          paintsExactlyCountTimes(#drawCircle, 15),
+        );
+      }
+      for (final painter in tiles) {
+        expect(
+          (Canvas canvas) => painter.paint(canvas, const Size(360, 120)),
+          paints
+            ..rect(
+              rect: const Rect.fromLTWH(-31, -5, 62, 10),
+              style: PaintingStyle.fill,
+            )
+            ..rect(
+              rect: const Rect.fromLTWH(-24, -4.5, 48, 9),
+              style: PaintingStyle.stroke,
+            ),
+        );
+      }
+      expect(tiles.last.motion, same(motion));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(motion.value, greaterThan(0));
+      await show(true);
+      expect(motion.isAnimating, isFalse);
+      final stopped = motion.value;
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(motion.value, stopped);
+      await show(false);
+      expect(motion.isAnimating, isTrue);
       await unmountApp(tester);
     });
 
@@ -598,11 +673,11 @@ void main() {
       }
 
       await type('a', 1);
-      expect(rendered(), '*');
-      await type('*t', 2);
-      expect(rendered(), '**');
-      await type('***', 3);
-      expect(rendered(), '***');
+      expect(rendered(), '•');
+      await type('•t', 2);
+      expect(rendered(), '••');
+      await type('••*', 3);
+      expect(rendered(), '•••');
       await tester.tap(find.byTooltip('Hiện mật khẩu'));
       await tester.pump();
       expect(rendered(), 'at*');
@@ -610,10 +685,10 @@ void main() {
       expect(rendered(), 'at*7');
       await tester.tap(find.byTooltip('Ẩn mật khẩu'));
       await tester.pump();
-      expect(rendered(), '****');
-      await type('****', 2);
-      await type('***', 1);
-      await type('*X**', 2);
+      expect(rendered(), '••••');
+      await type('••••', 2);
+      await type('•••', 1);
+      await type('•X••', 2);
       await tester.tap(find.byTooltip('Hiện mật khẩu'));
       await tester.pump();
       expect(rendered(), 'aX*7');
@@ -621,13 +696,13 @@ void main() {
       await tester.pump();
       tester.testTextInput.updateEditingValue(
         const TextEditingValue(
-          text: '****',
+          text: '••••',
           selection: TextSelection(baseOffset: 1, extentOffset: 3),
         ),
       );
       await tester.pump();
-      await type('*p*q*', 4);
-      expect(rendered(), '*****');
+      await type('•p*q•', 4);
+      expect(rendered(), '•••••');
       await tester.tap(find.byTooltip('Hiện mật khẩu'));
       await tester.pump();
       expect(rendered(), 'ap*q7');

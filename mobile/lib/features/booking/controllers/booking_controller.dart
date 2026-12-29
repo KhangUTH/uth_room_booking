@@ -45,6 +45,7 @@ class BookingController extends Cubit<BookingState> {
   Timer? _statusTimer;
   List<_BookingEntry> get _bookings => state.entries;
   int _historyRequest = 0;
+  Future<GroupBookingSettings>? _settingsRequest;
   bool get hasHistory => state.hasHistory;
   bool get liveGroups =>
       role == UserRole.student && store?.studentGroups == true;
@@ -71,9 +72,17 @@ class BookingController extends Cubit<BookingState> {
     return (id: id, booking: _effectiveBooking(entry), details: details);
   }
 
-  Future<int> minimumForGroup() async {
-    if (liveGroups) _setSettings(await store!.groupSettings());
-    return groupSettings.minimumStudents;
+  Future<int> minimumForGroup({bool forceRefresh = false}) async {
+    if (!liveGroups) return groupSettings.minimumStudents;
+    if (forceRefresh) _settingsRequest = null;
+    final request = _settingsRequest ??= store!.groupSettings();
+    try {
+      final settings = await request;
+      if (_settingsRequest == request) _setSettings(settings);
+      return groupSettings.minimumStudents;
+    } finally {
+      if (_settingsRequest == request) _settingsRequest = null;
+    }
   }
 
   bool canBorrow(StudentGroup group) =>
@@ -86,8 +95,17 @@ class BookingController extends Cubit<BookingState> {
   Future<String> startStudentGroup(
     BookingSlot slot,
     BookingAsset asset,
-    int count,
-  ) async {
+    int count, {
+    bool Function()? canSubmit,
+  }) async {
+    final minimum = await minimumForGroup(forceRefresh: true);
+    if (isClosed) throw StateError('Booking session closed');
+    if (asset.roomUnderMaintenance || canSubmit?.call() == false) {
+      throw StateError('Room unavailable');
+    }
+    if (count < minimum || count > asset.capacity) {
+      throw RangeError.range(count, minimum, asset.capacity, 'studentCount');
+    }
     final group = await store!.createStudentGroup(slot, asset, count);
     if (!isClosed) {
       _historyRequest++;
@@ -218,18 +236,17 @@ class BookingController extends Cubit<BookingState> {
             entries: await source.history(),
             details: const <String, BookingDetails>{},
           );
-    var settings = state.settings;
     if (liveGroups) {
       try {
-        settings = await source.groupSettings();
+        await minimumForGroup();
       } catch (_) {}
     }
-    if (request != _historyRequest) return;
+    if (isClosed || request != _historyRequest) return;
     emit((
       entries: List.unmodifiable(snapshot.entries),
       hasHistory: true,
       details: snapshot.details,
-      settings: settings,
+      settings: state.settings,
     ));
   }
 
@@ -404,12 +421,16 @@ class BookingController extends Cubit<BookingState> {
     required CourseSection? section,
     required int? studentCount,
   }) async {
+    if (asset.roomUnderMaintenance) {
+      return false;
+    }
     final source = store;
     if (source == null) {
       return register(slot, asset, section, studentCount: studentCount);
     }
     if (liveGroups && asset.capacity > 0) {
-      await startStudentGroup(slot, asset, studentCount!);
+      if (studentCount == null) return false;
+      await startStudentGroup(slot, asset, studentCount);
       return true;
     }
     await source.create(
@@ -500,6 +521,9 @@ class BookingController extends Cubit<BookingState> {
   );
 
   SlotStatus statusFor(DateTime date, BookingAsset asset, int index) {
+    if (asset.capacity > 0 && asset.slots[index] == SlotStatus.maintenance) {
+      return SlotStatus.maintenance;
+    }
     final slot = (date: date, asset: asset.bookingKey, index: index);
     if (_bookings.any(
       (entry) =>
@@ -604,7 +628,7 @@ class BookingController extends Cubit<BookingState> {
       if (hasStudentRoomBooking(slot.date, slot.index)) return false;
       if (role == UserRole.student &&
           (studentCount == null ||
-              studentCount < minimumStudentCount ||
+              studentCount < groupSettings.minimumStudents ||
               studentCount > asset.capacity)) {
         return false;
       }

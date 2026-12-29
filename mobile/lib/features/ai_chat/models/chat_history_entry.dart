@@ -38,6 +38,11 @@ abstract final class ChatHistoryEntry {
           if (message.previousTopic case final topic?) 'topic': topic.name,
           if (message.previousRoomSearch case final search?)
             'search': _searchJson(search),
+          if (message.recentSearch case final search?
+              when message.previousRoomSearch == null)
+            'recentSearch': _searchJson(search),
+          if (message.memoryKinds.isNotEmpty)
+            'memoryKinds': message.memoryKinds,
           if (message.previousSchedule case final schedule?)
             'schedule': _replyJson(schedule, includeText: false),
           'reports': message.previousReportNumbers,
@@ -60,6 +65,23 @@ abstract final class ChatHistoryEntry {
         previousTopic: context == null
             ? previousTurn?.followUpTopic
             : ChatTopic.values.asNameMap()[context['topic']],
+        recentSearch: _searchFromJson(context?['recentSearch']),
+        memoryKinds: [
+          if (context?['memoryKinds'] case final List kinds)
+            ...kinds
+                .whereType<String>()
+                .where(
+                  const {
+                    'room',
+                    'equipment',
+                    'jobs',
+                    'reports',
+                    'schedule',
+                  }.contains,
+                )
+                .take(4),
+        ],
+        previousAssets: previousTurn?.reply?.availableAssets ?? const [],
         previousRoomSearch: context == null
             ? previousTurn?.followUpRoomSearch
             : _searchFromJson(context['search']),
@@ -201,6 +223,7 @@ abstract final class ChatHistoryEntry {
   static Map<String, Object?> _searchJson(AvailabilitySearch search) => {
     'date': search.date?.toIso8601String(),
     'shift': search.shift?.name,
+    if (search.shiftIndices.isNotEmpty) 'shiftIndices': search.shiftIndices,
     'people': search.people,
     'courseCode': ?search.courseCode,
     'isEquipment': search.isEquipment,
@@ -212,6 +235,10 @@ abstract final class ChatHistoryEntry {
     if (value is! Map<String, dynamic>) return null;
     return AvailabilitySearch(
       date: DateTime.tryParse(value['date'] as String? ?? ''),
+      shiftIndices: [
+        if (value['shiftIndices'] case final List indices)
+          ...indices.whereType<int>().where((i) => i >= 0 && i < 4).toSet(),
+      ],
       shift: RoomSearchShift.values.asNameMap()[value['shift']],
       people: value['people'] as int?,
       courseCode: value['courseCode'] as String?,
