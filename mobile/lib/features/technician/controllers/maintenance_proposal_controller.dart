@@ -1,33 +1,20 @@
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uth_room_booking/features/technician/data/maintenance_proposal_store.dart';
+import 'package:uth_room_booking/features/technician/models/maintenance_proposal.dart';
 
-import '../../booking/data/sample_booking_data.dart';
-import '../data/maintenance_proposal_store.dart';
-import '../models/maintenance_proposal.dart';
-
-class MaintenanceProposalController {
-  MaintenanceProposalController({SupabaseClient? client})
-    : _store = client == null ? null : MaintenanceProposalStore(client),
-      _proposals = client == null
-          ? [
-              MaintenanceProposal(
-                asset: sampleBookingRooms[1],
-                reason: 'Kiểm tra định kỳ máy trạm.',
-                status: MaintenanceStatus.approved,
-              ),
-              MaintenanceProposal(
-                asset: sampleBookingEquipment.first,
-                reason: 'Kiểm tra nguồn cấp ổ điện.',
-                status: MaintenanceStatus.rejected,
-              ),
-            ]
-          : [];
+class MaintenanceProposalController extends Cubit<List<MaintenanceProposal>> {
+  MaintenanceProposalController({
+    SupabaseClient? client,
+    List<MaintenanceProposal> initialProposals = const [],
+  }) : _store = client == null ? null : MaintenanceProposalStore(client),
+       super(List.unmodifiable(initialProposals));
 
   final MaintenanceProposalStore? _store;
-  final List<MaintenanceProposal> _proposals;
   int _revision = 0;
 
   bool get isLive => _store != null;
-  List<MaintenanceProposal> get proposals => List.unmodifiable(_proposals);
+  List<MaintenanceProposal> get proposals => state;
 
   Future<MaintenanceProposal?> proposalById(String id) async =>
       _store?.byId(id);
@@ -37,22 +24,22 @@ class MaintenanceProposalController {
     if (store == null) return;
     final revision = ++_revision;
     final rows = await store.list();
-    if (revision != _revision) return;
-    _proposals
-      ..clear()
-      ..addAll(rows);
+    if (isClosed || revision != _revision) return;
+    emit(List.unmodifiable(rows));
   }
 
   Future<void> submit(MaintenanceProposal proposal) async {
     final store = _store;
     if (store == null) {
-      _proposals.insert(0, proposal);
+      emit(List.unmodifiable([proposal, ...state]));
       return;
     }
     final saved = await store.submit(proposal);
+    if (isClosed) return;
     _revision++;
-    _proposals.removeWhere((item) => item.id == saved.id);
-    _proposals.insert(0, saved);
+    emit(
+      List.unmodifiable([saved, ...state.where((item) => item.id != saved.id)]),
+    );
   }
 
   Future<void> cancel(MaintenanceProposal proposal) async {
@@ -61,17 +48,22 @@ class MaintenanceProposalController {
     final id = proposal.id;
     if (store != null && id != null) {
       final cancelled = await store.cancel(id);
+      if (isClosed) return;
       _revision++;
-      final index = _proposals.indexWhere((item) => item.id == id);
-      if (index != -1) _proposals[index] = cancelled;
+      emit(
+        List.unmodifiable([
+          for (final item in state) item.id == id ? cancelled : item,
+        ]),
+      );
       return;
     }
-    final index = _proposals.indexOf(proposal);
+    final index = state.indexOf(proposal);
     if (index == -1) return;
-    _proposals[index] = MaintenanceProposal(
+    final cancelled = MaintenanceProposal(
       asset: proposal.asset,
       reason: proposal.reason,
       status: MaintenanceStatus.cancelled,
     );
+    emit(List.unmodifiable([...state]..[index] = cancelled));
   }
 }

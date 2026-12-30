@@ -2,18 +2,54 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uth_room_booking/core/platform/app_permissions.dart';
+import 'package:uth_room_booking/core/realtime/foreground_realtime_refresh.dart';
+import 'package:uth_room_booking/features/booking/data/booking_store.dart';
+import 'package:uth_room_booking/features/booking/models/booking.dart';
+import 'package:uth_room_booking/features/notifications/models/app_notice.dart';
 
-import '../../../core/platform/app_permissions.dart';
-import '../models/app_notice.dart';
+typedef NoticeInboxState = ({
+  List<AppNotice> notices,
+  Set<int> read,
+  Set<int> saved,
+  bool loading,
+  bool loadFailed,
+  bool pushEnabled,
+  bool pushSaving,
+});
 
-class NoticeStore extends ChangeNotifier {
-  NoticeStore(this._client, {this.pushPreferenceKey});
+class NoticeStore extends Cubit<NoticeInboxState> {
+  NoticeStore(this._client, {this.pushPreferenceKey, this.preferences})
+    : super((
+        notices: const [],
+        read: const {},
+        saved: const {},
+        loading: true,
+        loadFailed: false,
+        pushEnabled: false,
+        pushSaving: false,
+      ));
+
+  void _publish() => emit((
+    notices: List.unmodifiable(notices),
+    read: Set.unmodifiable(read),
+    saved: Set.unmodifiable(saved),
+    loading: loading,
+    loadFailed: loadFailed,
+    pushEnabled: _pushEnabled,
+    pushSaving: _pushSaving,
+  ));
 
   final SupabaseClient _client;
   final String? pushPreferenceKey;
+  final SharedPreferencesAsync? preferences;
   Future<void>? _restoringPush;
+  AppLifecycleListener? _pushLifecycle;
+  static const groupExpiryReminderTitle = 'Mã mời nhóm sắp hết hạn';
+
   static bool get supportsPush =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
   static String pushKey(String role, String account) =>
@@ -24,78 +60,139 @@ class NoticeStore extends ChangeNotifier {
   final _incidentReportIds = <int, String>{};
   final _proposalIds = <int, String>{};
   List<AppNotice> notices = [];
-  Timer? _timer;
+  ForegroundRealtimeRefresh? _realtime;
   Future<void>? _refreshing;
-  bool _disposed = false;
   bool loading = true;
   bool loadFailed = false;
   int _revision = 0;
   bool _pushEnabled = false;
+  bool _pushSaving = false;
+  bool? _pushRegistered;
   int? _latestNoticeId;
   List<Map<String, dynamic>>? _lastRows;
-  final _pollBackoff = Stopwatch();
 
   void start() {
-    _restoringPush = _restorePush();
+    if (supportsPush && pushPreferenceKey != null) {
+      _pushLifecycle ??= AppLifecycleListener(
+        onResume: () => unawaited(syncPushPreference()),
+      );
+      unawaited(syncPushPreference());
+    }
     unawaited(refresh());
-    _timer = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
-          (!_pollBackoff.isRunning ||
-              _pollBackoff.elapsed >= const Duration(seconds: 15))) {
-        unawaited(refresh());
-      }
-    });
+    _realtime ??= ForegroundRealtimeRefresh(
+      _client,
+      'uth-mobile-notices:${_client.auth.currentUser?.id}',
+      fallbackInterval: const Duration(seconds: 15),
+      refresh: () async {
+        await _refreshing;
+        if (!isClosed) await refresh();
+      },
+    )..start();
+  }
+
+  Future<void> syncPushPreference() {
+    if (!supportsPush || pushPreferenceKey == null || isClosed) {
+      return Future.value();
+    }
+    if (_pushSaving) return _restoringPush ?? Future.value();
+    return _restoringPush ??= _restorePush().whenComplete(
+      () => _restoringPush = null,
+    );
   }
 
   Future<void> _restorePush() async {
-    final key = pushPreferenceKey;
-    if (!supportsPush || key == null) return;
+    _pushSaving = true;
+    _publish();
     try {
-      if (await SharedPreferencesAsync().getBool(key) == true && !_disposed) {
-        await _registerPush();
+      final storage = preferences ?? SharedPreferencesAsync();
+      final key = pushPreferenceKey!;
+      final preference = await storage.getBool(key);
+      final permissions = await AppPermissions.readStatuses();
+      if (isClosed) return;
+      final granted = permissions['notifications'] == 'granted';
+      _pushEnabled = granted && preference != false;
+      _publish();
+      if (_pushEnabled) {
+        // A granted permission opts in by default unless the user chose Off.
+        if (preference == null) await storage.setBool(key, true);
+        if (_pushRegistered != true) await _registerPushToken();
+      } else if (_pushRegistered != false) {
+        await _unregisterPushToken();
       }
     } catch (_) {
-      // The inbox remains available when Android or FCM is unavailable.
+      // The selected preference is reflected locally; retry token registration
+      // when the app resumes or the inbox reconnects.
+    } finally {
+      _pushSaving = false;
+      if (!isClosed) _publish();
     }
   }
 
-  Future<bool> _registerPush() async {
-    final permissions = await AppPermissions.readStatuses();
-    if (permissions['notifications'] != 'granted') return false;
+  Future<bool> _registerPushToken() async {
     final token = await AppPermissions.androidPushToken().timeout(
       const Duration(seconds: 10),
     );
-    if (_disposed || token == null || token.isEmpty) return false;
+    if (isClosed || token == null || token.isEmpty) return false;
     await _client
         .rpc<void>(
           'set_mobile_notification_token',
           params: {'device_token': token},
         )
         .timeout(const Duration(seconds: 10));
-    if (!_disposed) _pushEnabled = true;
+    if (isClosed) return false;
+    _pushRegistered = true;
     return true;
   }
 
   Future<bool> setPushEnabled(bool enabled) async {
     await _restoringPush;
-    if (!supportsPush || _disposed) return false;
-    if (enabled) return _registerPush();
-    await unregisterPush();
-    return true;
+    if (!supportsPush || isClosed || _pushSaving) return false;
+    final previous = _pushEnabled;
+    _pushSaving = true;
+    _publish();
+    var applied = false;
+    try {
+      if (enabled) {
+        final permissions = await AppPermissions.readStatuses();
+        if (permissions['notifications'] != 'granted' || isClosed) return false;
+      }
+      if (pushPreferenceKey case final key?) {
+        await (preferences ?? SharedPreferencesAsync()).setBool(key, enabled);
+      }
+      applied = true;
+      _pushEnabled = enabled;
+      if (!isClosed) _publish();
+      if (enabled) {
+        await _registerPushToken();
+      } else {
+        await _unregisterPushToken();
+      }
+      return true;
+    } finally {
+      _pushEnabled = applied ? enabled : previous;
+      _pushSaving = false;
+      if (!isClosed) _publish();
+    }
+  }
+
+  Future<void> _unregisterPushToken() async {
+    if (_client.auth.currentSession != null) {
+      await _client
+          .rpc<void>(
+            'set_mobile_notification_token',
+            params: {'device_token': null},
+          )
+          .timeout(const Duration(seconds: 5));
+    }
+    _pushRegistered = false;
   }
 
   Future<void> unregisterPush() async {
     if (!supportsPush) return;
     await _restoringPush;
     _pushEnabled = false;
-    final session = _client.auth.currentSession;
-    if (session == null) return;
-    await _client
-        .rpc<void>(
-          'set_mobile_notification_token',
-          params: {'device_token': null},
-        )
-        .timeout(const Duration(seconds: 5));
+    if (!isClosed) _publish();
+    await _unregisterPushToken();
   }
 
   String? bookingId(int noticeId) => _bookingIds[noticeId];
@@ -121,10 +218,7 @@ class NoticeStore extends ChangeNotifier {
           )
           .order('id', ascending: false)
           .timeout(const Duration(seconds: 10));
-      if (_disposed || revision != _revision) return;
-      _pollBackoff
-        ..stop()
-        ..reset();
+      if (isClosed || revision != _revision) return;
       loadFailed = false;
       final previousRows = _lastRows;
       if (previousRows != null &&
@@ -138,7 +232,9 @@ class NoticeStore extends ChangeNotifier {
         for (final row in rows)
           (
             id: row['id'] as int,
-            icon: Icons.event_note_outlined,
+            icon: row['title'] == groupExpiryReminderTitle
+                ? Icons.timer_outlined
+                : Icons.event_note_outlined,
             title: row['title'] as String,
             message: row['message'] as String,
             metadata: _formatDate(row['created_at'] as String),
@@ -175,27 +271,49 @@ class NoticeStore extends ChangeNotifier {
           WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
         for (final notice in notices.reversed) {
           if (notice.id <= previousId || read.contains(notice.id)) continue;
-          unawaited(
-            AppPermissions.showForegroundNotification(
-              id: notice.id,
-              title: notice.title,
-              body: notice.message,
-            ),
-          );
+          unawaited(_showForegroundNotice(notice));
         }
       }
     } catch (_) {
-      if (_disposed || revision != _revision) return;
+      if (isClosed || revision != _revision) return;
       loadFailed = true;
-      _pollBackoff
-        ..reset()
-        ..start();
     } finally {
-      if (!_disposed) {
+      if (!isClosed) {
         loading = false;
-        if (changed || wasLoading || loadFailed != hadFailed) notifyListeners();
+        if (changed || wasLoading || loadFailed != hadFailed) _publish();
+        if (!loadFailed && _pushRegistered != _pushEnabled && !_pushSaving) {
+          unawaited(syncPushPreference());
+        }
       }
     }
+  }
+
+  Future<void> _showForegroundNotice(AppNotice notice) async {
+    if (notice.title == groupExpiryReminderTitle) {
+      final id = bookingId(notice.id);
+      if (id == null) return;
+      try {
+        final booking = await BookingStore(
+          _client,
+          studentGroups: true,
+        ).bookingById(id);
+        if (booking?.status != BookingStatus.collectingMembers) return;
+      } catch (_) {
+        // A stale reminder must not be presented as a current deadline.
+        return;
+      }
+    }
+    if (isClosed ||
+        !_pushEnabled ||
+        read.contains(notice.id) ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      return;
+    }
+    await AppPermissions.showForegroundNotification(
+      id: notice.id,
+      title: notice.title,
+      body: notice.message,
+    );
   }
 
   String _formatDate(String timestamp) {
@@ -222,7 +340,7 @@ class NoticeStore extends ChangeNotifier {
           params: {'notice_ids': ids.toList()},
         )
         .timeout(const Duration(seconds: 10));
-    if (_disposed) return;
+    if (isClosed) return;
     _revision++;
     _lastRows = null;
     notices = notices.where((notice) => !ids.contains(notice.id)).toList();
@@ -231,7 +349,7 @@ class NoticeStore extends ChangeNotifier {
     _bookingIds.removeWhere((id, _) => ids.contains(id));
     _incidentReportIds.removeWhere((id, _) => ids.contains(id));
     _proposalIds.removeWhere((id, _) => ids.contains(id));
-    notifyListeners();
+    _publish();
   }
 
   Future<void> _update(int id, String field, bool value, Set<int> flags) async {
@@ -242,7 +360,7 @@ class NoticeStore extends ChangeNotifier {
         .select('id')
         .single()
         .timeout(const Duration(seconds: 10));
-    if (_disposed) return;
+    if (isClosed) return;
     _revision++;
     _lastRows = null;
     if (value) {
@@ -250,13 +368,13 @@ class NoticeStore extends ChangeNotifier {
     } else {
       flags.remove(id);
     }
-    notifyListeners();
+    _publish();
   }
 
   @override
-  void dispose() {
-    _disposed = true;
-    _timer?.cancel();
-    super.dispose();
+  Future<void> close() {
+    _pushLifecycle?.dispose();
+    _realtime?.dispose();
+    return super.close();
   }
 }

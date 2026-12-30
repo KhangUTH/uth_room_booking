@@ -1,8 +1,13 @@
-import 'login_password_options.dart';
+import 'package:uth_room_booking/features/auth/widgets/password_field.dart';
+import 'package:uth_room_booking/features/auth/widgets/login_password_options.dart';
 
 import "package:flutter/material.dart";
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:uth_room_booking/core/router/app_route.dart';
+import 'package:uth_room_booking/features/auth/controllers/login_bloc.dart';
+import 'package:uth_room_booking/features/auth/models/user_role.dart';
+import 'package:uth_room_booking/shared/widgets/animated_status_label.dart';
+
 import "package:uth_room_booking/theme/app_colors.dart";
 
 Future<HomeRouteArgs?> showTechnicianLoginSheet(
@@ -47,55 +52,45 @@ class _TechnicianLoginSheetState extends State<TechnicianLoginSheet> {
   final _idCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
 
-  bool _obscure = true;
-  bool _submitting = false;
+  late final _login = LoginBloc(
+    (id, password, _, keepSignedIn) =>
+        widget.authenticate(id, password, keepSignedIn),
+    initialRole: UserRole.technician,
+  );
+  bool get _submitting => _login.state.submitting;
   bool _keepSignedIn = false;
-  String? _error;
+  String? get _error => _login.state.error;
 
   @override
   void dispose() {
+    _login.close();
     _idCtrl.dispose();
     _passCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _submit() async {
+  void _submit() {
     if (_submitting ||
         ModalRoute.of(context)?.isCurrent == false ||
         !_formKey.currentState!.validate()) {
       return;
     }
     FocusScope.of(context).unfocus();
-    setState(() {
-      _submitting = true;
-      _error = null;
-    });
-    try {
-      final profile = await widget.authenticate(
-        _idCtrl.text.trim(),
-        _passCtrl.text,
-        _keepSignedIn,
-      );
-      if (mounted) Navigator.pop(context, profile);
-    } on AuthException catch (error) {
-      if (mounted) {
-        setState(
-          () => _error = error.code == 'invalid_credentials'
-              ? 'Thông tin đăng nhập hoặc mật khẩu không đúng.'
-              : error.message,
-        );
-      }
-    } catch (_) {
-      if (mounted) {
-        setState(() => _error = 'Không thể đăng nhập. Vui lòng thử lại.');
-      }
-    } finally {
-      if (mounted) setState(() => _submitting = false);
-    }
+    _login.add(
+      LoginSubmitted(_idCtrl.text.trim(), _passCtrl.text, _keepSignedIn),
+    );
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => BlocConsumer<LoginBloc, LoginState>(
+    bloc: _login,
+    listener: (context, state) {
+      if (state.profile case final profile?) Navigator.pop(context, profile);
+    },
+    builder: (_, _) => _buildSheet(),
+  );
+
+  Widget _buildSheet() {
     // Đẩy nội dung lên khi bàn phím mở.
     final keyboard = MediaQuery.of(context).viewInsets.bottom;
 
@@ -196,25 +191,7 @@ class _TechnicianLoginSheetState extends State<TechnicianLoginSheet> {
           ),
           const SizedBox(height: 14),
           _label('Mật khẩu'),
-          TextFormField(
-            controller: _passCtrl,
-            obscureText: _obscure,
-            textInputAction: TextInputAction.done,
-            onFieldSubmitted: (_) => _submit(),
-            decoration: InputDecoration(
-              hintText: 'Nhập mật khẩu',
-              suffixIcon: IconButton(
-                icon: Icon(
-                  _obscure ? Icons.visibility_off : Icons.visibility,
-                  size: 20,
-                  color: AppColors.textMuted,
-                ),
-                onPressed: () => setState(() => _obscure = !_obscure),
-              ),
-            ),
-            validator: (v) =>
-                (v == null || v.isEmpty) ? 'Vui lòng nhập mật khẩu' : null,
-          ),
+          PasswordField(controller: _passCtrl, onSubmitted: _submit),
           LoginPasswordOptions(
             onForgotPassword: _submitting ? null : widget.onForgotPassword,
             keepSignedIn: _keepSignedIn,
@@ -233,13 +210,15 @@ class _TechnicianLoginSheetState extends State<TechnicianLoginSheet> {
             height: 50,
             child: ElevatedButton(
               onPressed: _submitting ? null : _submit,
-              child: Text(
-                _submitting ? 'Đang đăng nhập…' : 'Đăng nhập',
-                style: const TextStyle(
+              style: ElevatedButton.styleFrom(
+                textStyle: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
                 ),
               ),
+              child: _submitting
+                  ? const AnimatedStatusLabel('Đang đăng nhập')
+                  : const Text('Đăng nhập'),
             ),
           ),
         ],

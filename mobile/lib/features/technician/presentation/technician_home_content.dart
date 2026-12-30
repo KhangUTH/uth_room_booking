@@ -1,19 +1,18 @@
 import 'package:flutter/material.dart';
-
-import '../../../shared/layouts/shell_catalog_content.dart';
-import '../../booking/models/booking.dart';
-import '../../notifications/models/app_notice.dart';
-import '../controllers/maintenance_proposal_controller.dart';
-import '../models/task_filter.dart';
-import '../models/technician_task.dart';
-import 'maintenance_proposals_page.dart';
-import 'technician_assets_page.dart';
-import 'technician_dashboard.dart';
+import 'package:uth_room_booking/features/booking/models/booking.dart';
+import 'package:uth_room_booking/features/notifications/models/app_notice.dart';
+import 'package:uth_room_booking/features/technician/controllers/maintenance_proposal_controller.dart';
+import 'package:uth_room_booking/features/technician/models/task_filter.dart';
+import 'package:uth_room_booking/features/technician/controllers/technician_work_controller.dart';
+import 'package:uth_room_booking/features/technician/presentation/maintenance_proposals_page.dart';
+import 'package:uth_room_booking/features/technician/presentation/technician_assets_page.dart';
+import 'package:uth_room_booking/features/technician/presentation/technician_dashboard.dart';
+import 'package:uth_room_booking/shared/layouts/shell_catalog_content.dart';
 
 class TechnicianHomeContent extends StatelessWidget {
   const TechnicianHomeContent({
     super.key,
-    required this.jobs,
+    required this.work,
     required this.notices,
     required this.catalog,
     required this.refreshCatalog,
@@ -27,7 +26,7 @@ class TechnicianHomeContent extends StatelessWidget {
     required this.onMaintenance,
   });
 
-  final List<TechnicianTask> jobs;
+  final TechnicianWorkState work;
   final List<AppNotice>? notices;
   final ShellCatalogController catalog;
   final bool refreshCatalog;
@@ -45,7 +44,7 @@ class TechnicianHomeContent extends StatelessWidget {
     index: (showAssets ? 1 : 0) + (showMaintenance ? 1 : 0),
     children: [
       TechnicianDashboard(
-        jobs: jobs,
+        work: work,
         notices: notices,
         onWork: onWork,
         onNotifications: onNotifications,

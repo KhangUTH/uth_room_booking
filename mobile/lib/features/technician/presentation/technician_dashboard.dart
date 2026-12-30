@@ -1,15 +1,13 @@
 import 'package:flutter/material.dart';
-
-import '../../../theme/app_text_sizes.dart';
-
-import '../models/task_filter.dart';
-import '../models/technician_task.dart';
-import '../widgets/technician_panel.dart';
-import '../widgets/technician_attention_card.dart';
-import '../../notifications/data/sample_notices.dart';
-import '../../notifications/models/app_notice.dart';
-
+import 'package:uth_room_booking/features/notifications/models/app_notice.dart';
+import 'package:uth_room_booking/features/technician/controllers/technician_work_controller.dart';
+import 'package:uth_room_booking/features/technician/models/task_filter.dart';
+import 'package:uth_room_booking/features/technician/models/technician_task.dart';
+import 'package:uth_room_booking/features/technician/widgets/technician_attention_card.dart';
+import 'package:uth_room_booking/features/technician/widgets/technician_panel.dart';
+import 'package:uth_room_booking/shared/widgets/empty_state_card.dart';
 import 'package:uth_room_booking/theme/app_colors.dart';
+import 'package:uth_room_booking/theme/app_text_sizes.dart';
 
 const _pale = Color(0xFFE1F0F0);
 const _line = Color(0xFFDCE8E9);
@@ -18,7 +16,7 @@ const _muted = Color(0xFF526E74);
 class TechnicianDashboard extends StatelessWidget {
   const TechnicianDashboard({
     super.key,
-    required this.jobs,
+    required this.work,
     required this.onWork,
     required this.onNotifications,
     required this.onAssets,
@@ -26,21 +24,22 @@ class TechnicianDashboard extends StatelessWidget {
     this.notices,
   });
 
-  final List<TechnicianTask> jobs;
+  final TechnicianWorkState work;
   final ValueChanged<TaskFilter?> onWork;
   final VoidCallback onNotifications;
   final VoidCallback onAssets;
   final VoidCallback onMaintenance;
   final List<AppNotice>? notices;
 
-  int _count(TaskFilter filter) => jobs.where(filter.matches).length;
+  int _count(TaskFilter filter) => work.jobs.where(filter.matches).length;
 
   @override
   Widget build(BuildContext context) {
-    final latestNotice = notices == null
-        ? technicianNotices.last
-        : notices!.firstOrNull;
-    final attention = jobs
+    // The inbox keeps the original text even after a report is cancelled.
+    final latestNotice = notices
+        ?.where((notice) => notice.title != 'Có báo cáo sự cố mới')
+        .firstOrNull;
+    final attention = work.jobs
         .where((job) => job.status != TaskStatus.completed)
         .take(2);
     return SingleChildScrollView(
@@ -53,7 +52,7 @@ class TechnicianDashboard extends StatelessWidget {
             height: 32,
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: AppColors.appBar,
+                gradient: AppColors.appBarGradient,
                 borderRadius: BorderRadius.vertical(
                   bottom: Radius.circular(24),
                 ),
@@ -168,6 +167,18 @@ class TechnicianDashboard extends StatelessWidget {
                     ),
                   ],
                 ),
+                if (attention.isEmpty && work.loading)
+                  const LinearProgressIndicator()
+                else if (attention.isEmpty && work.loadFailure != null)
+                  TextButton(
+                    onPressed: () => onWork(null),
+                    child: const Text('Chưa tải được công việc. Thử lại'),
+                  )
+                else if (attention.isEmpty)
+                  const EmptyStateCard(
+                    title: 'Chưa có việc cần chú ý',
+                    message: 'Công việc cần tiếp nhận hoặc đang xử lý sẽ xuất hiện tại đây.',
+                  ),
                 for (final job in attention)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
@@ -180,7 +191,16 @@ class TechnicianDashboard extends StatelessWidget {
                       ),
                     ),
                   ),
-                if (latestNotice != null)
+                if (latestNotice != null) ...[
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Thông báo',
+                    style: TextStyle(
+                      fontSize: AppTextSizes.section,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
                   TechnicianPanel(
                     child: ListTile(
                       leading: CircleAvatar(
@@ -202,6 +222,13 @@ class TechnicianDashboard extends StatelessWidget {
                       onTap: onNotifications,
                     ),
                   ),
+                ] else if (notices?.isEmpty ?? true) ...[
+                  const SizedBox(height: 12),
+                  const EmptyStateCard(
+                    title: 'Chưa có thông báo',
+                    message: 'Thông báo về công việc và bảo trì sẽ xuất hiện tại đây.',
+                  ),
+                ],
               ],
             ),
           ),

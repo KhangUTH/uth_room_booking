@@ -1,15 +1,19 @@
 import 'package:flutter/material.dart';
-
-import '../../../theme/app_colors.dart';
-import '../models/incident_report.dart';
+import 'package:uth_room_booking/features/incident_report/models/incident_report.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
 const _line = Color(0xFFD6E6E7);
 const _muted = Color(0xFF526E74);
 
 class IncidentReportProgress extends StatelessWidget {
-  const IncidentReportProgress({super.key, required this.status});
+  const IncidentReportProgress({
+    super.key,
+    required this.status,
+    this.compact = false,
+  });
 
   final IncidentStatus status;
+  final bool compact;
   static const _steps = [
     IncidentStatus.pending,
     IncidentStatus.inProgress,
@@ -48,19 +52,20 @@ class IncidentReportProgress extends StatelessWidget {
                         size: 14,
                       ),
                     ),
-                    Text(
-                      step.label,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: index <= currentStep
-                            ? AppColors.primary
-                            : _muted,
-                        fontSize: 11,
-                        fontWeight: step == status
-                            ? FontWeight.w600
-                            : FontWeight.normal,
+                    if (!compact || step == status)
+                      Text(
+                        step.label,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: index <= currentStep
+                              ? AppColors.primary
+                              : _muted,
+                          fontSize: 11,
+                          fontWeight: step == status
+                              ? FontWeight.w600
+                              : FontWeight.normal,
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),

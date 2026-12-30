@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
-
-import '../../../theme/app_colors.dart';
-import '../models/maintenance_proposal.dart';
-import 'maintenance_proposal_details_sheet.dart';
-import 'task_details.dart';
-import 'technician_panel.dart';
+import 'package:uth_room_booking/features/technician/models/maintenance_proposal.dart';
+import 'package:uth_room_booking/features/technician/widgets/maintenance_proposal_details_sheet.dart';
+import 'package:uth_room_booking/features/technician/widgets/task_details.dart';
+import 'package:uth_room_booking/features/technician/widgets/technician_panel.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
 void showMaintenanceProposalDetails(
   BuildContext context,

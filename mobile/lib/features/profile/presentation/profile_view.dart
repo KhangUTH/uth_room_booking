@@ -1,18 +1,15 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
-import '../../auth/models/user_role.dart';
-import '../../notifications/data/notice_store.dart';
-import '../data/profile_contact_store.dart';
-import '../widgets/edit_profile_dialog.dart';
-import 'profile_support_page.dart';
-
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:uth_room_booking/core/router/app_route.dart';
+import 'package:uth_room_booking/features/auth/models/user_role.dart';
+import 'package:uth_room_booking/features/notifications/data/notice_store.dart';
+import 'package:uth_room_booking/features/profile/controllers/profile_cubit.dart';
+import 'package:uth_room_booking/features/profile/data/profile_contact_store.dart';
+import 'package:uth_room_booking/features/profile/presentation/profile_support_page.dart';
+import 'package:uth_room_booking/features/profile/widgets/edit_profile_dialog.dart';
+import 'package:uth_room_booking/features/profile/widgets/profile_sections.dart';
 import 'package:uth_room_booking/theme/app_colors.dart';
 
-const _pale = Color(0xFFDCEFEF);
-const _line = Color(0xFFD6E6E7);
-const _muted = Color(0xFF526E74);
 const _red = Color(0xFFCB313B);
 
 class ProfileView extends StatefulWidget {
@@ -40,91 +37,30 @@ class ProfileView extends StatefulWidget {
 }
 
 class _ProfileViewState extends State<ProfileView> {
-  bool _notifications = false;
-  bool _savingNotificationPreference = true;
-  String _email = '';
-  String _phone = '';
-  bool _phoneLoaded = false;
-  bool _updatingProfile = false;
+  late final _profile = ProfileCubit(
+    contactStore: widget.contactStore,
+    noticeStore: NoticeStore.supportsPush ? widget.noticeStore : null,
+  );
 
   @override
   void initState() {
     super.initState();
-    _loadNotificationPreference();
-    if (widget.contactStore != null) _loadPhone();
+    _profile.loadPushPreference();
+    if (widget.contactStore != null) _profile.loadPhone();
   }
 
-  String get _notificationPreferenceKey =>
-      NoticeStore.pushKey(widget.role.name, widget.id);
-
-  bool get _canSetPush =>
-      NoticeStore.supportsPush && widget.noticeStore != null;
-
-  bool get _canChangePush => _canSetPush && !_savingNotificationPreference;
-
-  Future<void> _loadNotificationPreference() async {
-    if (!_canSetPush) return;
-    try {
-      final enabled = await SharedPreferencesAsync().getBool(
-        _notificationPreferenceKey,
-      );
-      if (mounted) setState(() => _notifications = enabled ?? false);
-    } catch (_) {
-      // Leave notifications disabled when there is no readable preference.
-    } finally {
-      if (mounted) setState(() => _savingNotificationPreference = false);
-    }
+  @override
+  void dispose() {
+    _profile.close();
+    super.dispose();
   }
+
+  bool get _canChangePush =>
+      _profile.noticeStore != null && !_profile.state.push.saving;
 
   Future<void> _setNotificationPreference(bool enabled) async {
-    if (!_canChangePush || enabled == _notifications) return;
-    final previous = _notifications;
-    setState(() {
-      _notifications = enabled;
-      _savingNotificationPreference = true;
-    });
-    var applied = false;
-    try {
-      applied = await widget.noticeStore?.setPushEnabled(enabled) == true;
-      if (!applied) {
-        if (mounted) {
-          _showProfileError('Hãy cấp quyền thông báo trong cài đặt thiết bị.');
-        }
-        return;
-      }
-      await SharedPreferencesAsync().setBool(
-        _notificationPreferenceKey,
-        enabled,
-      );
-    } catch (_) {
-      if (mounted) _showProfileError('Không lưu được tùy chọn thông báo.');
-    } finally {
-      if (mounted) {
-        setState(() {
-          if (!applied) _notifications = previous;
-          _savingNotificationPreference = false;
-        });
-      }
-    }
-  }
-
-  Future<bool> _loadPhone() async {
-    final store = widget.contactStore;
-    if (store == null) return true;
-    setState(() => _updatingProfile = true);
-    try {
-      final phone = await store.loadPhone();
-      if (!mounted) return false;
-      setState(() {
-        _phone = phone;
-        _phoneLoaded = true;
-      });
-      return true;
-    } catch (_) {
-      return false;
-    } finally {
-      if (mounted) setState(() => _updatingProfile = false);
-    }
+    final error = await _profile.setPushPreference(enabled);
+    if (mounted && error != null) _showProfileError(error);
   }
 
   void _showProfileError(String message) {
@@ -139,7 +75,7 @@ class _ProfileViewState extends State<ProfileView> {
   };
 
   Future<void> _editProfile() async {
-    if (!_phoneLoaded && !await _loadPhone()) {
+    if (!_profile.state.contact.loaded && !await _profile.loadPhone()) {
       if (mounted) {
         _showProfileError('Không tải được số điện thoại. Vui lòng thử lại.');
       }
@@ -149,16 +85,13 @@ class _ProfileViewState extends State<ProfileView> {
     final store = widget.contactStore;
     final changes = await showEditProfileDialog(
       context,
-      initialEmail: widget.accountEmail ?? _email,
-      initialPhone: _phone,
+      initialEmail: widget.accountEmail ?? _profile.state.contact.email,
+      initialPhone: _profile.state.contact.phone,
       emailReadOnly: widget.accountEmail != null,
       onSavePhone: store?.savePhone,
     );
     if (changes == null || !mounted) return;
-    setState(() {
-      _email = changes.email;
-      _phone = changes.phone;
-    });
+    _profile.updateContact(changes.email, changes.phone);
   }
 
   Future<void> _confirmLogout() async {
@@ -194,65 +127,86 @@ class _ProfileViewState extends State<ProfileView> {
   }
 
   @override
-  Widget build(BuildContext context) => ListView(
+  Widget build(BuildContext context) => BlocBuilder<ProfileCubit, ProfileState>(
+    bloc: _profile,
+    builder: (_, _) => _buildProfile(),
+  );
+
+  Widget _buildProfile() => ListView(
     padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
     children: [
       Row(
         children: [
-          const Expanded(child: _SectionTitle('Thông tin cá nhân')),
+          const Expanded(child: ProfileSectionTitle('Thông tin cá nhân')),
           TextButton.icon(
-            onPressed: _updatingProfile ? null : _editProfile,
+            onPressed: _profile.state.contact.loading ? null : _editProfile,
             icon: const Icon(Icons.edit_outlined, size: 15),
             label: const Text('Chỉnh sửa'),
             style: TextButton.styleFrom(foregroundColor: AppColors.primary),
           ),
         ],
       ),
-      _ProfileCard(
+      ProfileCard(
         rows: [
           _info(Icons.badge_outlined, _idLabel, widget.id),
           if (widget.role != UserRole.technician)
             _info(Icons.apartment_outlined, 'Khoa', widget.faculty ?? ''),
-          _info(Icons.mail_outline, 'Email', widget.accountEmail ?? _email),
-          _info(Icons.phone_outlined, 'Số điện thoại', _phone),
+          _info(
+            Icons.mail_outline,
+            'Email',
+            widget.accountEmail ?? _profile.state.contact.email,
+          ),
+          _info(
+            Icons.phone_outlined,
+            'Số điện thoại',
+            _profile.state.contact.phone,
+          ),
         ],
       ),
       const SizedBox(height: 16),
-      const _SectionTitle('Cài đặt'),
+      const ProfileSectionTitle('Cài đặt'),
       const SizedBox(height: 8),
-      _ProfileCard(
+      ProfileCard(
         rows: [
-          _ProfileRow(
+          ProfileRow(
             icon: Icons.notifications_none,
             title: 'Nhận thông báo',
             trailing: Switch(
-              value: _notifications,
+              value: _profile.state.push.enabled,
               activeThumbColor: Colors.white,
               activeTrackColor: AppColors.primary,
               onChanged: _canChangePush ? _setNotificationPreference : null,
             ),
             onTap: _canChangePush
-                ? () => _setNotificationPreference(!_notifications)
+                ? () => _setNotificationPreference(!_profile.state.push.enabled)
                 : null,
           ),
-          _ProfileRow(
+          ProfileRow(
             icon: Icons.lock_outline,
             title: 'Đổi mật khẩu',
             onTap: _changePassword,
-            trailing: const Icon(Icons.chevron_right, color: _muted, size: 18),
+            trailing: const Icon(
+              Icons.chevron_right,
+              color: profileMutedColor,
+              size: 18,
+            ),
           ),
-          _ProfileRow(
+          ProfileRow(
             icon: Icons.admin_panel_settings_outlined,
             title: 'Cài đặt cấp quyền',
-            trailing: const Icon(Icons.chevron_right, color: _muted, size: 18),
+            trailing: const Icon(
+              Icons.chevron_right,
+              color: profileMutedColor,
+              size: 18,
+            ),
             onTap: () => Navigator.pushNamed(context, AppRoute.appPermissions),
           ),
         ],
       ),
       const SizedBox(height: 16),
-      const _SectionTitle('Hỗ trợ'),
+      const ProfileSectionTitle('Hỗ trợ'),
       const SizedBox(height: 8),
-      _ProfileCard(
+      ProfileCard(
         rows: [
           _supportAction(Icons.help_outline),
           _supportAction(Icons.description_outlined, terms: true),
@@ -277,12 +231,12 @@ class _ProfileViewState extends State<ProfileView> {
       const Text(
         'Phiên bản 1.0.0',
         textAlign: TextAlign.center,
-        style: TextStyle(color: _muted, fontSize: 11),
+        style: TextStyle(color: profileMutedColor, fontSize: 11),
       ),
     ],
   );
 
-  Widget _info(IconData icon, String label, String value) => _ProfileRow(
+  Widget _info(IconData icon, String label, String value) => ProfileRow(
     icon: icon,
     title: value.isEmpty ? 'Chưa cập nhật' : value,
     caption: label,
@@ -304,7 +258,7 @@ class _ProfileViewState extends State<ProfileView> {
       ..showSnackBar(const SnackBar(content: Text('Đã đổi mật khẩu.')));
   }
 
-  Widget _supportAction(IconData icon, {bool terms = false}) => _ProfileRow(
+  Widget _supportAction(IconData icon, {bool terms = false}) => ProfileRow(
     icon: icon,
     title: terms ? ProfileSupportPage.termsTitle : ProfileSupportPage.helpTitle,
     onTap: () => Navigator.of(context).push<void>(
@@ -312,101 +266,10 @@ class _ProfileViewState extends State<ProfileView> {
         builder: (_) => ProfileSupportPage(role: widget.role, terms: terms),
       ),
     ),
-    trailing: const Icon(Icons.chevron_right, color: _muted, size: 18),
-  );
-}
-
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Text(
-    text,
-    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-  );
-}
-
-class _ProfileCard extends StatelessWidget {
-  const _ProfileCard({required this.rows});
-
-  final List<Widget> rows;
-
-  @override
-  Widget build(BuildContext context) => Material(
-    color: Colors.white,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(30),
-      side: const BorderSide(color: _line),
-    ),
-    clipBehavior: Clip.antiAlias,
-    child: Column(
-      children: [
-        for (var index = 0; index < rows.length; index++) ...[
-          if (index > 0) const Divider(height: 1, thickness: 1, color: _line),
-          rows[index],
-        ],
-      ],
-    ),
-  );
-}
-
-class _ProfileRow extends StatelessWidget {
-  const _ProfileRow({
-    required this.icon,
-    required this.title,
-    this.caption,
-    this.trailing,
-    this.onTap,
-  });
-
-  final IconData icon;
-  final String title;
-  final String? caption;
-  final Widget? trailing;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) => InkWell(
-    onTap: onTap,
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 52),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: Row(
-          children: [
-            Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(
-                color: _pale,
-                borderRadius: BorderRadius.circular(9),
-              ),
-              child: Icon(icon, size: 17, color: AppColors.primary),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (caption case final label?)
-                    Text(
-                      label,
-                      style: const TextStyle(color: _muted, fontSize: 11),
-                    ),
-                  Text(title, style: const TextStyle(fontSize: 13)),
-                ],
-              ),
-            ),
-            if (trailing case final widget?) ...[
-              const SizedBox(width: 8),
-              widget,
-            ],
-          ],
-        ),
-      ),
+    trailing: const Icon(
+      Icons.chevron_right,
+      color: profileMutedColor,
+      size: 18,
     ),
   );
 }

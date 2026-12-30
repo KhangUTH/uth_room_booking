@@ -1,16 +1,19 @@
 import 'dart:async';
 
 import "package:flutter/material.dart";
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
-
 import 'package:uth_room_booking/core/platform/app_permissions.dart';
 import 'package:uth_room_booking/core/router/app_route.dart';
 import 'package:uth_room_booking/core/router/app_router.dart';
-import 'package:uth_room_booking/features/technician/data/demo_incident_queue.dart';
+import 'package:uth_room_booking/features/booking/data/asset_catalog.dart';
+import 'package:uth_room_booking/shared/layouts/shell_catalog_content.dart';
+import 'package:uth_room_booking/shared/widgets/app_connection_notice.dart';
+
 import "package:uth_room_booking/theme/app_theme.dart";
 
-import 'features/auth/data/remembered_session_storage.dart';
+import 'package:uth_room_booking/features/auth/data/remembered_session_storage.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -77,18 +80,36 @@ class MyApp extends StatefulWidget {
 }
 
 class _MyAppState extends State<MyApp> {
-  final _incidentQueue = DemoIncidentQueue();
   final _navigation = _AppNavigationObserver();
+  ShellCatalogController? _catalog;
+
+  ShellCatalogController? _catalogFor(RouteSettings settings) {
+    final client = widget.supabase;
+    if (client == null ||
+        client.auth.currentSession == null ||
+        (settings.name != AppRoute.home && settings.name != AppRoute.rooms)) {
+      return null;
+    }
+    return _catalog ??= ShellCatalogController(
+      load: () => loadAssetCatalog(client),
+    );
+  }
+
   StreamSubscription<AuthState>? _authSubscription;
   late final AppLifecycleListener _lifecycle;
+  final _initialPermissions = Completer<void>();
   bool _requestedPermissions = false;
 
   @override
   void initState() {
     super.initState();
+    // A hot restart can leave the platform keyboard open without a focused field.
+    unawaited(SystemChannels.textInput.invokeMethod<void>('TextInput.hide'));
     _authSubscription = widget.supabase?.auth.onAuthStateChange.listen(
       (state) {
         if (state.event == AuthChangeEvent.signedOut && state.session == null) {
+          _catalog?.close();
+          _catalog = null;
           _navigation.returnToLogin();
         }
       },
@@ -104,15 +125,20 @@ class _MyAppState extends State<MyApp> {
     });
   }
 
-  void _requestPermissions() {
+  Future<void> _requestPermissions() async {
     if (!mounted || _requestedPermissions) return;
     _requestedPermissions = true;
-    AppPermissions.requestOnFirstLaunch();
+    try {
+      await AppPermissions.requestOnFirstLaunch();
+    } finally {
+      _initialPermissions.complete();
+    }
   }
 
   @override
   void dispose() {
     _authSubscription?.cancel();
+    _catalog?.close();
     _lifecycle.dispose();
     super.dispose();
   }
@@ -122,10 +148,12 @@ class _MyAppState extends State<MyApp> {
     return MaterialApp(
       theme: AppTheme.light,
       debugShowCheckedModeBanner: false,
+      builder: (_, child) => AppConnectionNotice(child: child!),
       navigatorObservers: [_navigation],
       onGenerateRoute: (settings) => AppRouter.onGenerateRoute(
         settings,
-        incidentQueue: _incidentQueue,
+        catalogController: _catalogFor(settings),
+        initialPermissions: _initialPermissions.future,
         supabase: widget.supabase,
         sessionStorage: widget.sessionStorage,
       ),

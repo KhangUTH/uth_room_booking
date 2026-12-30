@@ -1,7 +1,6 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
-
-import '../../booking/models/booking.dart';
-import '../models/maintenance_proposal.dart';
+import 'package:uth_room_booking/features/booking/models/booking.dart';
+import 'package:uth_room_booking/features/technician/models/maintenance_proposal.dart';
 
 class MaintenanceProposalStore {
   MaintenanceProposalStore(this._client);

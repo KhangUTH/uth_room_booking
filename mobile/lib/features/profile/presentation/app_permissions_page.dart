@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
-
-import '../../../core/platform/app_permissions.dart';
-import '../../../theme/app_colors.dart';
+import 'package:uth_room_booking/core/platform/app_permissions.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
 class AppPermissionsPage extends StatefulWidget {
   const AppPermissionsPage({super.key});
@@ -16,9 +15,11 @@ class _AppPermissionsPageState extends State<AppPermissionsPage>
     ('notifications', 'Thông báo', Icons.notifications_outlined),
     ('camera', 'Chụp ảnh', Icons.photo_camera_outlined),
     ('photos', 'Thư viện ảnh', Icons.photo_library_outlined),
+    ('microphone', 'Micro', Icons.mic_none_rounded),
   ];
 
   late Future<Map<String, String>> _statuses;
+  bool _openingSettings = false;
 
   @override
   void initState() {
@@ -41,7 +42,14 @@ class _AppPermissionsPageState extends State<AppPermissionsPage>
   }
 
   Future<void> _openSettings() async {
-    if (await AppPermissions.openSettings() || !mounted) return;
+    setState(() => _openingSettings = true);
+    final opened = await AppPermissions.openSettings(waitForReturn: true);
+    if (!mounted) return;
+    setState(() {
+      _openingSettings = false;
+      _statuses = AppPermissions.readStatuses();
+    });
+    if (opened) return;
     ScaffoldMessenger.of(context)
       ..removeCurrentSnackBar()
       ..showSnackBar(
@@ -57,6 +65,9 @@ class _AppPermissionsPageState extends State<AppPermissionsPage>
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: AppColors.background,
     appBar: AppBar(
+      flexibleSpace: const DecoratedBox(
+        decoration: BoxDecoration(gradient: AppColors.appBarGradient),
+      ),
       title: const Text('Cài đặt cấp quyền'),
       backgroundColor: AppColors.primary,
       surfaceTintColor: Colors.transparent,
@@ -102,7 +113,7 @@ class _AppPermissionsPageState extends State<AppPermissionsPage>
       top: false,
       minimum: const EdgeInsets.fromLTRB(16, 8, 16, 16),
       child: FilledButton(
-        onPressed: _openSettings,
+        onPressed: _openingSettings ? null : _openSettings,
         child: const Text('Mở cài đặt thiết bị'),
       ),
     ),

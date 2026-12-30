@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
-
-import '../models/technician_task.dart';
-
 import 'package:uth_room_booking/core/router/app_route.dart';
+import 'package:uth_room_booking/features/technician/models/technician_task.dart';
 import 'package:uth_room_booking/theme/app_colors.dart';
 
 extension TaskStatusColor on TaskStatus {

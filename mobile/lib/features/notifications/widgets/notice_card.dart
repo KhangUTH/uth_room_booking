@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
-
-import '../../../theme/app_colors.dart';
-import '../models/app_notice.dart';
+import 'package:uth_room_booking/features/notifications/models/app_notice.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
 const _muted = Color(0xFF596577);
 const _border = Color(0xFFDFE5EA);

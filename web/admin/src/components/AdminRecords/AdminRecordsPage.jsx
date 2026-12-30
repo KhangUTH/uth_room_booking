@@ -16,10 +16,10 @@ const accountStatus = (value) => <StatusBadge tone={value ? "green" : "neutral"}
 const facilityStatus = (value) => <StatusBadge tone={value ? "green" : "amber"}>{facilityStatusLabel(value)}</StatusBadge>;
 const equipmentStatus = (value) => <StatusBadge tone={value === "available" ? "green" : value === "broken" ? "amber" : "neutral"}>{equipmentStatusLabel(value)}</StatusBadge>;
 
-function columnsFor(table, offset) {
+function columnsFor(table, offset, identityTitle = "Người dùng") {
   const common = [{ title: "STT", key: "id", render: (_value, row) => offset + row.rowIndex + 1 }];
   if (table === "profiles") return [
-    { title: "Người dùng", key: "full_name", render: (name, row) => <div className="data-user-identity"><strong>{text(name)}</strong><span>{text(row.email)}</span></div> },
+    { title: identityTitle, key: "full_name", render: (name, row) => <div className="data-user-identity"><strong>{text(name)}</strong><span>{text(row.email)}</span></div> },
     { title: "Mã số", key: "student_code", render: (_value, row) => text(row[profileCodeFields[row.role]?.key]) },
     { title: "Vai trò", key: "role", render: (value) => profileRoleLabels[value] || value },
     { title: "Trạng thái", key: "is_active", render: accountStatus },
@@ -36,7 +36,7 @@ function columnsFor(table, offset) {
   ];
 }
 
-export default function AdminRecordsPage({ table }) {
+export default function AdminRecordsPage({ table, admins }) {
   const config = entities[table];
   const { user, refreshProfile } = useAuth();
   const [query, setQuery] = useState({ page: 1, search: "", filter: "" });
@@ -56,6 +56,7 @@ export default function AdminRecordsPage({ table }) {
     setNotice("Đã lưu dữ liệu thành công.");
     setActionError("");
     if (editedSelf) refreshProfile();
+    if (form.record?.role === "admin" || values.role === "admin") admins?.reload();
     reload();
   }
 
@@ -105,14 +106,25 @@ export default function AdminRecordsPage({ table }) {
       <div className="filter-box">
         <select aria-label="Lọc dữ liệu" value={query.filter} onChange={(event) => changeQuery({ filter: event.target.value })}>
           <option value="">{table === "profiles" ? "Tất cả vai trò" : table === "rooms" ? "Tất cả trạng thái" : "Tất cả phòng"}</option>
-          {table === "profiles" && references.roles.map((role) => <option key={role} value={role}>{profileRoleLabels[role] || role}</option>)}
+          {table === "profiles" && references.roles.filter((role) => role !== "admin").map((role) => <option key={role} value={role}>{profileRoleLabels[role] || role}</option>)}
           {table === "rooms" && <><option value="active">{facilityStatusLabel(true)}</option><option value="inactive">{facilityStatusLabel(false)}</option></>}
           {table === "equipment" && references.rooms.map((room) => <option key={room.id} value={room.id}>{room.name}</option>)}
         </select>
         <i className="fa-solid fa-chevron-down" aria-hidden="true" />
       </div>
     </Title>
-    <section className="content data-management" aria-busy={loading}>
+    <section className="content data-management" data-table={table} aria-busy={loading}>
+      {admins && <section aria-label="Quản trị viên" aria-busy={admins.loading} style={{ marginBottom: 24 }}>
+        {admins.loading ? <p className="data-loading" role="status">Đang tải quản trị viên…</p>
+          : admins.error ? <p className="data-error" role="alert">{admins.error} <button type="button" onClick={admins.reload}>Thử lại</button></p>
+          : <>
+            <Table columns={columnsFor(table, 0, "Quản trị viên")}
+              data={admins.rows} actions={actions} busy={busy}
+              emptyMessage="Chưa có quản trị viên." />
+            {admins.count > PAGE_SIZE && <Pagination label="Phân trang quản trị viên" page={admins.page}
+              count={admins.count} pageSize={PAGE_SIZE} busy={busy} onChange={admins.setPage} />}
+          </>}
+      </section>}
       {notice && <p className="data-success" role="status">{notice}</p>}
       {error && <p className="data-error" role="alert">{error} <button type="button" onClick={reload}>Thử lại</button></p>}
       {references.error && <p className="data-error" role="alert">Không tải được danh mục lựa chọn. {references.error} <button type="button" onClick={reload}>Thử lại</button></p>}

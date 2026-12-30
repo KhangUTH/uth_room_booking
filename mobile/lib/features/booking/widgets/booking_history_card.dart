@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
-
-import '../models/booking.dart';
-import 'booking_panel.dart';
-
+import 'package:uth_room_booking/features/booking/models/booking.dart';
+import 'package:uth_room_booking/features/booking/widgets/booking_panel.dart';
 import 'package:uth_room_booking/theme/app_colors.dart';
 
 const _line = Color(0xFFD6E6E7);
@@ -10,6 +8,12 @@ const _muted = Color(0xFF526E74);
 
 extension _BookingStatusStyle on BookingStatus {
   (String, IconData, Color, Color) get _style => switch (this) {
+    BookingStatus.collectingMembers => (
+      'Đang gom nhóm',
+      Icons.groups_outlined,
+      const Color(0xFF005B5D),
+      const Color(0xFFE0F1EF),
+    ),
     BookingStatus.pending => (
       'Chờ duyệt',
       Icons.hourglass_top,
@@ -34,6 +38,12 @@ extension _BookingStatusStyle on BookingStatus {
       _muted,
       const Color(0xFFEBEFEF),
     ),
+    BookingStatus.expired => (
+      'Đã qua ngày',
+      Icons.event_busy_outlined,
+      _muted,
+      const Color(0xFFEBEFEF),
+    ),
     BookingStatus.completed => (
       'Đã hoàn thành',
       Icons.done_all,
@@ -49,10 +59,16 @@ extension _BookingStatusStyle on BookingStatus {
 }
 
 class BookingHistoryCard extends StatelessWidget {
-  const BookingHistoryCard({super.key, required this.booking, this.onCancel});
+  const BookingHistoryCard({
+    super.key,
+    required this.booking,
+    this.onCancel,
+    this.onDetails,
+  });
 
   final Booking booking;
   final VoidCallback? onCancel;
+  final VoidCallback? onDetails;
 
   @override
   Widget build(BuildContext context) {
@@ -129,7 +145,8 @@ class BookingHistoryCard extends StatelessWidget {
             children: [
               _bookingMeta(
                 Icons.calendar_today_outlined,
-                MaterialLocalizations.of(context).formatCompactDate(slot.date),
+                '${slot.date.day.toString().padLeft(2, '0')}/'
+                '${slot.date.month.toString().padLeft(2, '0')}/${slot.date.year}',
               ),
               _bookingMeta(
                 Icons.schedule,
@@ -137,40 +154,50 @@ class BookingHistoryCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: status.background.withValues(alpha: .42),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: _line),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 6,
-                children: [
-                  Text(
-                    'Chi tiết ca ${bookingStartTimes[slot.index]}',
-                    style: TextStyle(
-                      color: status.color,
-                      fontWeight: FontWeight.w700,
+          if (onDetails != null)
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: TextButton(
+                onPressed: onDetails,
+                child: const Text('Xem chi tiết'),
+              ),
+            )
+          else ...[
+            const SizedBox(height: 10),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: status.background.withValues(alpha: .42),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: _line),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 6,
+                  children: [
+                    Text(
+                      'Chi tiết ca ${bookingStartTimes[slot.index]}',
+                      style: TextStyle(
+                        color: status.color,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
-                  ),
-                  if (section != null) ...[
-                    _bookingDetail('Mã học phần', section.code),
-                    _bookingDetail('Lớp học phần', section.name),
-                  ] else
-                    _bookingDetail(
-                      'Loại đăng ký',
-                      isRoom ? 'Phòng máy' : 'Thiết bị',
-                    ),
-                  if (booking.studentCount case final count?)
-                    _bookingDetail('Số sinh viên', '$count'),
-                ],
+                    if (section != null) ...[
+                      _bookingDetail('Mã học phần', section.code),
+                      _bookingDetail('Lớp học phần', section.name),
+                    ] else
+                      _bookingDetail(
+                        'Loại đăng ký',
+                        isRoom ? 'Phòng máy' : 'Thiết bị',
+                      ),
+                    if (booking.studentCount case final count?)
+                      _bookingDetail('Số sinh viên', '$count'),
+                  ],
+                ),
               ),
             ),
-          ),
+          ],
           if (onCancel != null && status == BookingStatus.pending)
             Align(
               alignment: Alignment.centerRight,

@@ -1,35 +1,40 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-
-import '../../features/auth/data/auth_store.dart';
-import '../../features/auth/data/remembered_session_storage.dart';
-import '../../features/auth/models/user_role.dart';
-import '../../features/auth/presentation/login_page.dart';
-import '../../features/booking/data/asset_catalog.dart';
-import '../../features/booking/data/booking_store.dart';
-import '../../features/equipment/presentation/device_list_page.dart';
-import '../../features/incident_report/data/incident_report_store.dart';
-import '../../features/notifications/data/notice_store.dart';
-import '../../features/notifications/presentation/notifications_view.dart';
-import '../../features/profile/data/profile_avatar_storage.dart';
-import '../../features/profile/data/profile_contact_store.dart';
-import '../../features/profile/presentation/app_permissions_page.dart';
-import '../../features/room/presentation/room_list_page.dart';
-import '../../features/splash/presentation/splash_screen.dart';
-import '../../features/technician/data/demo_incident_queue.dart';
-import '../../features/technician/controllers/maintenance_proposal_controller.dart';
-import '../../features/technician/data/technician_incident_store.dart';
-import '../../features/technician/presentation/task_details_page.dart';
-import '../../features/technician/presentation/task_evidence_page.dart';
-import '../../shared/layouts/main_shell.dart';
-import 'app_route.dart';
+import 'package:uth_room_booking/core/router/app_route.dart';
+import 'package:uth_room_booking/features/ai_chat/data/chat_history_store.dart';
+import 'package:uth_room_booking/features/ai_chat/data/gemini_chat_repository.dart';
+import 'package:uth_room_booking/features/auth/data/auth_store.dart';
+import 'package:uth_room_booking/features/auth/data/remembered_session_storage.dart';
+import 'package:uth_room_booking/features/auth/models/user_role.dart';
+import 'package:uth_room_booking/features/auth/presentation/login_page.dart';
+import 'package:uth_room_booking/features/booking/data/asset_catalog.dart';
+import 'package:uth_room_booking/features/booking/data/booking_store.dart';
+import 'package:uth_room_booking/features/equipment/presentation/device_list_page.dart';
+import 'package:uth_room_booking/features/incident_report/data/incident_report_store.dart';
+import 'package:uth_room_booking/features/notifications/data/notice_store.dart';
+import 'package:uth_room_booking/features/notifications/presentation/notifications_view.dart';
+import 'package:uth_room_booking/features/profile/data/profile_avatar_storage.dart';
+import 'package:uth_room_booking/features/profile/data/profile_contact_store.dart';
+import 'package:uth_room_booking/features/profile/presentation/app_permissions_page.dart';
+import 'package:uth_room_booking/features/room/presentation/room_list_page.dart';
+import 'package:uth_room_booking/features/splash/presentation/splash_screen.dart';
+import 'package:uth_room_booking/features/technician/controllers/maintenance_proposal_controller.dart';
+import 'package:uth_room_booking/features/technician/data/incident_queue.dart';
+import 'package:uth_room_booking/features/technician/data/technician_incident_store.dart';
+import 'package:uth_room_booking/features/technician/presentation/task_details_page.dart';
+import 'package:uth_room_booking/features/technician/presentation/task_evidence_page.dart';
+import 'package:uth_room_booking/shared/layouts/main_shell.dart';
+import 'package:uth_room_booking/shared/layouts/shell_catalog_content.dart';
 
 abstract final class AppRouter {
   static Route<void> onGenerateRoute(
     RouteSettings settings, {
-    DemoIncidentQueue? incidentQueue,
+    ShellCatalogController? catalogController,
+    IncidentQueue? incidentQueue,
+    ShellInitialData Function(UserRole)? initialData,
     SupabaseClient? supabase,
     RememberedSessionStorage? sessionStorage,
+    Future<void>? initialPermissions,
   }) {
     if (settings.name == AppRoute.home &&
         supabase != null &&
@@ -42,6 +47,7 @@ abstract final class AppRouter {
     }
     final page = switch ((settings.name, settings.arguments)) {
       (AppRoute.splash, _) => SplashScreen(
+        initialPermissions: initialPermissions,
         restoreSession: supabase == null
             ? null
             : () => restoreRememberedLogin(supabase),
@@ -51,11 +57,25 @@ abstract final class AppRouter {
         sessionStorage: sessionStorage,
       ),
       (AppRoute.home, HomeRouteArgs args) => MainShell(
+        catalogController: catalogController,
         name: args.name,
         id: args.id,
         role: args.role,
+        chatHistoryStore: switch ((supabase, supabase?.auth.currentUser?.id)) {
+          (final client?, final userId?) => ChatHistoryStore(client, userId),
+          _ => null,
+        },
+        connectChat: supabase == null
+            ? null
+            : (local) =>
+                  GeminiChatRepository(supabase, local, toolRole: args.role),
         loadCatalog: supabase == null ? null : () => loadAssetCatalog(supabase),
-        bookingStore: supabase == null ? null : BookingStore(supabase),
+        bookingStore: supabase == null
+            ? null
+            : BookingStore(
+                supabase,
+                studentGroups: args.role == UserRole.student,
+              ),
         noticeStore: supabase == null
             ? null
             : NoticeStore(
@@ -72,6 +92,7 @@ abstract final class AppRouter {
             : null,
         faculty: args.faculty,
         incidentQueue: incidentQueue,
+        initialData: initialData?.call(args.role) ?? const ShellInitialData(),
         incidentStore: switch ((supabase, supabase?.auth.currentUser?.id)) {
           (final client?, final userId?) => IncidentReportStore(client, userId),
           _ => null,
@@ -92,8 +113,17 @@ abstract final class AppRouter {
           _ => null,
         },
       ),
-      (AppRoute.rooms, _) => const RoomListPage(),
-      (AppRoute.equipment, _) => const DeviceListPage(),
+      (AppRoute.rooms, _) => RoomListPage(
+        controller: catalogController,
+        catalog: supabase == null || supabase.auth.currentSession == null
+            ? null
+            : () => loadAssetCatalog(supabase),
+      ),
+      (AppRoute.equipment, _) => DeviceListPage(
+        catalog: supabase == null || supabase.auth.currentSession == null
+            ? null
+            : () => loadAssetCatalog(supabase),
+      ),
       (AppRoute.appPermissions, _) => const AppPermissionsPage(),
       (AppRoute.notifications, NotificationsRouteArgs args) =>
         NotificationsView(

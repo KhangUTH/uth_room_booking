@@ -2,6 +2,8 @@ import { useState } from "react";
 import { dataErrorMessage, entities, equipmentStatuses, facilityStatusLabel, profileCodeFields, profileHasFaculty, profileRoleLabels } from "../../lib/adminData.js";
 import DataDialog from "./DataDialog.jsx";
 
+const creatableProfileRoles = new Set(["student", "teacher", "technician"]);
+
 export default function RecordForm({ table, record, references, currentUserId, onSave, onClose }) {
   const [values, setValues] = useState(() => ({
     name: "", email: "", password: "", full_name: "", role: "", student_code: "", lecturer_code: "",
@@ -14,7 +16,9 @@ export default function RecordForm({ table, record, references, currentUserId, o
   const [fixedEquipment, setFixedEquipment] = useState(Boolean(record?.room_id));
   const isSelf = Boolean(record && record.id === currentUserId);
   const set = (name, value) => setValues((previous) => ({ ...previous, [name]: value }));
-  const roleOptions = [...new Set([...(references.roles ?? []), ...(record?.role ? [record.role] : [])])];
+  const roleOptions = record
+    ? [...new Set([...(references.roles ?? []), ...(record.role ? [record.role] : [])])]
+    : (references.roles ?? []).filter((role) => creatableProfileRoles.has(role));
   const referenceBlocked = table !== "rooms" && (references.loading || Boolean(references.error));
   const code = profileCodeFields[values.role];
   const statusChanged = table === "profiles" && record && !isSelf && (record.is_active === true) !== (values.is_active === true);
@@ -36,21 +40,37 @@ export default function RecordForm({ table, record, references, currentUserId, o
     finally { setSaving(false); }
   }
 
+  const editingRoom = table === "rooms" && Boolean(record);
+
   function field(name, label, { type = "text", required = false, disabled = false, min, max, maxLength = 255, autoComplete = "off" } = {}) {
-    return <div className="form-group" key={name}>
-      <label htmlFor={`record-${name}`}>{label}{required ? " *" : ""}</label>
-      <input id={`record-${name}`} name={name} type={type} required={required} disabled={disabled}
+    const input = <input id={`record-${name}`} name={name} type={type} required={required} disabled={disabled}
         min={min} max={max} maxLength={maxLength} minLength={name === "password" ? 8 : undefined}
-        autoComplete={autoComplete} value={values[name]} onChange={(event) => set(name, event.target.value)} />
+        autoComplete={autoComplete} value={values[name]} onChange={(event) => set(name, event.target.value)} />;
+    return <div className="form-group" key={name}>
+      <label htmlFor={`record-${name}`}>{label}{required && <span> *</span>}</label>
+      {!editingRoom ? input : name === "capacity" ? <div className="room-stepper">
+        <button type="button" aria-label="Giảm sức chứa" disabled={Number(values.capacity) <= min}
+          onClick={() => set(name, Math.max(min, Number(values.capacity) - 1))}>−</button>
+        {input}
+        <button type="button" aria-label="Tăng sức chứa" disabled={Number(values.capacity) >= max}
+          onClick={() => set(name, Math.min(max, Number(values.capacity) + 1))}>+</button>
+      </div> : <div className="room-input">
+        <i aria-hidden="true" className={name === "name" ? "fa-solid fa-door-closed" : "fa-solid fa-location-dot"} />
+        {input}
+      </div>}
     </div>;
   }
 
-  return <DataDialog title={`${record ? "Sửa" : "Thêm"} ${entities[table].singular}`} busy={saving} onClose={onClose}>
+  const title = `${record ? "Sửa" : "Thêm"} ${entities[table].singular}`;
+  return <DataDialog className={editingRoom ? "room-edit" : ""} title={editingRoom ? <>
+    <i className="fa-solid fa-door-open" aria-hidden="true" />
+    <span>{title}<small>Cập nhật thông tin và trạng thái phòng máy</small></span>
+  </> : title} busy={saving} onClose={onClose}>
     <form onSubmit={submit}>
       <div className="data-dialog-body">
         {error && <p className="data-error" role="alert">{error}</p>}
         {references.error && table !== "rooms" && <p className="data-error" role="alert">{references.error}</p>}
-        <fieldset disabled={saving}>
+        <fieldset disabled={saving} className={editingRoom ? "room-fields" : undefined}>
           {table === "profiles" ? <>
             {field("full_name", "Họ và tên", { required: true })}
             {field("email", "Email", { type: "email", required: true, disabled: Boolean(record), autoComplete: "username" })}
@@ -78,13 +98,22 @@ export default function RecordForm({ table, record, references, currentUserId, o
             {table === "rooms" && field("location", "Vị trí")}
             {table === "rooms" ? <>
               {field("capacity", "Sức chứa", { type: "number", required: true, min: 1, max: 2147483647 })}
-              <div className="form-group">
+              {record ? <fieldset className="room-options">
+                <legend>Trạng thái</legend>
+                {[true, false].map((active) => <label key={String(active)}>
+                  <input type="radio" name="room-status" checked={Boolean(values.is_active) === active}
+                    onChange={() => set("is_active", active)} />
+                  <i aria-hidden="true" className={active ? "fa-solid fa-circle" : "fa-solid fa-wrench"} />
+                  <span>{facilityStatusLabel(active)}<small>{active ? "Cho phép đặt phòng" : "Tạm ngưng đặt lịch"}</small></span>
+                  <i aria-hidden="true" className="fa-solid fa-circle-check" />
+                </label>)}
+              </fieldset> : <div className="form-group">
                 <label htmlFor="record-room-status">Trạng thái</label>
                 <select id="record-room-status" value={String(values.is_active === true)} onChange={(event) => set("is_active", event.target.value === "true")}>
                   <option value="true">{facilityStatusLabel(true)}</option>
                   <option value="false">{facilityStatusLabel(false)}</option>
                 </select>
-              </div>
+              </div>}
             </> : <>
               <div className="form-group">
                 <label htmlFor="record-equipment-placement">Phạm vi sử dụng</label>

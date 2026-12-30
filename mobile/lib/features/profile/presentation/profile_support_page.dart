@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
-
-import '../../../theme/app_colors.dart';
-import '../../auth/models/user_role.dart';
+import 'package:uth_room_booking/features/auth/models/user_role.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
 const _pale = Color(0xFFDCEFEF);
 const _line = Color(0xFFD6E6E7);
@@ -77,6 +76,9 @@ class ProfileSupportPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
+      flexibleSpace: const DecoratedBox(
+        decoration: BoxDecoration(gradient: AppColors.appBarGradient),
+      ),
       title: Text(terms ? termsTitle : helpTitle),
       backgroundColor: AppColors.primary,
       foregroundColor: Colors.white,

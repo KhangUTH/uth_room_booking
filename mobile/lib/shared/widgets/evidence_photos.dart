@@ -1,8 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-
-import '../../core/router/app_route.dart';
+import 'package:uth_room_booking/core/router/app_route.dart';
 
 class EvidencePhotos extends StatelessWidget {
   const EvidencePhotos({

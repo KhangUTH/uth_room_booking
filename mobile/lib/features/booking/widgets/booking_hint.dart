@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
-import '../../../theme/app_colors.dart';
+import 'package:uth_room_booking/shared/widgets/dashed_rounded_border.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
 class BookingUsageNotice extends StatelessWidget {
   const BookingUsageNotice({super.key});
@@ -52,7 +52,7 @@ class BookingUsageNotice extends StatelessWidget {
         Image.asset('assets/images/logo/logo.jpg', height: 36),
         const SizedBox(height: 14),
         Text(
-          'Lưu ý khi sử dụng phòng và thiết bị',
+          'Lưu ý khi sử dụng\nphòng và thiết bị',
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.titleLarge,
         ),
@@ -82,6 +82,11 @@ class BookingUsageNotice extends StatelessWidget {
     actions: [
       FilledButton(
         onPressed: () => Navigator.pop(context, true),
+        style: FilledButton.styleFrom(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+        ),
         child: const Text('Đã hiểu'),
       ),
     ],
@@ -136,7 +141,7 @@ class BookingHint extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => CustomPaint(
-    painter: const _BookingHintBorder(),
+    painter: const DashedRoundedBorder(),
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
       child: Wrap(
@@ -159,32 +164,4 @@ class BookingHint extends StatelessWidget {
       ),
     ),
   );
-}
-
-class _BookingHintBorder extends CustomPainter {
-  const _BookingHintBorder();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final border = Path()
-      ..addRRect(
-        RRect.fromRectAndRadius(
-          (Offset.zero & size).deflate(.5),
-          const Radius.circular(14),
-        ),
-      );
-    final stroke = Paint()
-      ..color = const Color(0xFFACD6D6)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
-    for (final edge in border.computeMetrics()) {
-      for (var start = 0.0; start < edge.length; start += 6) {
-        final end = (start + 3).clamp(0.0, edge.length).toDouble();
-        canvas.drawPath(edge.extractPath(start, end), stroke);
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _BookingHintBorder oldDelegate) => false;
 }

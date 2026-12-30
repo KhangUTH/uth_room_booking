@@ -1,17 +1,18 @@
-import 'dart:async';
-
-import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
-
-import '../../../shared/widgets/pill_tabs.dart';
-import '../../auth/models/user_role.dart';
-import '../../booking/models/booking.dart';
-import '../../technician/data/demo_incident_queue.dart';
-import '../data/incident_report_store.dart';
-import '../models/incident_report.dart';
-import '../widgets/incident_report_details_sheet.dart';
-import '../widgets/incident_report_form.dart';
-import '../widgets/incident_report_history.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:uth_room_booking/core/realtime/foreground_realtime_refresh.dart';
+import 'package:uth_room_booking/features/auth/models/user_role.dart';
+import 'package:uth_room_booking/features/booking/data/asset_catalog.dart';
+import 'package:uth_room_booking/features/booking/models/booking.dart';
+import 'package:uth_room_booking/features/incident_report/controllers/incident_history_cubit.dart';
+import 'package:uth_room_booking/features/incident_report/data/incident_report_store.dart';
+import 'package:uth_room_booking/features/incident_report/models/incident_report.dart';
+import 'package:uth_room_booking/features/incident_report/widgets/incident_report_connection.dart';
+import 'package:uth_room_booking/features/incident_report/widgets/incident_report_details_sheet.dart';
+import 'package:uth_room_booking/features/incident_report/widgets/incident_report_form.dart';
+import 'package:uth_room_booking/features/incident_report/widgets/incident_report_history.dart';
+import 'package:uth_room_booking/features/technician/data/incident_queue.dart';
+import 'package:uth_room_booking/shared/widgets/pill_tabs.dart';
 
 class IncidentReportView extends StatefulWidget {
   const IncidentReportView({
@@ -26,168 +27,132 @@ class IncidentReportView extends StatefulWidget {
     this.store,
     this.loadCourses,
     this.active = true,
+    this.draft,
+    this.onDraftSubmitted,
   });
+
+  factory IncidentReportView.fromCatalog({
+    required AssetCatalog? catalog,
+    required String name,
+    required String id,
+    required UserRole role,
+    required IncidentQueue? queue,
+    ImageProvider? avatar,
+    IncidentReportStore? store,
+    Future<List<CourseSection>> Function()? loadCourses,
+    bool active = true,
+    IncidentReportDraft? draft,
+    VoidCallback? onDraftSubmitted,
+  }) => IncidentReportView(
+    name: name,
+    id: id,
+    role: role,
+    queue: queue,
+    avatar: avatar,
+    store: store,
+    loadCourses: loadCourses,
+    active: active,
+    draft: draft,
+    onDraftSubmitted: onDraftSubmitted,
+    rooms: catalog?.rooms
+        .where(
+          (room) =>
+              room.slots.any((slot) => slot != SlotStatus.maintenance) &&
+              (role != UserRole.teacher ||
+                  !catalog.roomsUnavailableToTeachers.contains(
+                    room.bookingKey,
+                  )),
+        )
+        .map(
+          (room) => (
+            id: room.id,
+            name: room.name,
+            detail: room.detail.split(' · ').first,
+          ),
+        ),
+    equipment: catalog?.equipment.map(
+      (device) => (id: device.id, name: device.name, detail: device.detail),
+    ),
+  );
 
   final String name;
   final String id;
   final UserRole role;
-  final DemoIncidentQueue queue;
+  final IncidentQueue? queue;
   final ImageProvider? avatar;
   final Iterable<IncidentAssetOption>? rooms;
   final Iterable<IncidentAssetOption>? equipment;
   final IncidentReportStore? store;
   final Future<List<CourseSection>> Function()? loadCourses;
   final bool active;
+  final IncidentReportDraft? draft;
+  final VoidCallback? onDraftSubmitted;
 
   @override
   State<IncidentReportView> createState() => _IncidentReportViewState();
 }
 
 class _IncidentReportViewState extends State<IncidentReportView> {
-  ReportOwner get _owner => demoReportOwner(widget.role, widget.id);
+  ReportOwner get _owner => reportOwner(widget.role, widget.id);
   late bool _showHistory =
-      widget.store == null && widget.queue.reportsFor(_owner).isNotEmpty;
-  final _reports = <int, StoredIncidentReport>{};
-  ({String id, List<Object?> fields})? _submission;
-  String? _historyMessage;
-  bool _loadingHistory = false;
-  int _historyRequest = 0;
-  Timer? _historyTimer;
-  final _openReport = ValueNotifier<StoredIncidentReport?>(null);
+      widget.store == null &&
+      (widget.queue?.reportsFor(_owner).isNotEmpty ?? false);
+  final _history = IncidentHistoryCubit();
+  ForegroundRealtimeRefresh? _historyRealtime;
 
-  void _syncHistoryTimer() {
-    _historyTimer?.cancel();
-    _historyTimer = null;
-    if (!widget.active || !_showHistory || widget.store == null) return;
-    _historyTimer = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
-          _loadingHistory) {
-        return;
-      }
-      unawaited(_refreshHistory(silent: true));
-    });
+  void _watchHistory() {
+    _historyRealtime?.dispose();
+    _historyRealtime = widget.active && _showHistory
+        ? widget.store?.watchChanges(() => _refreshHistory(silent: true))
+        : null;
   }
 
   @override
   void dispose() {
-    _historyTimer?.cancel();
-    _openReport.dispose();
+    _historyRealtime?.dispose();
+    _history.close();
     super.dispose();
   }
 
   @override
   void didUpdateWidget(covariant IncidentReportView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(widget.draft, oldWidget.draft) && widget.draft != null) {
+      _showHistory = false;
+      _watchHistory();
+    }
     if (widget.active != oldWidget.active || widget.store != oldWidget.store) {
-      _syncHistoryTimer();
+      _watchHistory();
       if (widget.active && _showHistory) _refreshHistory();
     }
   }
 
-  Future<void> _refreshHistory({bool silent = false}) async {
-    final store = widget.store;
-    if (store == null) return;
-    final request = ++_historyRequest;
-    if (silent) {
-      _loadingHistory = true;
-    } else {
-      setState(() {
-        _loadingHistory = true;
-        _historyMessage = null;
-      });
-    }
-    try {
-      final reports = await store.history();
-      if (!mounted || request != _historyRequest) return;
-      setState(() {
-        _historyMessage = null;
-        _reports
-          ..clear()
-          ..addEntries(reports.map((item) => MapEntry(item.report.id, item)));
-      });
-      if (_openReport.value case final open?) {
-        _openReport.value = _reports[open.report.id] ?? open;
-      }
-    } catch (_) {
-      if (!silent && mounted && request == _historyRequest) {
-        setState(() => _historyMessage = 'Không tải được báo cáo. Thử lại.');
-      }
-    } finally {
-      if (mounted && request == _historyRequest) {
-        if (silent) {
-          _loadingHistory = false;
-        } else {
-          setState(() => _loadingHistory = false);
-        }
-      }
-    }
-  }
+  Future<void> _refreshHistory({bool silent = false}) =>
+      _history.refresh(widget.store, silent: silent);
 
-  void _remember(StoredIncidentReport item) {
-    _historyRequest++;
-    _loadingHistory = false;
-    _historyMessage = null;
-    final id = item.report.id;
-    if (_reports.containsKey(id)) {
-      _reports[id] = item;
-      return;
-    }
-    final previous = Map<int, StoredIncidentReport>.of(_reports);
-    _reports
-      ..clear()
-      ..[id] = item
-      ..addAll(previous);
-  }
-
-  Future<bool> _submit(
+  Future<IncidentReport?> _submit(
     IncidentReport report,
     ValueChanged<bool> onPhotoUploadChanged,
   ) async {
-    final store = widget.store;
-    if (store != null) {
-      final fields = <Object?>[
-        report.type,
-        report.assetId ?? report.asset,
-        report.title,
-        report.description,
-        report.course,
-        report.needsSupport,
-        ...report.photos,
-      ];
-      final previous = _submission;
-      final id = previous != null && listEquals(previous.fields, fields)
-          ? previous.id
-          : store.newSubmissionId();
-      _submission = (id: id, fields: fields);
-      final StoredIncidentReport saved;
-      try {
-        saved = await store.submit(
-          id,
-          report,
-          onPhotoUploadChanged: onPhotoUploadChanged,
-        );
-      } on FormatException {
-        rethrow;
-      } catch (_) {
-        return false;
-      }
-      if (!mounted) return true;
-      setState(() {
-        _submission = null;
-        _remember(saved);
-        _showHistory = true;
-      });
-      _syncHistoryTimer();
-      if (widget.active) _showReport(saved.report);
-      _refreshHistory();
-      return true;
+    if (widget.store case final store?) {
+      return _history.submit(store, report, onPhotoUploadChanged);
     }
-    setState(() {
-      widget.queue.submit(_owner, report, widget.name);
-      _showHistory = true;
-    });
-    _showReport(report);
-    return true;
+    final queue = widget.queue;
+    if (queue == null) return null;
+    queue.submit(_owner, report, widget.name);
+    return report;
+  }
+
+  void _showSentReport(IncidentReport report) {
+    setState(() => _showHistory = true);
+    if (widget.store != null && widget.draft != null) {
+      widget.onDraftSubmitted?.call();
+    }
+    _watchHistory();
+    if (widget.active && ModalRoute.isCurrentOf(context) == true) {
+      _showReport(report);
+    }
+    _refreshHistory();
   }
 
   @override
@@ -202,7 +167,7 @@ class _IncidentReportViewState extends State<IncidentReportView> {
             if (_showHistory == showHistory) return;
             FocusScope.of(context).unfocus();
             setState(() => _showHistory = showHistory);
-            _syncHistoryTimer();
+            _watchHistory();
             if (showHistory) _refreshHistory();
           },
         ),
@@ -211,17 +176,24 @@ class _IncidentReportViewState extends State<IncidentReportView> {
         child: IndexedStack(
           index: _showHistory ? 1 : 0,
           children: [
-            IncidentReportForm(
-              loadCourses: widget.loadCourses,
-              avatar: widget.avatar,
-              name: widget.name,
-              id: widget.id,
-              role: widget.role,
-              rooms: widget.rooms,
-              equipment: widget.equipment,
-              nextReportId: () =>
-                  widget.store == null ? widget.queue.nextId : 0,
-              onSubmitted: _submit,
+            IncidentReportConnection(
+              active: widget.active && !_showHistory && widget.store != null,
+              builder: (offline) => IncidentReportForm(
+                key: ObjectKey(widget.draft),
+                draft: widget.draft,
+                loadCourses: widget.loadCourses,
+                avatar: widget.avatar,
+                name: widget.name,
+                id: widget.id,
+                role: widget.role,
+                offline: offline,
+                rooms: widget.rooms,
+                equipment: widget.equipment,
+                nextReportId: () =>
+                    widget.store == null ? (widget.queue?.nextId ?? 0) : 0,
+                onSubmitted: _submit,
+                onSent: _showSentReport,
+              ),
             ),
             _buildHistory(),
           ],
@@ -230,21 +202,27 @@ class _IncidentReportViewState extends State<IncidentReportView> {
     ],
   );
 
-  Widget _buildHistory() {
+  Widget _buildHistory() =>
+      BlocBuilder<IncidentHistoryCubit, IncidentHistoryState>(
+        bloc: _history,
+        builder: (_, state) => _buildHistoryContent(state),
+      );
+
+  Widget _buildHistoryContent(IncidentHistoryState state) {
     final live = widget.store != null;
     return Column(
       children: [
-        if (_loadingHistory) const LinearProgressIndicator(),
-        if (_historyMessage case final message?)
+        if (state.loading) const LinearProgressIndicator(),
+        if (state.message case final message?)
           TextButton(onPressed: _refreshHistory, child: Text(message)),
         Expanded(
           child: IncidentReportHistory(
             reports: live
-                ? _reports.values.map((entry) => entry.report).toList()
-                : widget.queue.reportsFor(_owner),
+                ? state.reports.values.map((entry) => entry.report).toList()
+                : (widget.queue?.reportsFor(_owner) ?? []),
             statusFor: (report) => live
-                ? _reports[report.id]!.status
-                : widget.queue.progressFor(_owner, report).status,
+                ? state.reports[report.id]!.status
+                : widget.queue!.progressFor(_owner, report).status,
             onOpen: _showReport,
             onRefresh: live ? _refreshHistory : null,
           ),
@@ -255,52 +233,45 @@ class _IncidentReportViewState extends State<IncidentReportView> {
 
   Future<void> _showReport(IncidentReport report) async {
     final store = widget.store;
-    final saved = _reports[report.id];
+    final saved = _history.state.reports[report.id];
     if (store != null && saved == null) return;
     final progress = saved == null
-        ? widget.queue.progressFor(_owner, report)
+        ? widget.queue!.progressFor(_owner, report)
         : (status: saved.status, updatedAt: saved.updatedAt);
     final evidence = saved?.hasPhoto == true
         ? store?.loadPhoto(saved!.id).catchError((Object _) => null)
         : null;
-    _openReport.value = saved;
     final shouldCancel = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
       backgroundColor: Colors.white,
-      builder: (_) => ValueListenableBuilder(
-        valueListenable: _openReport,
-        builder: (_, current, _) => IncidentReportDetailsSheet(
-          report: report,
-          status: current?.status ?? progress.status,
-          canCancel:
-              current?.canCancel ?? progress.status == IncidentStatus.pending,
-          updatedAt: current?.updatedAt ?? progress.updatedAt,
-          evidence: evidence,
-        ),
-      ),
+      builder: (_) =>
+          BlocSelector<
+            IncidentHistoryCubit,
+            IncidentHistoryState,
+            StoredIncidentReport?
+          >(
+            bloc: _history,
+            selector: (state) => state.reports[report.id] ?? saved,
+            builder: (_, current) => IncidentReportDetailsSheet(
+              report: report,
+              status: current?.status ?? progress.status,
+              canCancel:
+                  current?.canCancel ??
+                  progress.status == IncidentStatus.pending,
+              updatedAt: current?.updatedAt ?? progress.updatedAt,
+              evidence: evidence,
+            ),
+          ),
     );
     if (!mounted) return;
-    _openReport.value = null;
     if (shouldCancel != true) return;
     if (store == null) {
-      setState(() => widget.queue.cancel(_owner, report));
+      setState(() => widget.queue?.cancel(_owner, report));
       return;
     }
-    try {
-      final cancelled = await store.cancel(saved!.id);
-      if (mounted) setState(() => _remember(cancelled));
-    } catch (_) {
-      if (!mounted) return;
-      await _refreshHistory();
-      if (mounted) {
-        setState(
-          () => _historyMessage =
-              'Không thể hủy báo cáo. Kiểm tra trạng thái rồi thử lại.',
-        );
-      }
-    }
+    await _history.cancel(store, saved!.id);
   }
 }

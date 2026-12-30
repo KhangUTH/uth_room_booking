@@ -18,7 +18,8 @@ export function createAdminUserHandler(createClient, readEnv) {
     try {
       const url = readEnv("SUPABASE_URL");
       const key = readEnv("SUPABASE_SERVICE_ROLE_KEY");
-      if (!url || !key) return reply(500, "Máy chủ chưa được cấu hình đầy đủ.");
+      const anonKey = readEnv("SUPABASE_ANON_KEY");
+      if (!url || !key || !anonKey) return reply(500, "Máy chủ chưa được cấu hình đầy đủ.");
       const admin = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
       // Verify the caller against Auth, then check the current database role.
       const { data: { user }, error: authError } = await admin.auth.getUser(token);
@@ -26,12 +27,13 @@ export function createAdminUserHandler(createClient, readEnv) {
       const { data: caller, error: callerError } = await admin.from("profiles").select("role,is_active").eq("id", user.id).maybeSingle();
       if (callerError || caller?.role !== "admin" || caller.is_active !== true) return reply(403, "Bạn không có quyền tạo tài khoản.");
 
-      // Invoke with the caller JWT, so the role-list RPC enforces its admin check.
-      const callerClient = createClient(url, key, {
+      // The user-scoped client must pass the active admin web session check.
+      const callerClient = createClient(url, anonKey, {
         global: { headers: { Authorization: `Bearer ${token}` } },
         auth: { persistSession: false, autoRefreshToken: false },
       });
       const { data: roles, error: rolesError } = await callerClient.rpc("admin_user_roles");
+      if (rolesError?.code === "42501") return reply(403, "Phiên quản trị không còn hiệu lực. Vui lòng đăng nhập lại.");
       if (rolesError || !Array.isArray(roles)) return reply(500, "Chưa cài đặt danh sách vai trò trên máy chủ.");
       let input;
       try { input = validateCreateUser(await request.json(), roles); }

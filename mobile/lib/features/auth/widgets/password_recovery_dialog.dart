@@ -3,9 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-
-import '../../../theme/app_colors.dart';
-import '../data/auth_store.dart';
+import 'package:uth_room_booking/features/auth/widgets/password_field.dart';
+import 'package:uth_room_booking/features/auth/data/auth_store.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
 Future<void> showPasswordRecoveryDialog(
   BuildContext context,
@@ -52,7 +52,6 @@ class _PasswordRecoveryDialogState extends State<_PasswordRecoveryDialog> {
   final _code = TextEditingController();
   final _password = TextEditingController();
   final _confirmation = TextEditingController();
-  final _visiblePasswords = <TextEditingController>{};
   _RecoveryStep _step = _RecoveryStep.email;
   bool _busy = false;
   String? _error;
@@ -209,32 +208,11 @@ class _PasswordRecoveryDialogState extends State<_PasswordRecoveryDialog> {
     TextEditingController controller,
     FormFieldValidator<String> validator,
   ) {
-    final visible = _visiblePasswords.contains(controller);
-    return TextFormField(
+    return PasswordField(
       key: ValueKey(label),
       controller: controller,
       enabled: !_busy,
-      obscureText: !visible,
-      autocorrect: false,
-      enableSuggestions: false,
-      decoration: InputDecoration(
-        labelText: label,
-        suffixIcon: IconButton(
-          tooltip: visible ? 'Ẩn mật khẩu' : 'Hiện mật khẩu',
-          onPressed: _busy
-              ? null
-              : () => setState(() {
-                  if (!_visiblePasswords.remove(controller)) {
-                    _visiblePasswords.add(controller);
-                  }
-                }),
-          icon: Icon(
-            visible ? Icons.visibility : Icons.visibility_off,
-            size: 20,
-            color: AppColors.textMuted,
-          ),
-        ),
-      ),
+      label: label,
       validator: validator,
     );
   }

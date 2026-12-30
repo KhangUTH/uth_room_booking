@@ -1,12 +1,18 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
-
-import '../models/booking.dart';
+import 'package:uth_room_booking/features/booking/models/booking.dart';
 
 typedef AssetCatalog = ({
   List<BookingAsset> rooms,
   List<BookingAsset> equipment,
   Set<String> roomsUnavailableToTeachers,
 });
+
+extension RoomAvailability on AssetCatalog {
+  bool roomUnavailable(String key) {
+    final room = rooms.where((room) => room.bookingKey == key).firstOrNull;
+    return room == null || room.roomUnderMaintenance;
+  }
+}
 
 Future<AssetCatalog> loadAssetCatalog(SupabaseClient client) async {
   final rows = await Future.wait([

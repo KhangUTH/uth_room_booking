@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
-
-import '../../theme/app_colors.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
 class PillTabs<T> extends StatelessWidget {
   const PillTabs({
@@ -44,7 +43,7 @@ class PillTabs<T> extends StatelessWidget {
                   heightFactor: 1,
                   child: const DecoratedBox(
                     decoration: ShapeDecoration(
-                      color: AppColors.primary,
+                      gradient: AppColors.primaryGradient,
                       shape: StadiumBorder(),
                     ),
                   ),

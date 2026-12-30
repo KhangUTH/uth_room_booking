@@ -1,4 +1,4 @@
-import '../../booking/models/booking.dart';
+import 'package:uth_room_booking/features/booking/models/booking.dart';
 
 enum MaintenanceStatus {
   pending('Chờ duyệt'),

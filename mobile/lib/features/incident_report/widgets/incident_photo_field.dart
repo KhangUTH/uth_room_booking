@@ -1,10 +1,9 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-
-import '../../../theme/app_colors.dart';
-import '../../../shared/widgets/evidence_photos.dart';
-import 'incident_report_labels.dart';
+import 'package:uth_room_booking/features/incident_report/widgets/incident_report_labels.dart';
+import 'package:uth_room_booking/shared/widgets/evidence_photos.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
 class IncidentPhotoField extends StatelessWidget {
   const IncidentPhotoField({

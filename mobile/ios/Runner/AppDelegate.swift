@@ -1,6 +1,7 @@
 import AVFoundation
 import Flutter
 import Photos
+import Speech
 import UIKit
 import UserNotifications
 
@@ -40,7 +41,9 @@ import UserNotifications
             "notifications": notifications,
             "camera": AVCaptureDevice.authorizationStatus(for: .video) == .authorized
               ? "granted" : "denied",
-            "photos": photos
+            "photos": photos,
+            "microphone": AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+              ? "granted" : "denied"
           ])
         }
         return
@@ -80,6 +83,16 @@ import UserNotifications
     }
     if AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined {
       _ = await AVCaptureDevice.requestAccess(for: .video)
+    }
+    if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+      _ = await AVCaptureDevice.requestAccess(for: .audio)
+    }
+    if SFSpeechRecognizer.authorizationStatus() == .notDetermined {
+      await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+        SFSpeechRecognizer.requestAuthorization { _ in
+          continuation.resume()
+        }
+      }
     }
   }
 }

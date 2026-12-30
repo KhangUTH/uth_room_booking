@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
-
-import '../models/booking.dart';
-import 'booking_asset_card.dart';
-import 'booking_hint.dart';
-import 'booking_slot_picker.dart';
+import 'package:uth_room_booking/features/booking/models/booking.dart';
+import 'package:uth_room_booking/features/booking/widgets/booking_asset_card.dart';
+import 'package:uth_room_booking/features/booking/widgets/booking_hint.dart';
+import 'package:uth_room_booking/features/booking/widgets/booking_slot_picker.dart';
 
 const _muted = Color(0xFF526E74);
 const _headingColor = Color(0xFF303638);
@@ -20,11 +19,13 @@ class BookingAssetList extends StatelessWidget {
     required this.statusFor,
     required this.onSlotSelected,
     required this.onAssetSelected,
+    this.slotLocked = false,
   });
 
   final List<BookingAsset> assets;
   final bool isRoom;
   final int slotIndex;
+  final bool slotLocked;
   final bool past;
   final bool roomSlotTaken;
   final int Function(int) availableCount;
@@ -41,6 +42,7 @@ class BookingAssetList extends StatelessWidget {
         selectedIndex: slotIndex,
         availableCount: availableCount,
         onSelected: onSlotSelected,
+        locked: slotLocked,
       ),
       const SizedBox(height: 10),
       Row(

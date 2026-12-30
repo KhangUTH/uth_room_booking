@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test, after } from 'node:test';
 import React from 'react';
 import { renderToString } from 'react-dom/server';
+import { prerenderToNodeStream } from 'react-dom/static';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { createServer } from 'vite';
 import { getAdminAccess, loadProfile } from '../src/lib/adminAccess.js';
@@ -85,6 +86,16 @@ test('recovery stays available to non-admin sessions while profile check is pend
   assert.doesNotMatch(html, /Đang kiểm tra quyền truy cập/);
 });
 
+test('a second admin device needs confirmation and the signed-out device sees a notice', () => {
+  const context = { ...baseContext, isAdmin: false, switchRequired: true };
+  const html = renderPage(context);
+  assert.match(html, /Chuyển sang thiết bị này/);
+  assert.match(html, /Hủy và quay lại đăng nhập/);
+  assert.doesNotMatch(renderGuard(context), /ADMIN_CONTENT/);
+  const deviceNotice = 'Tài khoản đã chuyển sang thiết bị khác. Bạn đã được đăng xuất.';
+  assert.ok(renderPage({ ...context, session: null, switchRequired: false, deviceNotice }).includes(deviceNotice));
+});
+
 test('admin with password-only session is sent to MFA and cannot open management pages', () => {
   const context = { ...baseContext, isAdmin: false, mfaRequired: true };
   assert.match(renderPage(context), /Xác minh hai bước/);
@@ -92,10 +103,20 @@ test('admin with password-only session is sent to MFA and cannot open management
   assert.doesNotMatch(renderGuard(context), /ADMIN_CONTENT/);
 });
 
-test('new management routes render loading states without sample rows', () => {
-  for (const path of ['/manageruser', '/facilities/rooms', '/facilities/equipment']) {
-    const html = renderToString(e(MemoryRouter, { initialEntries: [path] }, e(AuthContext.Provider, { value: { ...baseContext, user: admin } }, e(AppRouters))));
-    assert.match(html, /Đang tải dữ liệu/);
+test('lazy management routes open and render loading states without sample rows', async () => {
+  const pages = [
+    ['/manageruser', /Đang tải dữ liệu/],
+    ['/facilities/rooms', /Đang tải dữ liệu/],
+    ['/facilities/equipment', /Đang tải dữ liệu/],
+    ['/managerassignment', /Đang tải báo cáo/],
+  ];
+  for (const [path, loadingState] of pages) {
+    const page = e(MemoryRouter, { initialEntries: [path] }, e(AuthContext.Provider, { value: { ...baseContext, user: admin } }, e(AppRouters)));
+    assert.match(renderToString(page), /Đang mở trang/);
+    const { prelude } = await prerenderToNodeStream(page);
+    let html = '';
+    for await (const chunk of prelude) html += chunk;
+    assert.match(html, loadingState);
     assert.doesNotMatch(html, /Nguyễn Văn A|Phòng Máy - H003|Máy Tính FPT Elead/);
   }
 });

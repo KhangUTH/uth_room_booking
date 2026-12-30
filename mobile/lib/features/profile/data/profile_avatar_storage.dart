@@ -2,8 +2,7 @@ import 'dart:typed_data';
 
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-
-import '../../../shared/images/encode_jpeg_photo.dart';
+import 'package:uth_room_booking/shared/images/encode_jpeg_photo.dart';
 
 class ProfileAvatarStorage {
   ProfileAvatarStorage(this._client, this._userId);

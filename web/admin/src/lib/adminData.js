@@ -58,6 +58,7 @@ export async function listRecords(client, table, { page = 1, search = "", filter
   let query = client.from(table).select(config.columns, { count: "exact" });
   if (search.trim()) query = query.or(searchFilter(config.search, search));
   if (table === "rooms") query = query.eq("is_archived", false);
+  if (table === "profiles" && !filter) query = query.neq("role", "admin");
   if (filter) {
     if (table === "profiles") query = query.eq("role", filter);
     else if (table === "rooms") query = query.eq("is_active", filter === "active");

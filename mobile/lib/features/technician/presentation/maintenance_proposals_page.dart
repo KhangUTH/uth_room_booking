@@ -1,15 +1,16 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-
-import '../../booking/data/asset_catalog.dart';
-import '../../booking/models/booking.dart';
-import '../../booking/widgets/booking_category_tabs.dart';
-import '../controllers/maintenance_proposal_controller.dart';
-import '../models/maintenance_proposal.dart';
-import '../widgets/maintenance_proposal_card.dart';
-import '../widgets/maintenance_proposal_dialog.dart';
-import '../widgets/technician_page_title.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:uth_room_booking/features/booking/data/asset_catalog.dart';
+import 'package:uth_room_booking/features/booking/models/booking.dart';
+import 'package:uth_room_booking/features/booking/widgets/booking_category_tabs.dart';
+import 'package:uth_room_booking/features/technician/controllers/maintenance_proposal_controller.dart';
+import 'package:uth_room_booking/features/technician/models/maintenance_proposal.dart';
+import 'package:uth_room_booking/features/technician/widgets/maintenance_proposal_card.dart';
+import 'package:uth_room_booking/features/technician/widgets/maintenance_proposal_dialog.dart';
+import 'package:uth_room_booking/features/technician/widgets/technician_page_title.dart';
+import 'package:uth_room_booking/shared/widgets/empty_state_card.dart';
 
 class MaintenanceProposalsPage extends StatefulWidget {
   const MaintenanceProposalsPage({
@@ -78,7 +79,6 @@ class _MaintenanceProposalsPageState extends State<MaintenanceProposalsPage> {
     _changing = true;
     try {
       await widget.controller.cancel(proposal);
-      if (mounted) setState(() {});
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -95,20 +95,24 @@ class _MaintenanceProposalsPageState extends State<MaintenanceProposalsPage> {
   }
 
   Future<void> _create({BookingAsset? asset}) async {
-    final proposal = await showMaintenanceProposalDialog(
+    await showMaintenanceProposalDialog(
       context,
       widget.controller,
       asset: asset,
       rooms: _rooms,
       assets: _rooms ? widget.catalog?.rooms : widget.catalog?.equipment,
     );
-    if (!mounted || proposal == null) return;
-    setState(() {});
   }
 
   @override
-  Widget build(BuildContext context) {
-    final proposals = widget.controller.proposals
+  Widget build(BuildContext context) =>
+      BlocBuilder<MaintenanceProposalController, List<MaintenanceProposal>>(
+        bloc: widget.controller,
+        builder: (_, proposals) => _buildPage(proposals),
+      );
+
+  Widget _buildPage(List<MaintenanceProposal> allProposals) {
+    final proposals = allProposals
         .where((proposal) => (proposal.asset.capacity > 0) == _rooms)
         .toList();
     final list = ListView(
@@ -140,7 +144,13 @@ class _MaintenanceProposalsPageState extends State<MaintenanceProposalsPage> {
             child: const Text('Không tải được đề xuất. Thử lại'),
           ),
         if (proposals.isEmpty && !_loadFailed)
-          const Text('Chưa có đề xuất trong mục này.'),
+          if (_loading)
+            const LinearProgressIndicator()
+          else
+            const EmptyStateCard(
+              title: 'Chưa có đề xuất trong mục này',
+              message: 'Nhấn Tạo đề xuất để gửi yêu cầu bảo trì.',
+            ),
         for (final proposal in proposals)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),

@@ -73,8 +73,8 @@ class MyHeader extends StatelessWidget implements PreferredSizeWidget {
       borderRadius: continueIntoBody
           ? BorderRadius.zero
           : const BorderRadius.vertical(bottom: Radius.circular(24)),
-      child: ColoredBox(
-        color: AppColors.appBar,
+      child: DecoratedBox(
+        decoration: const BoxDecoration(gradient: AppColors.appBarGradient),
         child: Stack(
           fit: StackFit.expand,
           children: [

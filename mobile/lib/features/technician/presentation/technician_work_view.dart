@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
-
-import '../widgets/technician_page_title.dart';
-
-import '../../../theme/app_colors.dart';
-import '../models/task_filter.dart';
-import '../models/technician_task.dart';
-import '../widgets/technician_task_card.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:uth_room_booking/core/network/app_connection_cubit.dart';
+import 'package:uth_room_booking/core/network/connection_failure.dart';
+import 'package:uth_room_booking/features/technician/models/task_filter.dart';
+import 'package:uth_room_booking/features/technician/models/technician_task.dart';
+import 'package:uth_room_booking/features/technician/widgets/technician_page_title.dart';
+import 'package:uth_room_booking/features/technician/widgets/technician_task_card.dart';
+import 'package:uth_room_booking/shared/widgets/connection_status_notice.dart';
+import 'package:uth_room_booking/shared/widgets/empty_state_card.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
 class TechnicianWorkView extends StatelessWidget {
   const TechnicianWorkView({
@@ -15,8 +18,10 @@ class TechnicianWorkView extends StatelessWidget {
     required this.onFilter,
     required this.onChanged,
     this.loading = false,
+    this.refreshing = false,
+    this.active = true,
+    this.loadFailure,
     this.onRefresh,
-    this.onRetry,
   });
 
   final List<TechnicianTask> jobs;
@@ -24,14 +29,19 @@ class TechnicianWorkView extends StatelessWidget {
   final ValueChanged<TaskFilter?> onFilter;
   final VoidCallback onChanged;
   final bool loading;
+  final bool refreshing;
+  final bool active;
+  final Object? loadFailure;
   final RefreshCallback? onRefresh;
-  final VoidCallback? onRetry;
 
   Iterable<TechnicianTask> get urgentJobs =>
       jobs.where(TaskFilter.urgent.matches);
 
   @override
   Widget build(BuildContext context) {
+    final online = context.select<AppConnectionCubit?, bool>(
+      (connection) => connection?.state == true,
+    );
     final now = DateTime.now();
     final matchingJobs = jobs.where((task) => filter?.matches(task) ?? true);
     final datedJobs = filter == null
@@ -55,15 +65,18 @@ class TechnicianWorkView extends StatelessWidget {
         const SizedBox(height: 10),
         _buildFilters(),
         const SizedBox(height: 10),
-        if (loading)
+        if (loading && loadFailure == null)
           const LinearProgressIndicator()
-        else if (onRetry != null)
+        else if (online && isConnectionFailure(loadFailure))
           TextButton(
-            onPressed: onRetry,
-            child: const Text('Không tải được công việc. Thử lại'),
+            onPressed: refreshing ? null : onRefresh,
+            child: const Text('Chưa tải được công việc. Thử lại'),
           )
-        else if (visible.isEmpty)
-          const Center(child: Text('Không có công việc trong mục này')),
+        else if (loadFailure == null && visible.isEmpty)
+          const EmptyStateCard(
+            title: 'Không có công việc trong mục này',
+            message: 'Công việc phù hợp sẽ xuất hiện tại đây khi trạng thái được cập nhật.',
+          ),
         for (final task in visible)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
@@ -76,9 +89,22 @@ class TechnicianWorkView extends StatelessWidget {
       ],
     );
     final refresh = onRefresh;
-    return refresh == null
-        ? list
-        : RefreshIndicator(onRefresh: refresh, child: list);
+    if (refresh == null) return list;
+    return Stack(
+      children: [
+        RefreshIndicator(onRefresh: refresh, child: list),
+        Positioned.fill(
+          child: ConnectionStatusNotice(
+            active: active,
+            loadFailure: loadFailure,
+            loadErrorTitle: 'Chưa tải được công việc',
+            hasCachedData: visible.isNotEmpty,
+            reconnecting: refreshing,
+            onRetry: refresh,
+          ),
+        ),
+      ],
+    );
   }
 
   Widget _buildFilters() => DecoratedBox(

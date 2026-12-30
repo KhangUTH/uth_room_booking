@@ -29,3 +29,5 @@ typedef IncidentReport = ({
 });
 
 typedef IncidentAssetOption = ({String? id, String name, String? detail});
+
+typedef IncidentReportDraft = ({String description, Uint8List? photo});

@@ -1,6 +1,18 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
+
+// Match both ends so the rotating gradient has no visible seam.
+const _ringGradient = SweepGradient(
+  colors: [
+    AppColors.primary,
+    Color(0xFF72D8CA),
+    Color(0xFF1A6680),
+    Color(0xFF52BFC0),
+    AppColors.primary,
+  ],
+);
 
 /// Vòng ngoài: nét đứt mảnh + cung đậm + các chấm tròn
 class SplashOuterRingPainter extends CustomPainter {
@@ -8,10 +20,12 @@ class SplashOuterRingPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final center = size.center(Offset.zero);
     final r = size.width / 2;
+    final shader = _ringGradient.createShader(Offset.zero & size);
 
     // Vòng nét đứt
     final dashPaint = Paint()
-      ..color = const Color(0xFFB7D8D4)
+      ..shader = shader
+      ..color = Colors.white.withValues(alpha: 0.42)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.2;
     _drawDashedCircle(
@@ -25,7 +39,8 @@ class SplashOuterRingPainter extends CustomPainter {
 
     // Cung đậm
     final arcPaint = Paint()
-      ..color = const Color(0xFFA9D0CB)
+      ..shader = shader
+      ..color = Colors.white.withValues(alpha: 0.82)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.5
       ..strokeCap = StrokeCap.round;
@@ -45,7 +60,7 @@ class SplashOuterRingPainter extends CustomPainter {
     );
 
     // Các chấm tròn trên vòng
-    final dotPaint = Paint()..color = const Color(0xFF8EC3BC);
+    final dotPaint = Paint()..shader = shader;
     _drawDot(canvas, center, r * 0.96, -math.pi * 0.15, 5, dotPaint);
     _drawDot(canvas, center, r * 0.96, math.pi * 0.4, 4, dotPaint);
     _drawDot(canvas, center, r * 0.96, math.pi * 1.3, 4.5, dotPaint);
@@ -61,9 +76,11 @@ class SplashInnerRingPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final center = size.center(Offset.zero);
     final r = size.width / 2;
+    final shader = _ringGradient.createShader(Offset.zero & size);
 
     final dashPaint = Paint()
-      ..color = const Color(0xFFC8E0DC)
+      ..shader = shader
+      ..color = Colors.white.withValues(alpha: 0.32)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.2;
     _drawDashedCircle(
@@ -76,7 +93,8 @@ class SplashInnerRingPainter extends CustomPainter {
     );
 
     final arcPaint = Paint()
-      ..color = const Color(0xFFB4D6D1)
+      ..shader = shader
+      ..color = Colors.white.withValues(alpha: 0.68)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2
       ..strokeCap = StrokeCap.round;
@@ -88,7 +106,9 @@ class SplashInnerRingPainter extends CustomPainter {
       arcPaint,
     );
 
-    final dotPaint = Paint()..color = const Color(0xFF9CCBC5);
+    final dotPaint = Paint()
+      ..shader = shader
+      ..color = Colors.white.withValues(alpha: 0.9);
     _drawDot(canvas, center, r * 0.80, math.pi * 1.1, 3.5, dotPaint);
     _drawDot(canvas, center, r * 0.80, math.pi * 0.25, 3, dotPaint);
   }

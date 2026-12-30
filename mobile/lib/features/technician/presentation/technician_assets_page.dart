@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
-
-import '../../../theme/app_text_sizes.dart';
-import '../../booking/data/asset_catalog.dart';
-import '../../booking/data/sample_booking_data.dart';
-import '../../booking/models/booking.dart';
-import '../widgets/technician_asset_card.dart';
-import '../widgets/technician_page_title.dart';
+import 'package:uth_room_booking/features/booking/data/asset_catalog.dart';
+import 'package:uth_room_booking/features/booking/models/booking.dart';
+import 'package:uth_room_booking/features/technician/widgets/technician_asset_card.dart';
+import 'package:uth_room_booking/features/technician/widgets/technician_page_title.dart';
+import 'package:uth_room_booking/shared/widgets/empty_state_card.dart';
+import 'package:uth_room_booking/theme/app_text_sizes.dart';
 
 class TechnicianAssetsPage extends StatelessWidget {
   const TechnicianAssetsPage({
@@ -21,8 +20,8 @@ class TechnicianAssetsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final rooms = catalog?.rooms ?? sampleBookingRooms;
-    final devices = catalog?.equipment ?? sampleBookingEquipment;
+    final rooms = catalog?.rooms ?? const <BookingAsset>[];
+    final devices = catalog?.equipment ?? const <BookingAsset>[];
     final assets = [...rooms, ...devices];
     final maintenanceCount = assets.where(isAssetInMaintenance).length;
     final content = ListView(
@@ -45,31 +44,42 @@ class TechnicianAssetsPage extends StatelessWidget {
         const SizedBox(height: 16),
         _SectionTitle('Phòng máy', rooms.length),
         const SizedBox(height: 8),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            const gap = 10.0;
-            final width = constraints.maxWidth;
-            final cardWidth = width < 250 ? width : (width - gap) / 2;
-            return Wrap(
-              spacing: gap,
-              runSpacing: gap,
-              children: [
-                for (final room in rooms)
-                  SizedBox(
-                    width: cardWidth,
-                    child: TechnicianAssetCard(
-                      asset: room,
-                      isRoom: true,
-                      onTap: () => onAsset(room),
+        if (rooms.isEmpty)
+          const EmptyStateCard(
+            title: 'Chưa có phòng máy',
+            message: 'Phòng được phân công phụ trách sẽ xuất hiện tại đây.',
+          )
+        else
+          LayoutBuilder(
+            builder: (context, constraints) {
+              const gap = 10.0;
+              final width = constraints.maxWidth;
+              final cardWidth = width < 250 ? width : (width - gap) / 2;
+              return Wrap(
+                spacing: gap,
+                runSpacing: gap,
+                children: [
+                  for (final room in rooms)
+                    SizedBox(
+                      width: cardWidth,
+                      child: TechnicianAssetCard(
+                        asset: room,
+                        isRoom: true,
+                        onTap: () => onAsset(room),
+                      ),
                     ),
-                  ),
-              ],
-            );
-          },
-        ),
+                ],
+              );
+            },
+          ),
         const SizedBox(height: 16),
         _SectionTitle('Thiết bị', devices.length),
         const SizedBox(height: 8),
+        if (devices.isEmpty)
+          const EmptyStateCard(
+            title: 'Chưa có thiết bị',
+            message: 'Thiết bị được phân công phụ trách sẽ xuất hiện tại đây.',
+          ),
         for (final equipment in devices)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),

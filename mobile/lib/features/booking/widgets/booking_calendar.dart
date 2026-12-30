@@ -1,27 +1,27 @@
 import 'package:flutter/material.dart';
-
-import 'booking_panel.dart';
-
+import 'package:uth_room_booking/features/booking/widgets/booking_panel.dart';
 import 'package:uth_room_booking/theme/app_colors.dart';
 
 const _pale = Color(0xFFDCEFEF);
 const _line = Color(0xFFD6E6E7);
 const _muted = Color(0xFF526E74);
-const _tomorrowDot = Color(0xFFE68726);
+const _approvedDot = Color(0xFFE68726);
 
 class BookingCalendar extends StatelessWidget {
   const BookingCalendar({
     super.key,
     required this.date,
     required this.today,
-    required this.hasSchedule,
+    required this.hasApprovedSchedule,
     required this.onDateChanged,
+    this.locked = false,
   });
 
   final DateTime date;
   final DateTime today;
-  final bool Function(DateTime) hasSchedule;
+  final bool Function(DateTime) hasApprovedSchedule;
   final ValueChanged<DateTime> onDateChanged;
+  final bool locked;
 
   @override
   Widget build(BuildContext context) => BookingPanel(
@@ -32,7 +32,9 @@ class BookingCalendar extends StatelessWidget {
           children: [
             IconButton(
               tooltip: 'Tuần trước',
-              onPressed: () => onDateChanged(DateUtils.addDaysToDate(date, -7)),
+              onPressed: locked
+                  ? null
+                  : () => onDateChanged(DateUtils.addDaysToDate(date, -7)),
               icon: const Icon(Icons.chevron_left, color: _muted),
             ),
             Expanded(
@@ -44,7 +46,9 @@ class BookingCalendar extends StatelessWidget {
             ),
             IconButton(
               tooltip: 'Tuần sau',
-              onPressed: () => onDateChanged(DateUtils.addDaysToDate(date, 7)),
+              onPressed: locked
+                  ? null
+                  : () => onDateChanged(DateUtils.addDaysToDate(date, 7)),
               icon: const Icon(Icons.chevron_right, color: _muted),
             ),
           ],
@@ -71,12 +75,9 @@ class BookingCalendar extends StatelessWidget {
 
   Widget _buildDay(DateTime day) {
     final selected = day == date;
-    final tomorrow = DateUtils.addDaysToDate(today, 1);
-    final dotColor = switch (day) {
-      _ when DateUtils.isSameDay(day, today) => AppColors.primary,
-      _ when DateUtils.isSameDay(day, tomorrow) && hasSchedule(day) =>
-        _tomorrowDot,
-      _ when hasSchedule(day) => AppColors.primary,
+    final dotColor = switch (day.compareTo(today)) {
+      0 => AppColors.primary,
+      > 0 when hasApprovedSchedule(day) => _approvedDot,
       _ => Colors.transparent,
     };
     final sundayTextColor = day.weekday == DateTime.sunday
@@ -90,7 +91,7 @@ class BookingCalendar extends StatelessWidget {
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
-        onTap: () => onDateChanged(day),
+        onTap: locked ? null : () => onDateChanged(day),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 7),
           child: Column(

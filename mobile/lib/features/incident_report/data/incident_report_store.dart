@@ -5,9 +5,10 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
-
-import '../../../shared/images/encode_jpeg_photo.dart';
-import '../models/incident_report.dart';
+import 'package:uth_room_booking/core/network/connection_failure.dart';
+import 'package:uth_room_booking/core/realtime/foreground_realtime_refresh.dart';
+import 'package:uth_room_booking/features/incident_report/models/incident_report.dart';
+import 'package:uth_room_booking/shared/images/encode_jpeg_photo.dart';
 
 typedef StoredIncidentReport = ({
   String id,
@@ -24,6 +25,15 @@ class IncidentReportStore {
 
   final SupabaseClient _client;
   final String _userId;
+
+  ForegroundRealtimeRefresh watchChanges(Future<void> Function() refresh) =>
+      ForegroundRealtimeRefresh(
+        _client,
+        'uth-mobile-incidents:$_userId',
+        refresh: refresh,
+        fallbackInterval: const Duration(seconds: 5),
+      )..start();
+
   final Future<http.Response> Function(
     Uri, {
     Map<String, String>? headers,
@@ -60,12 +70,17 @@ class IncidentReportStore {
     return rows.map(_decode).toList();
   }
 
-  Future<StoredIncidentReport?> reportById(String id) async {
+  Future<StoredIncidentReport?> reportById(String id) => _report('id', id);
+
+  Future<StoredIncidentReport?> reportByNumber(int number) =>
+      _report('report_number', number);
+
+  Future<StoredIncidentReport?> _report(String column, Object value) async {
     final row = await _client
         .from('incident_reports')
         .select(_fields)
         .eq('reporter_id', _userId)
-        .eq('id', id)
+        .eq(column, value)
         .maybeSingle()
         .timeout(_timeout);
     return row == null ? null : _decode(row);
@@ -174,22 +189,12 @@ class IncidentReportStore {
         body: jpeg,
       ).timeout(_uploadTimeout);
     } on Exception catch (error) {
-      if (error is! http.ClientException && error is! TimeoutException) {
+      // The server may have written the bytes before the connection dropped.
+      if (!isConnectionFailure(error) ||
+          !await _matchesUploadedPhoto(path, jpeg)) {
         rethrow;
       }
-      // The server may have written the bytes before the connection dropped.
-      if (await _matchesUploadedPhoto(path, jpeg)) {
-        return;
-      }
-      if (error is TimeoutException) {
-        throw FormatException(
-          'Sau ${_uploadTimeout.inSeconds} giây vẫn chưa xác nhận được ảnh '
-          'minh chứng. Vui lòng gửi lại.',
-        );
-      }
-      throw const FormatException(
-        'Kết nối bị gián đoạn khi tải ảnh minh chứng. Vui lòng gửi lại.',
-      );
+      return;
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw FormatException(

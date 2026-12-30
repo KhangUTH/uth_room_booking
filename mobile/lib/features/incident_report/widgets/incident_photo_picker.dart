@@ -1,10 +1,10 @@
-import 'dart:typed_data';
-
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
-
-import '../../../theme/app_colors.dart';
-import '../models/incident_report.dart';
+import 'package:uth_room_booking/core/platform/app_permissions.dart';
+import 'package:uth_room_booking/features/incident_report/models/incident_report.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
 Future<Uint8List?> pickIncidentPhoto(BuildContext context) async {
   final source = await showModalBottomSheet<ImageSource>(
@@ -38,6 +38,16 @@ Future<Uint8List?> pickIncidentPhoto(BuildContext context) async {
     ),
   );
   if (source == null || !context.mounted) return null;
+  if (source == ImageSource.camera &&
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS)) {
+    final statuses = await AppPermissions.readStatuses();
+    if (!context.mounted) return null;
+    if (statuses['camera'] != 'granted') {
+      throw PlatformException(code: 'camera_access_denied');
+    }
+  }
 
   final photo = await ImagePicker().pickImage(
     source: source,

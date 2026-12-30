@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
-
-import '../../../theme/app_text_sizes.dart';
-import '../models/technician_task.dart';
-import 'technician_panel.dart';
+import 'package:uth_room_booking/features/technician/models/technician_task.dart';
+import 'package:uth_room_booking/features/technician/widgets/technician_panel.dart';
+import 'package:uth_room_booking/theme/app_text_sizes.dart';
 
 class TechnicianAttentionCard extends StatelessWidget {
   const TechnicianAttentionCard({

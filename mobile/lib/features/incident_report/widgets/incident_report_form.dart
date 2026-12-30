@@ -1,20 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-
-import '../../../core/platform/app_permissions.dart';
-import '../../../theme/app_colors.dart';
-import '../../auth/models/user_role.dart';
-import '../../booking/data/sample_booking_data.dart';
-import '../../booking/models/booking.dart';
-import '../../equipment/data/sample_devices.dart';
-import '../../room/data/sample_rooms.dart';
-import '../models/incident_report.dart';
-import 'incident_inline_menu.dart';
-import 'incident_report_controls.dart';
-import 'incident_photo_picker.dart';
-import 'incident_photo_field.dart';
-import 'incident_report_labels.dart';
-import 'incident_reporter_card.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:uth_room_booking/core/platform/app_permissions.dart';
+import 'package:uth_room_booking/features/auth/models/user_role.dart';
+import 'package:uth_room_booking/features/booking/models/booking.dart';
+import 'package:uth_room_booking/features/incident_report/controllers/incident_submission_cubit.dart';
+import 'package:uth_room_booking/features/incident_report/models/incident_report.dart';
+import 'package:uth_room_booking/features/incident_report/widgets/incident_inline_menu.dart';
+import 'package:uth_room_booking/features/incident_report/widgets/incident_photo_field.dart';
+import 'package:uth_room_booking/features/incident_report/widgets/incident_photo_picker.dart';
+import 'package:uth_room_booking/features/incident_report/widgets/incident_report_controls.dart';
+import 'package:uth_room_booking/features/incident_report/widgets/incident_report_labels.dart';
+import 'package:uth_room_booking/features/incident_report/widgets/incident_reporter_card.dart';
+import 'package:uth_room_booking/shared/widgets/animated_status_label.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
 const _line = Color(0xFFD6E6E7);
 const _muted = Color(0xFF526E74);
@@ -37,38 +36,52 @@ class IncidentReportForm extends StatefulWidget {
     required this.role,
     required this.nextReportId,
     required this.onSubmitted,
+    required this.onSent,
+    required this.offline,
     this.avatar,
     this.rooms,
     this.equipment,
     this.loadCourses,
+    this.draft,
   });
 
   final String name;
   final String id;
   final UserRole role;
   final int Function() nextReportId;
-  final Future<bool> Function(IncidentReport, ValueChanged<bool>) onSubmitted;
+  final Future<IncidentReport?> Function(IncidentReport, ValueChanged<bool>)
+  onSubmitted;
+  final ValueChanged<IncidentReport> onSent;
+  final bool offline;
   final ImageProvider? avatar;
   final Iterable<IncidentAssetOption>? rooms;
   final Iterable<IncidentAssetOption>? equipment;
   final Future<List<CourseSection>> Function()? loadCourses;
+  final IncidentReportDraft? draft;
 
   @override
   State<IncidentReportForm> createState() => _IncidentReportFormState();
 }
 
 class _IncidentReportFormState extends State<IncidentReportForm> {
-  Uint8List? _photo;
+  late Uint8List? _photo = widget.draft?.photo;
+  late String? _draftDescription = widget.draft?.description;
   bool _pickingPhotos = false;
-  bool _submitting = false;
-  bool _uploadingPhoto = false;
-  String? _submitError;
+  final _submission = IncidentSubmissionCubit();
+  bool get _submitting => _submission.state.submitting;
+
+  @override
+  void dispose() {
+    _submission.close();
+    super.dispose();
+  }
+
   var _formKey = GlobalKey<FormState>();
   String _title = '';
   String _description = '';
   String _course = '';
   late Future<List<CourseSection>> _courses =
-      widget.loadCourses?.call() ?? Future.value(sampleTeachingCourses);
+      widget.loadCourses?.call() ?? Future.value(const <CourseSection>[]);
   _IncidentType _type = _IncidentType.room;
   bool _needsTeachingSupport = false;
   IncidentAssetOption? _asset;
@@ -79,16 +92,8 @@ class _IncidentReportFormState extends State<IncidentReportForm> {
       widget.role == UserRole.teacher && _type == _IncidentType.room;
 
   Iterable<IncidentAssetOption> get _assets => switch (_type) {
-    _IncidentType.room =>
-      widget.rooms ??
-          sampleRooms
-              .where((room) => room.status != 'Bảo trì')
-              .map((room) => (id: null, name: room.name, detail: null)),
-    _IncidentType.equipment =>
-      widget.equipment ??
-          sampleDevices.map(
-            (device) => (id: null, name: device.name, detail: null),
-          ),
+    _IncidentType.room => widget.rooms ?? const [],
+    _IncidentType.equipment => widget.equipment ?? const [],
   };
 
   InputDecoration _input({String? hint}) {
@@ -143,7 +148,7 @@ class _IncidentReportFormState extends State<IncidentReportForm> {
   }
 
   Future<void> _submit() async {
-    if (_submitting) return;
+    if (_submitting || _pickingPhotos || widget.offline) return;
     final form = _formKey.currentState!;
     final asset = _asset;
     if (!form.validate() || asset == null) return;
@@ -161,29 +166,11 @@ class _IncidentReportFormState extends State<IncidentReportForm> {
       submittedAt: DateTime.now(),
       photos: List<Uint8List>.unmodifiable([?_photo]),
     );
-    setState(() {
-      _submitting = true;
-      _submitError = null;
-    });
-    try {
-      final sent = await widget.onSubmitted(report, (uploading) {
-        if (mounted) setState(() => _uploadingPhoto = uploading);
-      });
-      if (!sent) {
-        if (mounted) {
-          setState(
-            () => _submitError = 'Không gửi được báo cáo. Vui lòng thử lại.',
-          );
-        }
-        return;
-      }
-    } on FormatException catch (error) {
-      if (mounted) setState(() => _submitError = error.message);
-      return;
-    } finally {
-      if (mounted) setState(() => _submitting = false);
-    }
-    if (!mounted) return;
+    final sent = await _submission.submit(report, widget.onSubmitted);
+    if (mounted && sent != null) _finishSend(sent);
+  }
+
+  void _finishSend(IncidentReport sent) {
     setState(() {
       _formKey = GlobalKey<FormState>();
       _type = _IncidentType.room;
@@ -193,7 +180,9 @@ class _IncidentReportFormState extends State<IncidentReportForm> {
       _course = '';
       _needsTeachingSupport = false;
       _photo = null;
+      _draftDescription = null;
     });
+    widget.onSent(sent);
   }
 
   String? _requiredText(String? value, String message) =>
@@ -286,14 +275,20 @@ class _IncidentReportFormState extends State<IncidentReportForm> {
   );
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      BlocBuilder<IncidentSubmissionCubit, IncidentSubmissionState>(
+        bloc: _submission,
+        builder: (_, submission) => _buildForm(submission),
+      );
+
+  Widget _buildForm(IncidentSubmissionState submission) {
     final assets = _assets.toList();
     return AbsorbPointer(
       absorbing: _submitting,
       child: Form(
         key: _formKey,
         onChanged: () {
-          if (_submitError != null) setState(() => _submitError = null);
+          _submission.clearError();
         },
         child: SingleChildScrollView(
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
@@ -343,6 +338,7 @@ class _IncidentReportFormState extends State<IncidentReportForm> {
               TextFormField(
                 minLines: 3,
                 maxLines: 5,
+                initialValue: _draftDescription,
                 autovalidateMode: AutovalidateMode.onUserInteractionIfError,
                 onSaved: (value) => _description = value!.trim(),
                 decoration: _input(
@@ -353,7 +349,7 @@ class _IncidentReportFormState extends State<IncidentReportForm> {
               ),
               IncidentPhotoField(
                 photo: _photo,
-                uploading: _uploadingPhoto,
+                uploading: submission.uploading,
                 onPick: _pickingPhotos ? null : _addPhoto,
                 onRemove: _pickingPhotos
                     ? null
@@ -368,24 +364,27 @@ class _IncidentReportFormState extends State<IncidentReportForm> {
                 ),
               ],
               const SizedBox(height: 16),
-              FilledButton.icon(
-                onPressed: _pickingPhotos || _submitting ? null : _submit,
-                icon: const Icon(Icons.send_outlined, size: 18),
-                label: Text(_submitting ? 'Đang gửi…' : 'Gửi báo cáo'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
-                  disabledBackgroundColor: _submitting
-                      ? AppColors.primary
-                      : null,
-                  disabledForegroundColor: _submitting ? Colors.white : null,
-                  minimumSize: const Size.fromHeight(46),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: FilledButton.icon(
+                  onPressed: _pickingPhotos || _submitting || widget.offline
+                      ? null
+                      : _submit,
+                  icon: const Icon(Icons.send_outlined, size: 18),
+                  label: _submitting
+                      ? const AnimatedStatusLabel('Đang gửi')
+                      : const Text('Gửi báo cáo'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size.fromHeight(46),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
                   ),
                 ),
               ),
-              if (_submitError case final error?)
+              if (submission.error case final error? when !widget.offline)
                 Text(
                   error,
                   style: TextStyle(color: Theme.of(context).colorScheme.error),

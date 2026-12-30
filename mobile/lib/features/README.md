@@ -1,38 +1,28 @@
-# Tổ chức tính năng
+# Tổ chức tính năng (`mobile/lib/features/`)
 
-Màn hình nằm trong `presentation/` của tính năng tương ứng. Widget dành riêng cho một tính năng nằm trong `widgets/` của tính năng đó. AppBar, thanh điều hướng và `MainShell` nằm trong `lib/shared/layouts/`, còn widget được nhiều tính năng sử dụng nằm trong `lib/shared/widgets/`.
+Xem [kiến trúc BLoC/Cubit](../../PROJECT_STRUCTURE.md#kiến-trúc-quản-lý-trạng-thái) để tra state management và cây file đầy đủ.
+App chỉ hỗ trợ 3 vai trò (**Sinh viên**, **Giảng viên**, **Nhân viên kỹ thuật**); vai trò thật luôn lấy từ backend đã xác thực. Xem `docs/PROJECT_AUDIT.md` cho phần còn thiếu.
 
-`profile/presentation/profile_avatar_controller.dart` quản lý trạng thái tải và đổi ảnh đại diện cho AppBar và trang Cá nhân. `booking/controllers/booking_controller.dart` thực hiện gửi và hủy đăng ký. Các hộp xác nhận nằm trong `booking/widgets/booking_action_dialogs.dart`.
+## Quy ước thư mục con
+- `presentation/`: bố cục màn hình, điều hướng, trạng thái cục bộ.
+- `widgets/`: form, danh sách, thẻ, hộp thoại, bottom sheet riêng của tính năng.
+- `controllers/`: Bloc/Cubit và điều phối trạng thái (ngoại lệ: `ProfileAvatarController` đang đặt tại `profile/presentation/profile_avatar_controller.dart`).
+- `data/`: store, repository, truy cập Supabase.
+- `models/`: kiểu dữ liệu bất biến của tính năng.
+- Dùng chung: `lib/shared/layouts/` (`MainShell`, AppBar, thanh điều hướng, `shell_catalog_content.dart`) và `lib/shared/widgets/`.
 
-Lịch dùng ID Supabase để đối chiếu tài sản và ca bận. `ScheduleView` làm mới ngầm khi tab Lịch đang mở ở tiền cảnh.
+## Danh sách tính năng
+- `auth/`: đăng nhập Supabase, khôi phục mật khẩu/OTP, lưu phiên bảo mật (`LoginBloc`).
+- `booking/`: danh mục tài sản, đăng ký/hủy lịch theo ca và ID Supabase, lịch cá nhân, lịch sử (`BookingController`, `ScheduleRefreshCubit`).
+- `incident_report/`: gửi/hủy báo cáo sự cố và ảnh minh chứng qua Supabase (`IncidentSubmissionCubit`, `IncidentHistoryCubit`); thử lại giữ cùng mã gửi khi dữ liệu không đổi.
+- `home/`: Trang chủ, số liệu đặt lịch và lối tắt mở Lịch sử / Lịch của tôi.
+- `notifications/`: hộp thư qua `NoticeStore` (dạng snapshot, không phải Cubit) và mở chi tiết bản ghi từ thông báo.
+- `profile/`: thông tin cá nhân, tùy chọn push, đổi mật khẩu và avatar dùng chung (`ProfileCubit`, `ProfileAvatarController`).
+- `technician/`: dashboard, danh sách/chi tiết công việc và đề xuất bảo trì.
+- `ai_chat/`: trợ lý UTH AI dùng chung 3 vai trò — **chỉ đọc** [`ai_chat/README.md`](ai_chat/README.md) khi sửa UTH AI, voice, lịch sử chat hoặc Edge Function `classify-uth-chat`.
+- `splash/`: màn khởi động có chuyển động (tự dùng ảnh tĩnh `splash_lab.png` khi hệ thống giảm chuyển động).
+- `room/`, `equipment/`: route danh sách tài sản, dùng chung danh mục Supabase từ `booking/data/asset_catalog.dart`.
 
-Khi mở rộng một màn hình, giữ điều phối luồng và trạng thái cấp màn hình trong `presentation/`. Đặt form, danh sách, thẻ và hộp thoại có trách nhiệm riêng trong `widgets/` của tính năng. Giữ quy tắc nghiệp vụ và dữ liệu ở lớp hiện có của tính năng.
-
-- `auth/` tách màn hình đăng nhập, xác thực Supabase và lưu phiên thiết bị.
-- `booking/` tách danh mục tài sản, truy cập đơn Supabase, dữ liệu mẫu,
-  quy tắc đặt lịch, màn Lịch, trang Lịch sử và widget hiển thị.
-- `incident_report/` tách truy cập báo cáo và ảnh minh chứng khỏi form,
-  danh sách và bảng chi tiết báo cáo sự cố.
-- `home/` chứa Trang chủ. `notifications/` tách truy cập hộp thư, dữ liệu
-  mẫu, màn danh sách và thẻ thông báo. `profile/` tách lưu ảnh đại diện
-  khỏi màn Cá nhân.
-- `technician/` chứa model, bộ lọc, lịch và chi tiết công việc. Dashboard và danh sách Công việc là hai widget tab riêng. `TechnicianWorkController` quản lý việc tải và làm mới danh sách cho cả hai tab.
-- `splash/`, `room/` và `equipment/` chứa màn hình khởi động và các danh sách tài sản hiện có.
-
-Menu chọn vị trí và lớp học phần nằm trong `incident_report/widgets/incident_inline_menu.dart`. Phần hiển thị danh sách lịch cá nhân và bộ lọc thông báo nằm trong `booking/widgets/my_bookings_section.dart` và `notifications/widgets/notice_search_filters.dart`. Hai màn hình tương ứng giữ trạng thái lọc và xử lý thao tác.
-
-Trạng thái tải lại danh mục, dữ liệu đã tải và khung thử lại nằm trong `lib/shared/layouts/shell_catalog_content.dart`. `MainShell` dùng chung phần này cho các tab cần danh mục.
-
-`technician/presentation/technician_home_content.dart` ghép dashboard, danh mục phụ trách và đề xuất bảo trì. `MainShell` giữ trạng thái điều hướng và xử lý nút quay lại.
-
-`auth/widgets/login_password_options.dart` chứa các tùy chọn dưới ô mật khẩu. Hộp thoại khôi phục mật khẩu, xác minh OTP và đặt mật khẩu mới nằm trong `auth/widgets/password_recovery_dialog.dart`.
-
-Bảng chi tiết mở từ hộp thư nằm trong `notifications/widgets/notice_details_sheet.dart`. Các nút chọn loại sự cố và công tắc hỗ trợ trong giờ dạy nằm trong `incident_report/widgets/incident_report_controls.dart`. Hộp lưu ý khi mở Lịch nằm trong `booking/widgets/booking_hint.dart`.
-
-`notifications/presentation/notice_navigation.dart` mở đúng báo cáo, công việc hoặc đề xuất khi người dùng chọn thông báo. `notifications_view.dart` quản lý hộp thư và thao tác trên danh sách.
-
-`technician/data/maintenance_proposal_store.dart` gửi đề xuất theo ID tài sản lấy từ danh mục Supabase. Controller giữ danh sách trong phiên và dữ liệu demo. Danh sách công việc và màn chi tiết chỉ tải định kỳ khi màn tương ứng đang hiện.
-
-Phần vẽ vòng trang trí màn hình khởi động nằm trong `splash/widgets/splash_ring_painters.dart`.
-
-App chỉ hỗ trợ Sinh viên, Giảng viên, Nhân viên kỹ thuật. Vai trò thật phải lấy từ backend đã xác thực. Xem `docs/PROJECT_AUDIT.md` để biết phạm vi còn thiếu.
+## Lưu ý liên tính năng và tài liệu chi tiết
+- Dữ liệu và triển khai mô phỏng dùng cho widget/unit test nằm trong [`test/fixtures/`](../../test/fixtures/). `MainShell` mặc định lấy dữ liệu từ store; các snapshot và nguồn cục bộ chỉ được truyền tường minh trong kiểm thử.
+- **Chỉ đọc đúng mục tương ứng** trong [`docs/specs/mobile_behavior.md`](../../../docs/specs/mobile_behavior.md) khi sửa Lịch/Realtime, mạng/offline, Báo cáo sự cố, Kỹ thuật, Splash hoặc cần tra vị trí widget đặc thù.

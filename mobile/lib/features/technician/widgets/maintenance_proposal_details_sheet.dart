@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
-
-import '../../../theme/app_colors.dart';
-import '../models/maintenance_proposal.dart';
-import 'task_details.dart';
+import 'package:uth_room_booking/features/technician/models/maintenance_proposal.dart';
+import 'package:uth_room_booking/features/technician/widgets/task_details.dart';
+import 'package:uth_room_booking/theme/app_colors.dart';
 
 class MaintenanceProposalDetailsSheet extends StatelessWidget {
   const MaintenanceProposalDetailsSheet({

@@ -1,13 +1,13 @@
 import 'dart:typed_data';
 
-import '../../features/auth/models/user_role.dart';
-import '../../features/booking/data/booking_store.dart';
-import '../../features/incident_report/data/incident_report_store.dart';
-import '../../features/notifications/data/notice_store.dart';
-import '../../features/notifications/models/app_notice.dart';
-import '../../features/technician/models/technician_task.dart';
-import '../../features/technician/controllers/maintenance_proposal_controller.dart';
-import '../../features/technician/data/technician_incident_store.dart';
+import 'package:uth_room_booking/features/auth/models/user_role.dart';
+import 'package:uth_room_booking/features/booking/data/booking_store.dart';
+import 'package:uth_room_booking/features/incident_report/data/incident_report_store.dart';
+import 'package:uth_room_booking/features/notifications/data/notice_store.dart';
+import 'package:uth_room_booking/features/notifications/models/app_notice.dart';
+import 'package:uth_room_booking/features/technician/controllers/maintenance_proposal_controller.dart';
+import 'package:uth_room_booking/features/technician/data/technician_incident_store.dart';
+import 'package:uth_room_booking/features/technician/models/technician_task.dart';
 
 abstract final class AppRoute {
   static const splash = '/';

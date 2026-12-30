@@ -18,7 +18,12 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private val settingsRequestCode = 12061
+    private val firstLaunchPermissionsRequestCode = 1001
+    private var settingsResult: MethodChannel.Result? = null
+    private var firstLaunchPermissionsResult: MethodChannel.Result? = null
     private var notificationChannel: MethodChannel? = null
+    private var networkStatus: AndroidNetworkStatus? = null
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -27,6 +32,7 @@ class MainActivity : FlutterActivity() {
     }
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        networkStatus = AndroidNetworkStatus(this, flutterEngine.dartExecutor.binaryMessenger)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             getSystemService(NotificationManager::class.java).createNotificationChannels(
                 listOf(
@@ -41,6 +47,13 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "open" -> result.success(openAppSettings())
+                    "openAndWait" -> {
+                        if (settingsResult != null || !openAppSettings(settingsRequestCode)) {
+                            result.success(false)
+                        } else {
+                            settingsResult = result
+                        }
+                    }
                     "takeNoticeId" -> {
                         val id = intent.getStringExtra("uth_notice_id")?.toLongOrNull()
                         intent.removeExtra("uth_notice_id")
@@ -64,15 +77,22 @@ class MainActivity : FlutterActivity() {
                                 .areNotificationsEnabled()) "granted" else "denied",
                         "camera" to if (checkSelfPermission(Manifest.permission.CAMERA) ==
                                 PackageManager.PERMISSION_GRANTED) "granted" else "denied",
-                        "photos" to "notRequired"
+                        "photos" to "notRequired",
+                        "microphone" to if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                                PackageManager.PERMISSION_GRANTED) "granted" else "denied"
                     ))
-                    "requestOnFirstLaunch" -> {
-                        requestFirstLaunchPermissions()
-                        result.success(true)
-                    }
+                    "requestOnFirstLaunch" -> requestFirstLaunchPermissions(result)
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        firstLaunchPermissionsResult?.success(false)
+        firstLaunchPermissionsResult = null
+        networkStatus?.dispose()
+        networkStatus = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     private fun showForegroundNotification(id: Long, title: String, body: String): Boolean {
@@ -115,33 +135,67 @@ class MainActivity : FlutterActivity() {
         return builder.setSmallIcon(R.drawable.ic_notification)
     }
 
-    private fun openAppSettings(): Boolean {
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == settingsRequestCode) {
+            settingsResult?.success(true)
+            settingsResult = null
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun openAppSettings(requestCode: Int? = null): Boolean {
         val intent = Intent(
             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
             Uri.fromParts("package", packageName, null)
         )
         return try {
-            startActivity(intent)
+            if (requestCode == null) startActivity(intent)
+            else startActivityForResult(intent, requestCode)
             true
         } catch (_: ActivityNotFoundException) {
             false
         }
     }
 
-    private fun requestFirstLaunchPermissions() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == firstLaunchPermissionsRequestCode) {
+            firstLaunchPermissionsResult?.success(true)
+            firstLaunchPermissionsResult = null
+        }
+    }
+
+    private fun requestFirstLaunchPermissions(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            result.success(true)
+            return
+        }
         val preferences = getSharedPreferences("app_permissions", MODE_PRIVATE)
         val firstLaunchKey = "initial_permissions_requested"
-        if (preferences.getBoolean(firstLaunchKey, false)) return
+        if (preferences.getBoolean(firstLaunchKey, false)) {
+            result.success(true)
+            return
+        }
 
         val permissions = buildList {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 add(Manifest.permission.POST_NOTIFICATIONS)
             }
             add(Manifest.permission.CAMERA)
+            add(Manifest.permission.RECORD_AUDIO)
         }.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
 
-        if (permissions.isNotEmpty()) requestPermissions(permissions.toTypedArray(), 1001)
         preferences.edit().putBoolean(firstLaunchKey, true).apply()
+        if (permissions.isEmpty()) {
+            result.success(true)
+        } else {
+            firstLaunchPermissionsResult = result
+            requestPermissions(permissions.toTypedArray(), firstLaunchPermissionsRequestCode)
+        }
     }
 }

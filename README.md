@@ -10,6 +10,8 @@ UTH Lab là ứng dụng Flutter để đăng ký sử dụng phòng máy và th
 
 ## Chạy ứng dụng
 
+Thành viên mới xem [hướng dẫn cài đặt sau khi pull](docs/SETUP.md) để cấu hình mobile, web quản trị và môi trường thử nghiệm.
+
 Cài Flutter SDK và Android SDK, sau đó kết nối điện thoại Android hoặc mở trình giả lập. Từ thư mục gốc của repo, chạy:
 
 ```powershell

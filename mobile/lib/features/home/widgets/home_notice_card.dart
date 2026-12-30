@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
-
-import '../../../theme/app_text_sizes.dart';
-
 import 'package:uth_room_booking/theme/app_colors.dart';
+import 'package:uth_room_booking/theme/app_text_sizes.dart';
 
 const _paleTeal = Color(0xFFDCEFEF);
 const _border = Color(0xFFD6E6E7);
