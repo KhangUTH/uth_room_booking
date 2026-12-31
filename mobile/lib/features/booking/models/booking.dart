@@ -161,6 +161,7 @@ typedef GroupBookingSettings = ({int minimumStudents, bool approvedOnly});
 typedef StudentGroup = ({String id, Booking booking, BookingDetails details});
 
 typedef GroupInvitePreview = ({
+  Duration remaining,
   String location,
   int joined,
   int count,

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:uth_room_booking/core/network/paged_rows.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -24,7 +25,8 @@ typedef NoticeInboxState = ({
 
 class NoticeStore extends Cubit<NoticeInboxState> {
   NoticeStore(this._client, {this.pushPreferenceKey, this.preferences})
-    : super((
+    : _owner = _client.auth.currentUser?.id,
+      super((
         notices: const [],
         read: const {},
         saved: const {},
@@ -49,6 +51,31 @@ class NoticeStore extends Cubit<NoticeInboxState> {
   ));
 
   final SupabaseClient _client;
+  final String? _owner;
+  String? _registeredToken;
+  bool _tokenDirty = false;
+  bool _signingOut = false;
+  bool get _sessionActive =>
+      !isClosed && !_signingOut && _owner == _client.auth.currentUser?.id;
+
+  Future<void> tokenChanged() async {
+    if (!_sessionActive) return;
+    if (_pushSaving) {
+      _tokenDirty = true;
+      return;
+    }
+    await syncPushPreference();
+  }
+
+  void _finishPushSync() {
+    _pushSaving = false;
+    if (!isClosed) _publish();
+    if (_tokenDirty && _sessionActive) {
+      _tokenDirty = false;
+      Timer.run(() => unawaited(syncPushPreference()));
+    }
+  }
+
   final String? pushPreferenceKey;
   final SharedPreferencesAsync? preferences;
   Future<void>? _restoringPush;
@@ -79,7 +106,7 @@ class NoticeStore extends Cubit<NoticeInboxState> {
   void start() {
     if (supportsPush && pushPreferenceKey != null) {
       _pushLifecycle ??= AppLifecycleListener(
-        onResume: () => unawaited(syncPushPreference()),
+        onResume: () => unawaited(tokenChanged()),
       );
       unawaited(syncPushPreference());
     }
@@ -96,7 +123,7 @@ class NoticeStore extends Cubit<NoticeInboxState> {
   }
 
   Future<void> syncPushPreference() {
-    if (!supportsPush || pushPreferenceKey == null || isClosed) {
+    if (!supportsPush || pushPreferenceKey == null || !_sessionActive) {
       return Future.value();
     }
     if (_pushSaving) return _restoringPush ?? Future.value();
@@ -120,38 +147,48 @@ class NoticeStore extends Cubit<NoticeInboxState> {
       if (_pushEnabled) {
         // A granted permission opts in by default unless the user chose Off.
         if (preference == null) await storage.setBool(key, true);
-        if (_pushRegistered != true) await _registerPushToken();
+        await _registerPushToken();
       } else if (_pushRegistered != false) {
         await _unregisterPushToken();
       }
     } catch (_) {
+      if (_pushEnabled) _pushRegistered = null;
       // The selected preference is reflected locally; retry token registration
       // when the app resumes or the inbox reconnects.
     } finally {
-      _pushSaving = false;
-      if (!isClosed) _publish();
+      _finishPushSync();
     }
   }
 
   Future<bool> _registerPushToken() async {
+    if (!_sessionActive) return false;
     final token = await AppPermissions.androidPushToken().timeout(
       const Duration(seconds: 10),
     );
-    if (isClosed || token == null || token.isEmpty) return false;
+    if (!_sessionActive || !_pushEnabled) return false;
+    if (token != null &&
+        token.isNotEmpty &&
+        token == _registeredToken &&
+        _pushRegistered == true) {
+      return true;
+    }
+    _pushRegistered = null;
+    if (token == null || token.isEmpty) return false;
     await _client
         .rpc<void>(
           'set_mobile_notification_token',
           params: {'device_token': token},
         )
         .timeout(const Duration(seconds: 10));
-    if (isClosed) return false;
+    if (!_sessionActive) return false;
+    _registeredToken = token;
     _pushRegistered = true;
     return true;
   }
 
   Future<bool> setPushEnabled(bool enabled) async {
     await _restoringPush;
-    if (!supportsPush || isClosed || _pushSaving) return false;
+    if (!supportsPush || !_sessionActive || _pushSaving) return false;
     final previous = _pushEnabled;
     _pushSaving = true;
     _publish();
@@ -175,13 +212,13 @@ class NoticeStore extends Cubit<NoticeInboxState> {
       return true;
     } finally {
       _pushEnabled = applied ? enabled : previous;
-      _pushSaving = false;
-      if (!isClosed) _publish();
+      _finishPushSync();
     }
   }
 
   Future<void> _unregisterPushToken() async {
-    if (_client.auth.currentSession != null) {
+    if (_client.auth.currentSession != null &&
+        _client.auth.currentUser?.id == _owner) {
       await _client
           .rpc<void>(
             'set_mobile_notification_token',
@@ -189,11 +226,13 @@ class NoticeStore extends Cubit<NoticeInboxState> {
           )
           .timeout(const Duration(seconds: 5));
     }
+    _registeredToken = null;
     _pushRegistered = false;
   }
 
   Future<void> unregisterPush() async {
     if (!supportsPush) return;
+    _signingOut = true;
     await _restoringPush;
     _pushEnabled = false;
     if (!isClosed) _publish();
@@ -217,13 +256,15 @@ class NoticeStore extends Cubit<NoticeInboxState> {
     var changed = false;
     final obsolete = <int>{};
     try {
-      final rows = await _client
-          .from('app_notifications')
-          .select(
-            'id,booking_id,incident_report_id,maintenance_proposal_id,title,message,created_at,is_read,is_saved,bookings(status)',
-          )
-          .order('id', ascending: false)
-          .timeout(const Duration(seconds: 10));
+      final rows = await readPagedRows((cursor, size) {
+        var query = _client
+            .from('app_notifications')
+            .select(
+              'id,booking_id,incident_report_id,maintenance_proposal_id,title,message,created_at,is_read,is_saved,bookings(status)',
+            );
+        if (cursor != null) query = query.lt('id', cursor['id'] as int);
+        return query.order('id', ascending: false).limit(size);
+      });
       if (isClosed || revision != _revision) return;
       // Strip the nested relation before comparing inbox snapshots.
       for (final row in rows) {

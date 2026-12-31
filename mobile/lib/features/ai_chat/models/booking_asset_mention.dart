@@ -33,6 +33,12 @@ String normalizeBookingQuestion(String input) {
   ).trim();
 }
 
+String? courseCodeIn(String question) =>
+    RegExp(r'\blop(?: hoc phan)? ([a-z]+\d+[a-z0-9]*)\b')
+        .allMatches(normalizeBookingQuestion(question))
+        .lastOrNull?[1]
+        ?.toUpperCase();
+
 String? equipmentKindIn(String question) {
   final text = normalizeBookingQuestion(question);
   final match = RegExp(

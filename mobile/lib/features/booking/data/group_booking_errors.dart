@@ -1,6 +1,8 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uth_room_booking/core/network/connection_failure.dart';
 
+const expiredGroupInvite = PostgrestException(message: 'group_unavailable');
+
 bool isGroupUnavailable(Object? error) =>
     error is PostgrestException && error.message == 'group_unavailable';
 

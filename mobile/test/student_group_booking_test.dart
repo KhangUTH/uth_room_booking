@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uth_room_booking/core/network/paged_rows.dart';
 import 'package:uth_room_booking/features/ai_chat/data/booking_chat_repository.dart';
 import 'package:uth_room_booking/features/ai_chat/data/lab_help_chat_repository.dart';
 import 'package:uth_room_booking/features/ai_chat/data/availability_chat_repository.dart';
@@ -94,6 +95,8 @@ class _Backend {
       '/rest/v1/rpc/mobile_busy_booking_slots' => <dynamic>[],
       '/rest/v1/rpc/create_student_group_booking' => room(),
       '/rest/v1/rpc/preview_student_group_booking' => {
+        'expires_at': '2027-01-01T00:00:00Z',
+        'server_now': '2026-12-31T23:50:00Z',
         'room_name': 'Phòng máy H507',
         'location': 'Tòa H, Tầng 5',
         'joined_count': 12,
@@ -251,6 +254,35 @@ class _WidgetGroupStore extends BookingStore {
 }
 
 void main() {
+  test('Đọc đủ lịch qua nhiều trang, không trùng dòng biên', () async {
+    final rows = await readPagedRows((cursor, size) async {
+      final start = (cursor?['id'] as int? ?? 206) - 1;
+      return [
+        for (var i = start; i > 0 && i > start - size; i--) {'id': i},
+      ];
+    });
+    expect(rows.map((row) => row['id']), List.generate(205, (i) => 205 - i));
+  });
+
+  test('Hiển thị lịch khi cấu hình nhóm chưa phản hồi', () async {
+    final client = await _client(_Backend(), 'student');
+    addTearDown(client.dispose);
+    final pending = Completer<GroupBookingSettings>();
+    final store = _WidgetGroupStore(client)..pendingSettings = pending;
+    final controller = BookingController(
+      today: DateUtils.dateOnly(BookingStore.campusNow),
+      role: UserRole.student,
+      initialBookings: [],
+      store: store,
+    );
+    addTearDown(controller.close);
+    await controller.refreshHistory().timeout(const Duration(seconds: 2));
+    expect(controller.hasHistory, isTrue);
+    expect(pending.isCompleted, isFalse);
+    pending.complete((minimumStudents: 10, approvedOnly: false));
+    expect(await controller.minimumForGroup(), 10);
+  });
+
   test('Link mời giữ mã đến khi xử lý và bỏ qua URI không hợp lệ', () async {
     expect(
       groupInvitationUrl('AB7K92').toString(),
@@ -385,6 +417,9 @@ void main() {
     await tester.pump();
     expect(find.text('Đang tham gia nhóm…'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(find.text('Đang tham gia nhóm…'), findsOneWidget);
     pending.complete();
     await tester.pumpAndSettle();
     expect(joined, ['AB7K92']);
@@ -492,6 +527,31 @@ void main() {
     await tester.tap(find.byTooltip('Đóng'));
     await tester.pumpAndSettle();
     expect(find.text('LỖI TRUY CẬP'), findsNothing);
+  });
+
+  testWidgets('Mã không còn khả dụng trong khi đang xem', (tester) async {
+    var calls = 0;
+    await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+    unawaited(
+      showGroupJoinSheet(
+        tester.element(find.byType(Scaffold)),
+        initialCode: 'AB7K92',
+        preview: (_) async {
+          if (++calls == 1) return sampleGroupPreview;
+          throw const PostgrestException(message: 'group_unavailable');
+        },
+        join: (_) async => fail('Mã không còn hiệu lực'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Xác nhận tham gia'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(calls, 2);
+    expect(find.text('Xác nhận tham gia'), findsNothing);
+    expect(find.text('Không thể tham gia nhóm'), findsOneWidget);
+    await tester.tap(find.byTooltip('Đóng'));
+    await tester.pumpAndSettle();
   });
 
   testWidgets('Liên kết hết hạn báo lỗi mà không yêu cầu nhập lại', (

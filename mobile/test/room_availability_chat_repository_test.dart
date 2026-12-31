@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uth_room_booking/features/ai_chat/controllers/chat_controller.dart';
 import 'package:uth_room_booking/features/ai_chat/data/availability_chat_repository.dart';
 import 'package:uth_room_booking/features/ai_chat/data/booking_chat_repository.dart';
+import 'package:uth_room_booking/features/ai_chat/data/chat_plan.dart';
 import 'package:uth_room_booking/features/ai_chat/data/gemini_chat_repository.dart';
 import 'package:uth_room_booking/features/ai_chat/data/lab_help_chat_repository.dart';
 import 'package:uth_room_booking/features/ai_chat/data/uth_campus_chat_repository.dart';
@@ -20,12 +21,15 @@ import 'package:uth_room_booking/features/booking/models/booking.dart';
 import 'fixtures/mock_chat_repository.dart';
 
 class _Store extends BookingStore {
-  _Store(super.client);
+  _Store(
+    super.client, {
+    this.assigned = const [(code: 'CN2302E', name: 'Lập trình Web')],
+  });
+
+  final List<CourseSection> assigned;
 
   @override
-  Future<List<CourseSection>> courses() async => [
-    (code: 'CN2302E', name: 'Lập trình Web'),
-  ];
+  Future<List<CourseSection>> courses() async => assigned;
 
   DateTime? requestedDay;
   DateTime? requestedBookingsDay;
@@ -61,9 +65,10 @@ void main() {
   test('compound query validates both calls before reading and generates a local follow-up without a second request', () async {
     final now = BookingStore.campusNow;
     final day = DateTime(now.year, now.month, now.day + 2);
-    final iso = day.toIso8601String().split('T').first;
+    var iso = day.toIso8601String().split('T').first;
     final requests = <Map>[];
     var invalid = true;
+    var correcting = false;
     final client = SupabaseClient(
       'https://example.supabase.co',
       'test-key',
@@ -86,8 +91,12 @@ void main() {
                 'args': {
                   'date': iso,
                   'onlyFree': true,
-                  'shifts': [1, 2, 4],
-                  'people': invalid ? -1 : 20,
+                  'shifts': correcting ? [2] : [1, 2, 4],
+                  'people': invalid
+                      ? -1
+                      : correcting
+                      ? 30
+                      : 20,
                 },
               },
             ],
@@ -146,13 +155,35 @@ void main() {
     expect((await repo.replyTo(ChatMessage(text))).type, ChatReplyType.unknown);
     expect(reads, 0);
     invalid = false;
+    final wrongDay = await repo.replyTo(
+      ChatMessage(text.replaceFirst('Ngày mốt', 'Ngày mai')),
+    );
+    expect(wrongDay.type, ChatReplyType.unknown);
+    final numericDay = await repo.replyTo(
+      ChatMessage(text.replaceFirst('Ngày mốt', 'Ngày 31/12/2020')),
+    );
+    expect(numericDay.type, ChatReplyType.unknown);
+    expect(reads, 0);
     final reply = await repo.replyTo(ChatMessage(text));
     expect(requests.first['planVersion'], 2);
     expect(reads, 1);
     expect(reply.bookings, hasLength(1));
     expect(reply.availableAssets.map((e) => e.slot.index), [1, 3]);
-    expect(requests, hasLength(2));
+    expect(requests, hasLength(4));
     expect(reply.text, contains('xem chi tiết'));
+    correcting = true;
+    const correction =
+        'Không phải ngày mốt, ý mình là ngày mai. Xem lịch của mình rồi tìm phòng cho 30 người ca 2 nếu rảnh.';
+    expect(
+      (await repo.replyTo(ChatMessage(correction))).type,
+      ChatReplyType.unknown,
+    );
+    expect(reads, 1);
+    final tomorrow = DateTime(now.year, now.month, now.day + 1);
+    iso = tomorrow.toIso8601String().split('T').first;
+    final corrected = await repo.replyTo(ChatMessage(correction));
+    expect(corrected.roomSearch?.date, tomorrow);
+    expect(reads, 2);
   });
 
   void conversation(
@@ -315,6 +346,207 @@ void main() {
       expect(semantic.roomSearch?.people, 20);
     },
   );
+
+  group('teacher plans', () {
+    final now = BookingStore.campusNow;
+    final day = DateTime(now.year, now.month, now.day + 1);
+    final iso = day.toIso8601String().split('T').first;
+    late AvailabilityChatRepository local;
+    var reads = 0;
+    setUp(() {
+      reads = 0;
+      final client = SupabaseClient('https://example.supabase.co', 'test-key');
+      addTearDown(client.dispose);
+      final controller = BookingController(
+        today: DateTime(now.year, now.month, now.day),
+        role: UserRole.teacher,
+        initialBookings: [],
+        store: _Store(
+          client,
+          assigned: const [
+            (code: 'CN2302E', name: 'Lập trình Web'),
+            (code: 'CN2302C', name: 'Lập trình mạng'),
+          ],
+        ),
+      );
+      addTearDown(controller.close);
+      BookingAsset asset(String name, int capacity) => (
+        id: name,
+        name: name,
+        detail: '',
+        capacity: capacity,
+        slots: List.filled(4, SlotStatus.free),
+      );
+      local = AvailabilityChatRepository(
+        BookingChatRepository(
+          loadSchedule: (_) async => [],
+          loadScheduleForDate: (_) async {
+            reads++;
+            return [];
+          },
+        ),
+        controller,
+        () async => (
+          rooms: [asset('H509', 32)],
+          equipment: [asset('Micro TOA', 0), asset('Bàn phím', 0)],
+          roomsUnavailableToTeachers: <String>{},
+        ),
+      );
+    });
+
+    Future<ChatReply> run(
+      String text,
+      Map<String, Object> args, {
+      AvailabilitySearch? previous,
+      bool combined = false,
+      bool equipment = false,
+    }) {
+      final plan = ChatPlan(
+        ChatMessage(text, previousRoomSearch: previous),
+        UserRole.teacher,
+      );
+      return plan.execute({
+        'intent': 'read_plan',
+        'steps': [
+          if (combined)
+            {
+              'intent': 'tool_call',
+              'name': 'get_my_schedule',
+              'args': {'date': iso},
+            },
+          {
+            'intent': 'tool_call',
+            'name': equipment ? 'search_equipment' : 'search_available_rooms',
+            'args': args,
+          },
+        ],
+      }, local);
+    }
+
+    test(
+      'combined schedule keeps the assigned course on the first lookup',
+      () async {
+        final reply = await run(
+          'Ngày mai tôi có lịch gì? Nếu rảnh tìm phòng cho lớp CN2302E có 30 sinh viên ca 2 và 4.',
+          {
+            'date': iso,
+            'shifts': [2, 4],
+            'people': 30,
+            'onlyFree': true,
+          },
+          combined: true,
+        );
+        expect(reply.roomSearch?.courseCode, 'CN2302E');
+        expect(reply.availableAssets.map((a) => a.slot.index), [1, 3]);
+      },
+    );
+
+    test('explicit course replaces old course with or without reuse', () async {
+      final prior = AvailabilitySearch(
+        date: day,
+        shift: RoomSearchShift.ca2,
+        people: 30,
+        courseCode: 'CN2302E',
+      );
+      for (final reuse in [true, false]) {
+        final reply = await run(
+          'Đổi sang lớp học phần cn2302c, sĩ số 28 sinh viên, chuyển sang ca 4.',
+          {
+            if (reuse) 'reuse': true,
+            if (!reuse) 'date': iso,
+            'people': 28,
+            'shifts': [4],
+          },
+          previous: prior,
+        );
+        expect(reply.roomSearch?.courseCode, 'CN2302C');
+        expect(reply.availableAssets.single.slot.index, 3);
+      }
+      final unknown = await run('Đổi sang lớp CN9999X, ca 4 cho 28 sinh viên', {
+        'reuse': true,
+        'people': 28,
+        'shifts': [4],
+      }, previous: prior);
+      expect(unknown.availableAssets, isEmpty);
+      expect(unknown.courses, hasLength(2));
+      final changed = await run('Đổi sang lớp CN2302C, ca 4', {
+        'reuse': true,
+        'shifts': [4],
+      }, previous: prior);
+      expect(changed.roomSearch?.people, isNull);
+      expect(changed.availableAssets, isEmpty);
+    });
+
+    test('named microphone combines with schedule without generic equipment noun', () async {
+      const text =
+          'Không phải ngày mốt, ý tôi là ngày mai. Kiểm tra lịch của tôi rồi tìm micro nếu rảnh ở ca 2 hoặc ca 4.';
+      final args = {
+        'date': iso,
+        'shifts': [2, 4],
+        'onlyFree': true,
+      };
+      await run(text, {...args, 'people': 28}, combined: true);
+      expect(reads, 0);
+      final result = await run(
+        text,
+        {...args, 'equipment': 'microphone'},
+        combined: true,
+        equipment: true,
+      );
+      expect(reads, 1);
+      expect(result.availableAssets.map((a) => a.slot.index), [1, 3]);
+      expect(
+        result.availableAssets.every((a) => a.asset.name == 'Micro TOA'),
+        isTrue,
+      );
+    });
+  });
+
+  conversation('projector calendar accepts equipment only', (
+    _,
+    _,
+    _,
+    tomorrow,
+    _,
+    _,
+    availability,
+  ) async {
+    final plan = ChatPlan(
+      ChatMessage('Lịch máy chiếu trống ngày mai ca 2'),
+      UserRole.student,
+    );
+    expect(plan.assetCalendar, isTrue);
+    Future<ChatReply> run(ChatPlan query, String name) => query.execute({
+      'intent': 'read_plan',
+      'steps': [
+        {
+          'intent': 'tool_call',
+          'name': name,
+          'args': {
+            'date': tomorrow.toIso8601String().split('T').first,
+            'shifts': [2],
+            if (name == 'search_equipment') 'equipment': 'projector',
+          },
+        },
+      ],
+    }, availability);
+    final result = await run(plan, 'search_equipment');
+    expect(result.roomSearch?.isEquipment, isTrue);
+    expect(result.roomSearch?.assetName, 'máy chiếu');
+    expect(result.roomSearch?.date, tomorrow);
+    expect(
+      (await run(plan, 'search_available_rooms')).type,
+      ChatReplyType.unknown,
+    );
+    final rooms = ChatPlan(
+      ChatMessage('Lịch phòng máy trống ngày mai ca 2'),
+      UserRole.student,
+    );
+    expect(
+      (await run(rooms, 'search_available_rooms')).roomSearch?.isEquipment,
+      isFalse,
+    );
+  });
 
   test(
     'asset calendar rejects personal schedule and never reads bookings',
@@ -674,6 +906,25 @@ void main() {
     expect(pm.roomSearch?.date, tomorrow.subtract(const Duration(days: 1)));
     expect(initial.type, ChatReplyType.availability);
     expect(initial.availableAssets.single.asset, headset);
+    final microphone = await repository.replyTo(
+      ChatMessage(
+        'Thế còn micro thì sao?',
+        previousRoomSearch: initial.roomSearch,
+      ),
+    );
+    expect(microphone.roomSearch?.date, tomorrow);
+    expect(microphone.roomSearch?.shift, RoomSearchShift.ca2);
+    expect(microphone.roomSearch?.assetName, 'micro');
+    expect(microphone.availableAssets, isEmpty);
+    final switched = await repository.replyTo(
+      ChatMessage(
+        'Thế còn bàn phím thì sao?',
+        previousRoomSearch: microphone.roomSearch,
+      ),
+    );
+    expect(switched.availableAssets.single.asset, keyboard);
+    expect(switched.availableAssets.single.slot.date, tomorrow);
+    expect(switched.availableAssets.single.slot.index, 1);
     expect(initial.availableAssets.single.slot, (
       date: tomorrow,
       asset: 'busy',

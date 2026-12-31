@@ -46,6 +46,22 @@ class BookingController extends Cubit<BookingState> {
   List<_BookingEntry> get _bookings => state.entries;
   int _historyRequest = 0;
   Future<GroupBookingSettings>? _settingsRequest;
+  DateTime? _settingsLoadedAt;
+
+  Future<void> _refreshSettingsIfNeeded() async {
+    final last = _settingsLoadedAt;
+    if (_settingsRequest != null ||
+        (last != null &&
+            _clock().difference(last) < const Duration(minutes: 1))) {
+      return;
+    }
+    try {
+      await minimumForGroup();
+    } catch (_) {
+      // Keep the previous policy. Submission still forces a fresh check.
+    }
+  }
+
   bool get hasHistory => state.hasHistory;
   bool get liveGroups =>
       role == UserRole.student && store?.studentGroups == true;
@@ -79,7 +95,10 @@ class BookingController extends Cubit<BookingState> {
     final request = _settingsRequest ??= store!.groupSettings();
     try {
       final settings = await request;
-      if (_settingsRequest == request) _setSettings(settings);
+      if (_settingsRequest == request && !isClosed) {
+        _settingsLoadedAt = _clock();
+        _setSettings(settings);
+      }
       return groupSettings.minimumStudents;
     } finally {
       if (_settingsRequest == request) _settingsRequest = null;
@@ -238,17 +257,13 @@ class BookingController extends Cubit<BookingState> {
     final source = store;
     if (source == null) return;
     final request = ++_historyRequest;
+    if (liveGroups) unawaited(_refreshSettingsIfNeeded());
     final snapshot = liveGroups
         ? await source.historySnapshot()
         : (
             entries: await source.history(),
             details: const <String, BookingDetails>{},
           );
-    if (liveGroups) {
-      try {
-        await minimumForGroup();
-      } catch (_) {}
-    }
     if (isClosed || request != _historyRequest) return;
     emit((
       entries: List.unmodifiable(snapshot.entries),

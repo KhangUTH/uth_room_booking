@@ -14,12 +14,18 @@ abstract final class AppPermissions {
         : 'open',
   );
 
-  static void onNoticeTap(Future<void> Function()? callback) {
+  static void onNoticeTap(
+    Future<void> Function()? callback, {
+    Future<void> Function()? onTokenChanged,
+  }) {
     _channel.setMethodCallHandler(
       callback == null
           ? null
           : (call) async {
               if (call.method == 'noticeTapped') await callback();
+              if (call.method == 'pushTokenChanged') {
+                await onTokenChanged?.call();
+              }
             },
     );
   }

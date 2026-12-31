@@ -39,40 +39,18 @@ class ChatReplyCards extends StatelessWidget {
     final reply = message.reply!;
     final colors = Theme.of(context).colorScheme;
     return switch (reply.type) {
-      ChatReplyType.availability
-          when reply.availableAssets.isNotEmpty &&
-              reply.availableAssets.every(
-                (entry) => entry.asset.capacity > 0,
-              ) =>
+      ChatReplyType.availability when reply.availableAssets.isNotEmpty =>
         ChatRoomSuggestions(
           key: ObjectKey(reply),
           assets: reply.availableAssets,
           animate: animateAvailability,
           onOpen: (slot, asset) => onOpenAvailability((
             slot: slot,
-            isEquipment: false,
-            studentCount: reply.roomSearch?.people,
+            isEquipment: asset.capacity == 0,
+            studentCount: asset.capacity == 0 ? null : reply.roomSearch?.people,
             courseCode: reply.roomSearch?.courseCode,
           )),
         ),
-      ChatReplyType.availability => Column(
-        spacing: 8,
-        children: [
-          for (final (:slot, :asset) in reply.availableAssets)
-            ChatAvailableAssetCard(
-              asset: asset,
-              slot: slot,
-              onOpen: () => onOpenAvailability((
-                slot: slot,
-                isEquipment: asset.capacity == 0,
-                courseCode: reply.roomSearch?.courseCode,
-                studentCount: asset.capacity == 0
-                    ? null
-                    : reply.roomSearch?.people,
-              )),
-            ),
-        ],
-      ),
       ChatReplyType.rooms || ChatReplyType.booking when live => Align(
         alignment: AlignmentDirectional.centerStart,
         child: TextButton(
@@ -187,7 +165,9 @@ class ChatReplyCards extends StatelessWidget {
           ),
         ),
       ),
-      ChatReplyType.unknown || ChatReplyType.text => const SizedBox.shrink(),
+      ChatReplyType.availability ||
+      ChatReplyType.unknown ||
+      ChatReplyType.text => const SizedBox.shrink(),
     };
   }
 

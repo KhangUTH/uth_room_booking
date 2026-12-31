@@ -222,7 +222,10 @@ class _MainShellState extends State<MainShell> {
     }
     widget.noticeStore?.start();
     if (widget.noticeStore != null && NoticeStore.supportsPush) {
-      AppPermissions.onNoticeTap(_handleNoticeTap);
+      AppPermissions.onNoticeTap(
+        _handleNoticeTap,
+        onTokenChanged: widget.noticeStore!.tokenChanged,
+      );
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _handleNoticeTap();
       });

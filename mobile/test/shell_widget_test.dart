@@ -1369,11 +1369,12 @@ void main() {
     const channel = MethodChannel('uth_room_booking/app_settings');
     final messenger = tester.binding.defaultBinaryMessenger;
     var granted = false;
+    var deviceToken = 'test-push-token-0123456789';
     messenger.setMockMethodCallHandler(
       channel,
       (call) async => switch (call.method) {
         'status' => {'notifications': granted ? 'granted' : 'denied'},
-        'pushToken' => 'test-push-token-0123456789',
+        'pushToken' => deviceToken,
         _ => null,
       },
     );
@@ -1448,6 +1449,11 @@ void main() {
       expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
       expect(await preferences.getBool(key), isTrue);
       expect(registrations, before + 1);
+      await tester.runAsync(store.syncPushPreference);
+      expect(registrations, before + 1);
+      deviceToken = 'rotated-push-token-0123456789-$before';
+      await tester.runAsync(store.syncPushPreference);
+      expect(registrations, before + 2);
       final beforeOff = removals;
       await tester.ensureVisible(find.byType(Switch));
       await tester.tap(find.byType(Switch));
@@ -1458,7 +1464,7 @@ void main() {
       await tester.runAsync(store.syncPushPreference);
       await tester.pumpAndSettle();
       expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
-      expect(registrations, before + 1);
+      expect(registrations, before + 2);
       await unmountApp(tester);
       await store.close();
       final reopened = NoticeStore(
@@ -1468,7 +1474,7 @@ void main() {
       );
       await tester.runAsync(reopened.syncPushPreference);
       expect(reopened.state.pushEnabled, isFalse);
-      expect(registrations, before + 1);
+      expect(registrations, before + 2);
       await reopened.close();
     }
   }, variant: const TargetPlatformVariant({TargetPlatform.android}));

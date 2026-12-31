@@ -1,8 +1,11 @@
 import 'package:uth_room_booking/features/ai_chat/data/chat_repository.dart';
 import 'package:uth_room_booking/features/ai_chat/data/chat_tool_call.dart';
+import 'package:uth_room_booking/features/ai_chat/models/availability_question.dart';
 import 'package:uth_room_booking/features/ai_chat/models/booking_asset_mention.dart';
 import 'package:uth_room_booking/features/ai_chat/models/chat_message.dart';
 import 'package:uth_room_booking/features/auth/models/user_role.dart';
+import 'package:uth_room_booking/features/booking/data/booking_store.dart';
+import 'package:uth_room_booking/features/booking/models/booking.dart';
 
 /// Classify by structure before a local repository can consume only one clause.
 /// Keep simple requests, explicit UI selections and private drafts on device.
@@ -16,21 +19,39 @@ class ChatPlan {
   AvailabilitySearch? get active =>
       message.previousRoomSearch ?? message.recentSearch;
 
-  bool get assetCalendar {
+  late final String? _calendarTool = _readCalendarTool();
+
+  String? _readCalendarTool() {
     final index = words.indexOf('lich');
-    if (role == UserRole.technician || index < 0) return false;
+    if (role == UserRole.technician ||
+        index < 0 ||
+        words
+            .skip(index + 1)
+            .any(const {'minh', 'toi', 'em', 'tui'}.contains)) {
+      return null;
+    }
     final subject = words
         .skip(index + 1)
         .skipWhile(const {'su', 'dung', 'cua', 'dat', 'muon'}.contains)
-        .firstOrNull;
-    return const {'phong', 'lab', 'may', 'thiet'}.contains(subject) &&
-        !words.skip(index + 1).any(const {'minh', 'toi', 'em', 'tui'}.contains);
+        .take(2);
+    if (subject.firstOrNull == 'thiet' ||
+        equipmentKindIn(subject.join(' ')) != null) {
+      return 'search_equipment';
+    }
+    return const {'phong', 'lab', 'may'}.contains(subject.firstOrNull)
+        ? 'search_available_rooms'
+        : null;
   }
+
+  bool get assetCalendar => _calendarTool != null;
+
+  late final String? _namedEquipment = equipmentKindIn(message.text);
 
   bool get combined =>
       !assetCalendar &&
       words.contains('lich') &&
-      words.any(const {'phong', 'lab', 'thiet', 'may'}.contains) &&
+      (_namedEquipment != null ||
+          words.any(const {'phong', 'lab', 'thiet', 'may'}.contains)) &&
       words.any(const {'va', 'roi', 'neu', 'thi', 'dong'}.contains);
 
   bool get ambiguousCalendar =>
@@ -198,6 +219,13 @@ class ChatPlan {
   );
 
   ChatReply get clarification {
+    if (_calendarTool == 'search_equipment') {
+      return const ChatReply(
+        ChatReplyType.unknown,
+        'Bạn muốn tìm thiết bị nào còn trống vào ngày và ca nào?',
+        retainsContext: true,
+      );
+    }
     if (assetCalendar) {
       return const ChatReply(
         ChatReplyType.unknown,
@@ -329,10 +357,7 @@ class ChatPlan {
     if (assetCalendar || sizeEdit) {
       if (steps.length != 1 || steps.first is! Map) return clarification;
       final step = steps.first as Map;
-      if (step['name'] !=
-          (assetCalendar && words.contains('thiet')
-              ? 'search_equipment'
-              : 'search_available_rooms')) {
+      if (step['name'] != (_calendarTool ?? 'search_available_rooms')) {
         return clarification;
       }
       final args = step['args'];
@@ -382,9 +407,25 @@ class ChatPlan {
     final day = steps.first['args']['date'];
     if (steps.first['name'] != 'get_my_schedule' ||
         search == null ||
+        (_namedEquipment != null &&
+            !words.any(const {'phong', 'lab'}.contains) &&
+            (!search.isEquipment ||
+                equipmentKindIn(search.assetName ?? '') != _namedEquipment)) ||
         day == null ||
         search.date?.toIso8601String().split('T').first != day) {
       return clarify;
+    }
+    final text = foldBookingShiftWords(message.text);
+    if (ChatToolCall.explicitDate.hasMatch(text)) {
+      final dayText = text
+          .split(AvailabilityQuestion.correction)
+          .lastWhere(ChatToolCall.explicitDate.hasMatch);
+      final now = BookingStore.campusNow;
+      final requested = readBookingDate(
+        dayText,
+        DateTime(now.year, now.month, now.day),
+      );
+      if (requested != search.date) return clarification;
     }
     final schedule = await local.replyTo(commands.first);
     if (message.isCancelled ||

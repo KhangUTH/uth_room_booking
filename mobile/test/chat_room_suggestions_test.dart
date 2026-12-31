@@ -88,6 +88,46 @@ void main() {
     expect(opacity('H502'), 1);
   });
 
+  testWidgets('gộp ca thiết bị, giữ tên, vị trí và đúng ca khi mở Lịch', (
+    tester,
+  ) async {
+    const BookingAsset device = (
+      id: 'mic',
+      name: 'Micro TOA DM-1100',
+      detail: 'H005 - Trung Tâm Thông Tin Thư Viện',
+      capacity: 0,
+      slots: [],
+    );
+    final slots = [
+      for (final index in [1, 3])
+        (date: day, asset: device.bookingKey, index: index),
+    ];
+    BookingSlot? opened;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 264,
+            child: ChatRoomSuggestions(
+              assets: [for (final slot in slots) (asset: device, slot: slot)],
+              animate: false,
+              onOpen: (slot, _) => opened = slot,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('01 THIẾT BỊ'), findsOneWidget);
+    expect(find.text(device.name), findsOneWidget);
+    expect(find.text(device.detail), findsOneWidget);
+    expect(find.text('0 máy'), findsNothing);
+    expect(find.text('Mở ca trong Lịch'), findsNWidgets(2));
+    await tester.tap(find.text('Mở ca trong Lịch').last);
+    expect(opened, slots.last);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('một phòng có nhiều ca giữ từng nút mở đúng ca', (tester) async {
     final first = assets.first;
     final secondSlot = (date: day, asset: first.asset.bookingKey, index: 3);

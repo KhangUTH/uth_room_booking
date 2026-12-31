@@ -2,6 +2,7 @@ import 'package:uth_room_booking/features/auth/models/user_role.dart';
 import 'package:uth_room_booking/features/booking/models/booking.dart';
 
 final GroupInvitePreview sampleGroupPreview = (
+  remaining: const Duration(minutes: 10),
   room: 'Phòng máy H507',
   leader: 'Nguyễn An',
   location: 'Tòa H, Tầng 5',

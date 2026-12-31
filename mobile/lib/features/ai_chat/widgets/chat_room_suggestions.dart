@@ -105,14 +105,18 @@ class _ChatRoomSuggestionsState extends State<ChatRoomSuggestions>
     final catalog = context.select<ShellCatalogController?, AssetCatalog?>(
       (controller) => controller?.state.catalog,
     );
+    final equipment = widget.assets.firstOrNull?.asset.capacity == 0;
     final rooms = _rooms.values.where(
       (entries) =>
+          entries.first.asset.capacity == 0 ||
           catalog?.roomUnavailable(entries.first.asset.bookingKey) != true,
     );
     final count = rooms.length;
     if (count == 0) {
-      return const Text(
-        'Các phòng đã gợi ý hiện không khả dụng. Bạn hãy tìm lại nhé.',
+      return Text(
+        equipment
+            ? 'Các thiết bị đã gợi ý hiện không khả dụng. Bạn hãy tìm lại nhé.'
+            : 'Các phòng đã gợi ý hiện không khả dụng. Bạn hãy tìm lại nhé.',
       );
     }
     final visible = _expanded ? count : math.min(count, _limit);
@@ -127,10 +131,10 @@ class _ChatRoomSuggestionsState extends State<ChatRoomSuggestions>
               children: [
                 const Icon(Icons.grid_view_rounded, size: 14, color: _teal),
                 const SizedBox(width: 6),
-                const Expanded(
+                Expanded(
                   child: Text(
-                    'PHÒNG MÁY ĐỀ XUẤT',
-                    style: TextStyle(
+                    equipment ? 'THIẾT BỊ ĐỀ XUẤT' : 'PHÒNG MÁY ĐỀ XUẤT',
+                    style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.bold,
                       letterSpacing: .7,
@@ -148,7 +152,7 @@ class _ChatRoomSuggestionsState extends State<ChatRoomSuggestions>
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
-                    '${count.toString().padLeft(2, '0')} PHÒNG',
+                    '${count.toString().padLeft(2, '0')} ${equipment ? 'THIẾT BỊ' : 'PHÒNG'}',
                     style: const TextStyle(
                       color: ChatSurface.action,
                       fontSize: 11,
@@ -235,61 +239,95 @@ class _SuggestedRoomCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 8, 6),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Row(
-                            children: [
-                              SizedBox(
-                                width: 8,
-                                height: 2,
-                                child: ColoredBox(color: _teal),
-                              ),
-                              SizedBox(width: 5),
-                              Text(
-                                'PHÒNG MÁY',
-                                style: TextStyle(
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.bold,
-                                  color: _teal,
-                                  letterSpacing: .7,
-                                ),
-                              ),
-                            ],
-                          ),
-                          Text(
-                            room,
-                            style: const TextStyle(
-                              fontSize: 22,
-                              fontWeight: FontWeight.bold,
-                              color: _ink,
-                              height: 1.15,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          _RoomMeta(
-                            location: location,
-                            capacity: asset.capacity,
-                          ),
-                        ],
+              if (asset.capacity == 0)
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                  horizontalTitleGap: 10,
+                  leading: const DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: _tint,
+                      borderRadius: BorderRadius.all(Radius.circular(10)),
+                    ),
+                    child: Padding(
+                      padding: EdgeInsets.all(9),
+                      child: Icon(
+                        Icons.devices_other_outlined,
+                        size: 18,
+                        color: _teal,
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    SvgPicture.asset(
-                      'assets/images/ai_chat/room_available.svg',
-                      width: 84,
-                      height: 55,
-                      excludeFromSemantics: true,
+                  ),
+                  title: Text(
+                    asset.name,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.bold,
+                      color: _ink,
                     ),
-                  ],
+                  ),
+                  subtitle: asset.detail.isEmpty
+                      ? null
+                      : Text(
+                          asset.detail,
+                          style: const TextStyle(fontSize: 12, color: _muted),
+                        ),
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 8, 6),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Row(
+                              children: [
+                                SizedBox(
+                                  width: 8,
+                                  height: 2,
+                                  child: ColoredBox(color: _teal),
+                                ),
+                                SizedBox(width: 5),
+                                Text(
+                                  'PHÒNG MÁY',
+                                  style: TextStyle(
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.bold,
+                                    color: _teal,
+                                    letterSpacing: .7,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            Text(
+                              room,
+                              style: const TextStyle(
+                                fontSize: 22,
+                                fontWeight: FontWeight.bold,
+                                color: _ink,
+                                height: 1.15,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            _RoomMeta(
+                              location: location,
+                              capacity: asset.capacity,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      SvgPicture.asset(
+                        'assets/images/ai_chat/room_available.svg',
+                        width: 84,
+                        height: 55,
+                        excludeFromSemantics: true,
+                      ),
+                    ],
+                  ),
                 ),
-              ),
               for (final slot in slots) ...[
                 const Divider(
                   height: 1,
