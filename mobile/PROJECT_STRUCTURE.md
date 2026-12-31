@@ -4,6 +4,7 @@ Các đường dẫn trong cây tính từ thư mục `mobile/`. Tài liệu li�
 
 - `lib/features/` chứa các tính năng. `presentation/` ghép màn hình, `widgets/` chứa phần giao diện nhỏ, `controllers/` điều phối trạng thái, `data/` truy cập dữ liệu và `models/` định nghĩa kiểu dữ liệu.
 - `lib/core/` chứa route và kết nối với hệ điều hành. `lib/shared/` chứa giao diện và tiện ích thật sự dùng chung. `lib/theme/` tập trung màu và cỡ chữ.
+- Trang mời đi kèm mobile nằm tại `web/invite/join/` ở gốc dự án. Triển khai cùng lúc `index.html`, `qrcode.js` và `LICENSE-qrcode.txt` để tạo QR cục bộ.
 - Phần Supabase dùng chung nằm ở thư mục `supabase/` tại gốc dự án.
 
 ## Kiến trúc quản lý trạng thái
@@ -148,6 +149,7 @@ mobile/
 │   │   │       └── technician_login_sheet.dart  —  Dựng bảng trượt đăng nhập dành cho nhân viên kỹ thuật.
 │   │   ├── booking/
 │   │   │   ├── controllers/
+│   │   │   │   ├── group_invite_cubit.dart  —  Chỉ nhận mã mời, giữ tối đa 15 phút khi đổi tài khoản.
 │   │   │   │   ├── group_booking_session.dart  —  Giao diện nguồn phiên nhóm cục bộ được tiêm trong kiểm thử.
 │   │   │   │   ├── schedule_refresh_cubit.dart  —  Theo dõi tải ca trống và lịch cá nhân.
 │   │   │   │   └── booking_controller.dart  —  Quản lý lịch cá nhân, ca trống, đăng ký, hủy và tra cứu lịch cho UTH AI.
@@ -173,6 +175,7 @@ mobile/
 │   │   │       ├── booking_panel.dart  —  Cung cấp kiểu khung nền và viền chung cho các thẻ lịch.
 │   │   │       ├── booking_slot_picker.dart  —  Hiển thị các ca và số tài sản trống để người dùng chọn.
 │   │   │       ├── booking_status_badge.dart  —  Dựng nhãn trạng thái nhỏ có màu theo dữ liệu đầu vào.
+│   │   │       ├── group_invite_preview_panel.dart  —  Hiển thị lời mời đã tra cứu, sao chép mã và xác nhận tham gia.
 │   │   │       ├── my_bookings_section.dart  —  Hiển thị danh sách Của tôi và bộ lọc tất cả ngày.
 │   │   │       └── student_count_field.dart  —  Nhập số sinh viên, tăng giảm và kiểm tra sức chứa phòng.
 │   │   ├── equipment/

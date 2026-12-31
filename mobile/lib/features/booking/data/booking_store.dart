@@ -245,6 +245,24 @@ class BookingStore {
     );
   }
 
+  Future<GroupInvitePreview> previewStudentGroup(String code) async {
+    final row = await _bookingRpc('preview_student_group_booking', {
+      'p_invite_code': code,
+    });
+    final start = _campusTime(row['start_time'] as String);
+    final slot = _index(start);
+    if (slot < 0) throw const FormatException('Invalid booking time');
+    return (
+      location: (row['location'] as String?)?.trim() ?? '',
+      joined: row['joined_count'] as int,
+      count: row['student_count'] as int,
+      room: (row['room_name'] as String).trim(),
+      leader: (row['leader_name'] as String).trim(),
+      date: _day(start),
+      slot: slot,
+    );
+  }
+
   Future<String> joinStudentGroup(String code) async {
     final row = await _bookingRpc('join_student_group_booking', {
       'p_invite_code': code,

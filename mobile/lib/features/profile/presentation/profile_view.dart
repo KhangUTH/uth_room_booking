@@ -170,7 +170,9 @@ class _ProfileViewState extends State<ProfileView> {
         rows: [
           ProfileRow(
             icon: Icons.notifications_none,
-            title: 'Nhận thông báo',
+            title: _profile.state.push.pending
+                ? 'Thông báo · Chờ đồng bộ'
+                : 'Nhận thông báo',
             trailing: Switch(
               value: _profile.state.push.enabled,
               activeThumbColor: Colors.white,

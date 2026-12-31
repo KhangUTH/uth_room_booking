@@ -1,6 +1,9 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uth_room_booking/core/network/connection_failure.dart';
 
+bool isGroupUnavailable(Object? error) =>
+    error is PostgrestException && error.message == 'group_unavailable';
+
 String bookingGroupError(Object error) {
   if (error is RangeError && error.name == 'studentCount') {
     return 'Số sinh viên phải từ ${error.start} đến ${error.end}.';
@@ -10,6 +13,8 @@ String bookingGroupError(Object error) {
   }
   if (error is PostgrestException) {
     return switch (error.message) {
+      'student_required' =>
+        'Vui lòng đăng nhập bằng tài khoản sinh viên đang hoạt động.',
       'group_unavailable' =>
         'Mã nhóm không tồn tại, đã hết hạn hoặc đã đủ người.',
       'student_room_slot_conflict' => 'Bạn đã có lịch phòng trong ca này.',

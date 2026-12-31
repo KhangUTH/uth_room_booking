@@ -485,10 +485,13 @@ class _ScheduleViewState extends State<ScheduleView> {
   Future<void> _joinGroup() async {
     await showGroupJoinSheet(
       context,
+      bookings: _bookings.liveGroups ? _bookings : null,
+      preview: _bookings.liveGroups ? _bookings.previewStudentGroup : null,
       join: _bookings.liveGroups
           ? (code) async {
-              await _bookings.joinStudentGroup(code);
+              final id = await _bookings.joinStudentGroup(code);
               if (mounted) setState(() => _showAllBookingDates = true);
+              return id;
             }
           : null,
     );
@@ -579,6 +582,7 @@ class _ScheduleViewState extends State<ScheduleView> {
         ? _bookings.indicesFor(
             _showAllBookingDates ? null : _date,
             cancelledLast: true,
+            collectingFirst: _showAllBookingDates,
           )
         : const <int>[];
     final content = Stack(

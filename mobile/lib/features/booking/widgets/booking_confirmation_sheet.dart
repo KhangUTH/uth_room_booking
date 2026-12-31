@@ -27,6 +27,86 @@ const _gradient = AppColors.primaryGradient;
 
 typedef BookingSelection = ({CourseSection? section, int? studentCount});
 
+const _holdNoticeDuration = Duration(seconds: 10);
+
+class _HoldEndedDialog extends StatelessWidget {
+  const _HoldEndedDialog();
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.white,
+      elevation: 8,
+      shadowColor: AppColors.appBar.withValues(alpha: .24),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      constraints: const BoxConstraints(maxWidth: 300),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(22, 24, 22, 18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const CircleAvatar(
+              radius: 32,
+              backgroundColor: AppColors.feedbackBackground,
+              child: Icon(Icons.schedule_rounded, size: 38, color: _teal),
+            ),
+            const SizedBox(height: 14),
+            Semantics(
+              liveRegion: true,
+              child: const Text(
+                'Giữ chỗ đã kết thúc',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: AppColors.textDark,
+                  fontSize: 21,
+                  height: 1.25,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Thời gian giữ chỗ đã hết hạn.\nVui lòng chọn lại phòng còn trống.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: _muted, fontSize: 14, height: 1.45),
+            ),
+            const SizedBox(height: 18),
+            Center(
+              child: TextButton(
+                onPressed: () => Navigator.pop(context),
+                style:
+                    TextButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(152, 40),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 8,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      textStyle: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ).copyWith(
+                      backgroundBuilder: (_, _, child) => Ink(
+                        decoration: const BoxDecoration(gradient: _gradient),
+                        child: child,
+                      ),
+                    ),
+                child: const Text('Đã hiểu'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class BookingConfirmationSheet extends StatefulWidget {
   const BookingConfirmationSheet({
     super.key,
@@ -87,6 +167,7 @@ class _BookingConfirmationSheetState extends State<BookingConfirmationSheet> {
   CourseSection? _section;
   String? _submitError;
   late bool _startedGroup = widget.resumingGroup;
+  DateTime? _holdDeadline;
 
   bool get _isRoom => widget.asset.capacity > 0;
   bool get _maintenance =>
@@ -102,6 +183,11 @@ class _BookingConfirmationSheetState extends State<BookingConfirmationSheet> {
   @override
   void initState() {
     super.initState();
+    if (_startedGroup) {
+      _holdDeadline = _liveGroupId == null
+          ? widget.demoGroups?.groupAt(widget.slot)?.expiresAt
+          : widget.liveBookings?.groupById(_liveGroupId!)?.details.expiresAt;
+    }
     if (_needsCourse) _section = _selectedCourse();
     if (widget.loadRequirements) _loadRequirements();
     if (_needsCount && widget.loadRequirements && !_startedGroup) {
@@ -242,6 +328,7 @@ class _BookingConfirmationSheetState extends State<BookingConfirmationSheet> {
         _settingsTimer?.cancel();
         setState(() {
           _liveGroupId = id;
+          _holdDeadline = live.groupById(id)?.details.expiresAt;
           _startedGroup = true;
         });
       } catch (error) {
@@ -261,6 +348,7 @@ class _BookingConfirmationSheetState extends State<BookingConfirmationSheet> {
       );
       setState(() {
         _startedGroup = group != null;
+        _holdDeadline = group?.expiresAt;
         _submitError = group == null
             ? 'Không thể giữ chỗ. Vui lòng chọn ca khác.'
             : null;
@@ -303,6 +391,37 @@ class _BookingConfirmationSheetState extends State<BookingConfirmationSheet> {
     );
   }
 
+  Future<void> _endHold({DateTime? deadline}) async {
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    final navigator = Navigator.of(context);
+    final expired =
+        deadline != null &&
+        (widget.liveBookings?.hasHoldExpired(deadline) ??
+            !deadline.isAfter(DateTime.now()));
+    if (!expired) {
+      navigator.pop();
+      return;
+    }
+    final notice = DialogRoute<void>(
+      context: context,
+      barrierColor: const Color(0x7310292A),
+      builder: (_) => const _HoldEndedDialog(),
+    );
+    navigator.pop();
+    final timer = Timer(_holdNoticeDuration, () {
+      if (notice.isCurrent) {
+        navigator.pop();
+      } else if (notice.isActive) {
+        navigator.removeRoute(notice);
+      }
+    });
+    try {
+      await navigator.push(notice);
+    } finally {
+      timer.cancel();
+    }
+  }
+
   Widget _roomSheet() {
     final slot = widget.slot;
     final liveGroup = _liveGroupId == null
@@ -320,6 +439,14 @@ class _BookingConfirmationSheetState extends State<BookingConfirmationSheet> {
         : _startedGroup
         ? widget.demoGroups?.groupAt(slot)
         : null;
+    if (_startedGroup && group == null) {
+      if (ModalRoute.isCurrentOf(context) == true && !_submitting) {
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _endHold(deadline: _holdDeadline),
+        );
+      }
+      return const SizedBox.shrink();
+    }
     return _sheetFrame(
       invitation: group != null,
       child: Form(
@@ -399,6 +526,9 @@ class _BookingConfirmationSheetState extends State<BookingConfirmationSheet> {
             if (group != null) ...[
               GroupInvitationPanel(
                 group: group,
+                onEnded: () => _endHold(
+                  deadline: group.joined < group.count ? group.expiresAt : null,
+                ),
                 demo: liveGroup == null,
                 status:
                     liveGroup?.booking.status ??
@@ -408,7 +538,7 @@ class _BookingConfirmationSheetState extends State<BookingConfirmationSheet> {
                 onCancel: liveGroup == null
                     ? () {
                         widget.demoGroups!.cancel(slot);
-                        Navigator.pop(context);
+                        _endHold();
                       }
                     : liveGroup.details.isLeader &&
                           liveGroup.booking.status ==
@@ -424,7 +554,7 @@ class _BookingConfirmationSheetState extends State<BookingConfirmationSheet> {
                             liveGroup.booking,
                             liveGroup.id,
                           );
-                          if (mounted) Navigator.pop(context);
+                          if (mounted) _endHold();
                         } catch (error) {
                           if (mounted) {
                             setState(
@@ -462,13 +592,6 @@ class _BookingConfirmationSheetState extends State<BookingConfirmationSheet> {
                     fontSize: 12,
                   ),
                 ),
-            ] else if (_startedGroup) ...[
-              const SizedBox(height: 16),
-              const Text('Đã hết thời gian giữ chỗ.'),
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Đóng'),
-              ),
             ] else ...[
               if (_loadingRequirements) ...[
                 const SizedBox(height: 22),

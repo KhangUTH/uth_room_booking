@@ -14,13 +14,17 @@ import 'package:uth_room_booking/features/ai_chat/data/lab_help_chat_repository.
 import 'package:uth_room_booking/features/ai_chat/data/availability_chat_repository.dart';
 import 'package:uth_room_booking/features/ai_chat/models/chat_message.dart';
 import 'package:uth_room_booking/features/auth/models/user_role.dart';
+import 'package:uth_room_booking/features/booking/controllers/group_invite_cubit.dart';
 import 'package:uth_room_booking/features/booking/controllers/booking_controller.dart';
 import 'package:uth_room_booking/features/booking/data/booking_store.dart';
 import 'package:uth_room_booking/features/booking/models/booking.dart';
 import 'package:uth_room_booking/features/booking/presentation/schedule_view.dart';
 import 'package:uth_room_booking/features/booking/widgets/booking_action_dialogs.dart';
 import 'package:uth_room_booking/features/booking/widgets/booking_confirmation_sheet.dart';
+import 'package:uth_room_booking/features/booking/widgets/group_invitation_panel.dart';
 import 'package:uth_room_booking/features/booking/widgets/group_join_sheet.dart';
+
+import 'fixtures/sample_booking_data.dart' show sampleGroupPreview;
 
 const _asset = (
   id: 'room-id',
@@ -89,6 +93,14 @@ class _Backend {
       '/rest/v1/bookings' => rows,
       '/rest/v1/rpc/mobile_busy_booking_slots' => <dynamic>[],
       '/rest/v1/rpc/create_student_group_booking' => room(),
+      '/rest/v1/rpc/preview_student_group_booking' => {
+        'room_name': 'Phòng máy H507',
+        'location': 'Tòa H, Tầng 5',
+        'joined_count': 12,
+        'student_count': 20,
+        'leader_name': 'Nguyễn An',
+        'start_time': '2027-01-01T00:00:00Z',
+      },
       '/rest/v1/rpc/join_student_group_booking' => join(request),
       '/rest/v1/rpc/cancel_student_group_booking' => room(status: 'cancelled'),
       '/rest/v1/rpc/create_linked_equipment_booking' ||
@@ -138,6 +150,7 @@ class _WidgetGroupStore extends BookingStore {
   StudentGroup? group;
   String? joinedCode;
   bool failCreate = false;
+  bool failHistory = false;
   Completer<GroupBookingSettings>? pendingSettings;
   final extraEntries = <({String id, Booking booking})>[];
   final extraDetails = <String, BookingDetails>{};
@@ -210,16 +223,25 @@ class _WidgetGroupStore extends BookingStore {
   }
 
   @override
-  Future<BookingHistorySnapshot> historySnapshot() async => (
-    entries: [
-      if (group case final value?) (id: value.id, booking: value.booking),
-      ...extraEntries,
-    ],
-    details: {
-      if (group case final value?) value.id: value.details,
-      ...extraDetails,
-    },
-  );
+  Future<BookingHistorySnapshot> historySnapshot() async {
+    if (failHistory) throw TimeoutException("history");
+    return (
+      entries: [
+        if (group case final value?) (id: value.id, booking: value.booking),
+        ...extraEntries,
+      ],
+      details: {
+        if (group case final value?) value.id: value.details,
+        ...extraDetails,
+      },
+    );
+  }
+
+  @override
+  Future<void> cancelStudentGroup(String id) async {
+    expect(id, group!.id);
+    group = null;
+  }
 
   @override
   Future<String> joinStudentGroup(String code) async {
@@ -229,6 +251,273 @@ class _WidgetGroupStore extends BookingStore {
 }
 
 void main() {
+  test('Link mời giữ mã đến khi xử lý và bỏ qua URI không hợp lệ', () async {
+    expect(
+      groupInvitationUrl('AB7K92').toString(),
+      'https://uth-lab-invite.netlify.app/#AB7K92',
+    );
+    final links = StreamController<Uri>(sync: true);
+    final invites = GroupInviteCubit(links.stream);
+    for (final value in [
+      'uthlab://join?code=ABC',
+      'uthlab://join?code=ABC123&code=DEF456',
+      'uthlab://join/path?code=ABC123',
+      'uthlab://other?code=ABC123',
+    ]) {
+      links.add(Uri.parse(value));
+      expect(invites.state, isNull);
+    }
+    links.add(Uri.parse('uthlab://join?code=AB7K92'));
+    expect(invites.state, 'AB7K92');
+    invites.consume();
+    expect(invites.state, isNull);
+    await invites.close();
+    await links.close();
+  });
+
+  testWidgets('Mã chờ đổi tài khoản tự xóa sau 15 phút', (tester) async {
+    final links = StreamController<Uri>.broadcast(sync: true);
+    final invites = GroupInviteCubit(links.stream);
+    links.add(Uri.parse('uthlab://join?code=AB7K92'));
+    await tester.pump(const Duration(minutes: 14));
+    expect(invites.state, 'AB7K92');
+    await tester.pump(const Duration(minutes: 1));
+    expect(invites.state, isNull);
+    addTearDown(links.close);
+    addTearDown(invites.close);
+  });
+
+  test('Bỏ qua info cũ và tra theo mã qua phiên Supabase', () async {
+    final backend = _Backend();
+    final client = await _client(backend, 'student');
+    addTearDown(client.dispose);
+    final code = groupCodeFromQr('uthlab://join?code=AB7K92&info=bad');
+    expect(code, 'AB7K92');
+    final details = await BookingStore(
+      client,
+      studentGroups: true,
+    ).previewStudentGroup(code!);
+    expect(details, sampleGroupPreview);
+    expect(jsonDecode(backend.calls.last.body), {'p_invite_code': 'AB7K92'});
+  });
+
+  testWidgets(
+    'Lời mời ở 320 px hiển thị dữ liệu, sao chép và đóng không tham gia',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 640);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      String? copied;
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+      unawaited(
+        showGroupJoinSheet(
+          tester.element(find.byType(Scaffold)),
+          initialCode: 'AB7K92',
+          preview: (_) async => sampleGroupPreview,
+          join: (_) async => fail('Không được tự tham gia'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      for (final text in [
+        'Nguyễn An',
+        'Tòa H, Tầng 5',
+        '01/01/2027 (Thứ Sáu)',
+        'Ca 1 (07:00 – 09:00)',
+        '12/20',
+        '+9',
+      ]) {
+        expect(find.text(text), findsOneWidget);
+      }
+      expect(
+        tester
+            .widget<LinearProgressIndicator>(
+              find.byType(LinearProgressIndicator),
+            )
+            .value,
+        0.6,
+      );
+      await tester.tap(find.text('Mã nhóm: AB7K92'));
+      await tester.pumpAndSettle();
+      expect(copied, 'AB7K92');
+      expect(find.byIcon(Icons.person_rounded), findsNWidgets(4));
+      await tester.tap(find.byTooltip('Đóng'));
+      await tester.pumpAndSettle();
+      expect(find.text('Xác nhận tham gia'), findsNothing);
+    },
+  );
+
+  testWidgets('Liên kết tham gia đúng một lần, không hiện ô nhập mã', (
+    tester,
+  ) async {
+    final joined = <String>[];
+    final pending = Completer<void>();
+    await tester.pumpWidget(
+      const MaterialApp(home: Scaffold(body: SizedBox())),
+    );
+    unawaited(
+      showGroupJoinSheet(
+        tester.element(find.byType(Scaffold)),
+        initialCode: 'AB7K92',
+        preview: (_) async => sampleGroupPreview,
+        join: (code) async {
+          joined.add(code);
+          await pending.future;
+          return 'group-id';
+        },
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(joined, isEmpty);
+    await tester.tap(find.text('Xác nhận tham gia'));
+    await tester.pump();
+    expect(find.text('Đang tham gia nhóm…'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    pending.complete();
+    await tester.pumpAndSettle();
+    expect(joined, ['AB7K92']);
+    expect(find.text('Đã tham gia nhóm'), findsOneWidget);
+  });
+
+  testWidgets('Thử lại chỉ tải lịch, không gửi lại yêu cầu tham gia', (
+    tester,
+  ) async {
+    final client = (await tester.runAsync(
+      () async => SupabaseClient(
+        'https://example.com',
+        'test-key',
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+      ),
+    ))!;
+    addTearDown(() => tester.runAsync(client.dispose));
+    final store = _WidgetGroupStore(client)..failHistory = true;
+    final day = DateTime.now().add(const Duration(days: 1));
+    await store.createStudentGroup(
+      (date: day, asset: 'room-id', index: 1),
+      _asset,
+      4,
+    );
+    final controller = BookingController(
+      today: day,
+      role: UserRole.student,
+      initialBookings: [],
+      store: store,
+    );
+    var joins = 0;
+    await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+    unawaited(
+      showGroupJoinSheet(
+        tester.element(find.byType(Scaffold)),
+        initialCode: 'AB7K92',
+        preview: (_) async => sampleGroupPreview,
+        bookings: controller,
+        join: (code) {
+          joins++;
+          return controller.joinStudentGroup(code);
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Xác nhận tham gia'));
+    await tester.pumpAndSettle();
+    expect(find.text('Đã tham gia nhóm'), findsOneWidget);
+    store.failHistory = false;
+    await tester.tap(find.text('Thử lại đồng bộ'));
+    await tester.pumpAndSettle();
+    expect(joins, 1);
+    expect(controller.hasBooking('group-id'), isTrue);
+    expect(find.text('Thử lại đồng bộ'), findsNothing);
+    await tester.tap(find.text('Đóng'));
+    await tester.pumpAndSettle();
+    await controller.close();
+  });
+
+  testWidgets('Mã hết hạn cho nhập lại, lỗi mạng vẫn cho thử lại', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+    var attempts = 0;
+    unawaited(
+      showGroupJoinSheet(
+        tester.element(find.byType(Scaffold)),
+        initialCode: 'AB7K92',
+        preview: (code) async {
+          if (code == 'AB7K92') {
+            throw const PostgrestException(message: 'group_unavailable');
+          }
+          expect(code, 'XY1234');
+          if (++attempts == 1) throw TimeoutException('preview');
+          return sampleGroupPreview;
+        },
+        join: (_) async =>
+            throw const PostgrestException(message: 'group_unavailable'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('LỖI TRUY CẬP'), findsOneWidget);
+    expect(find.text('Mã: AB7K92'), findsOneWidget);
+    expect(find.text('Thử lại'), findsNothing);
+    await tester.tap(find.text('Nhập mã khác'));
+    await tester.pumpAndSettle();
+    final input = find.byType(TextField);
+    expect(tester.widget<TextField>(input).controller!.text, isEmpty);
+    await tester.enterText(input, 'xy1234');
+    await tester.tap(find.text('Xem lời mời'));
+    await tester.pumpAndSettle();
+    expect(find.text('LỖI TRUY CẬP'), findsNothing);
+    await tester.tap(find.text('Thử lại'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nhập mã khác'), findsNothing);
+    await tester.ensureVisible(find.text('Xác nhận tham gia'));
+    await tester.tap(find.text('Xác nhận tham gia'));
+    await tester.pumpAndSettle();
+    expect(find.text('Mã: XY1234'), findsOneWidget);
+    expect(find.text('Không thể tham gia nhóm'), findsOneWidget);
+    await tester.tap(find.byTooltip('Đóng'));
+    await tester.pumpAndSettle();
+    expect(find.text('LỖI TRUY CẬP'), findsNothing);
+  });
+
+  testWidgets('Liên kết hết hạn báo lỗi mà không yêu cầu nhập lại', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(home: Scaffold(body: SizedBox())),
+    );
+    unawaited(
+      showGroupJoinSheet(
+        tester.element(find.byType(Scaffold)),
+        initialCode: 'AB7K92',
+        preview: (_) async =>
+            throw const PostgrestException(message: 'group_unavailable'),
+        join: (_) async =>
+            fail('Không được tham gia khi không có bản xem trước'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Xác nhận tham gia'), findsNothing);
+    expect(find.textContaining('đã hết hạn'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    await tester.tap(find.text('Đóng'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('đã hết hạn'), findsNothing);
+  });
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
@@ -687,6 +976,110 @@ void main() {
     await controller.close();
   });
 
+  for (final action in [
+    'chạm ngoài',
+    'Đã hiểu',
+    'tự đóng sau 10 giây',
+    'hủy thủ công',
+    'hủy từ thiết bị khác',
+  ]) {
+    testWidgets('Kết thúc giữ chỗ, $action', (tester) async {
+      final client = (await tester.runAsync(
+        () async => SupabaseClient(
+          'https://example.supabase.co',
+          'test-key',
+          authOptions: const AuthClientOptions(autoRefreshToken: false),
+        ),
+      ))!;
+      addTearDown(() => tester.runAsync(client.dispose));
+      final store = _WidgetGroupStore(client);
+      final day = DateUtils.dateOnly(
+        DateTime.now().add(const Duration(days: 1)),
+      );
+      final slot = (date: day, asset: 'room-id', index: 2);
+      final group = await store.createStudentGroup(slot, _asset, 4);
+      var now = DateTime.now();
+      final controller = BookingController(
+        today: now,
+        role: UserRole.student,
+        initialBookings: [],
+        store: store,
+        clock: () => now,
+      );
+      addTearDown(controller.close);
+      await controller.refreshHistory();
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: Text('Lịch'))),
+      );
+      unawaited(
+        confirmBooking(
+          tester.element(find.text('Lịch')),
+          slot: slot,
+          asset: _asset,
+          role: UserRole.student,
+          courses: [],
+          liveBookings: controller,
+          liveGroupId: group.id,
+          resumingGroup: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(QrImageView), findsOneWidget);
+      if (action.startsWith('hủy')) {
+        if (action == 'hủy thủ công') {
+          await tester.ensureVisible(find.text('Hủy giữ chỗ'));
+          await tester.tap(find.text('Hủy giữ chỗ'));
+        } else {
+          await controller.cancelBooking(group.booking, group.id);
+        }
+        await tester.pumpAndSettle();
+        expect(store.group, isNull);
+        expect(find.byType(BottomSheet), findsNothing);
+        expect(find.byType(Dialog), findsNothing);
+        expect(find.text('Lịch'), findsOneWidget);
+        return;
+      }
+      now = group.details.expiresAt!;
+      if (action == 'chạm ngoài') {
+        store.group = null;
+      }
+      await controller.refreshHistory();
+      for (var frame = 0; frame < 9; frame++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byType(Dialog), findsOneWidget);
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.byIcon(Icons.schedule_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.close), findsNothing);
+      expect(find.text('Đã hiểu'), findsOneWidget);
+      expect(
+        tester.getSize(find.widgetWithText(TextButton, 'Đã hiểu')).width,
+        152,
+      );
+      expect(
+        find.textContaining('Thời gian giữ chỗ đã hết hạn.'),
+        findsOneWidget,
+      );
+      expect(find.text('Giữ chỗ đã kết thúc'), findsOneWidget);
+      if (action == 'chạm ngoài' || action == 'Đã hiểu') {
+        if (action == 'Đã hiểu') {
+          await tester.tap(find.text('Đã hiểu'));
+        } else {
+          await tester.tapAt(const Offset(10, 10));
+        }
+        await tester.pumpAndSettle();
+        expect(find.byType(Dialog), findsNothing);
+      } else {
+        await tester.pump(const Duration(seconds: 9));
+        expect(find.byType(Dialog), findsOneWidget);
+      }
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsNothing);
+      expect(find.text('Lịch'), findsOneWidget);
+    });
+  }
+
   testWidgets(
     'sheet live chuyển sang QR sau RPC rồi cập nhật đủ quân số từ lịch',
     (tester) async {
@@ -762,7 +1155,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        tester.getCenter(find.text('Chia sẻ mã')).dy,
+        tester.getCenter(find.text('Chia sẻ liên kết')).dy,
         closeTo(tester.getCenter(find.text('Hủy giữ chỗ')).dy, 1),
       );
       expect(tester.takeException(), isNull);
@@ -771,6 +1164,21 @@ void main() {
 
       String? copied;
       final messenger = tester.binding.defaultBinaryMessenger;
+      const shareChannel = MethodChannel('dev.fluttercommunity.plus/share');
+      String? sharedText;
+      messenger.setMockMethodCallHandler(shareChannel, (call) async {
+        expect(call.method, 'share');
+        sharedText = (call.arguments as Map)['text'] as String;
+        return '';
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(shareChannel, null));
+      await tester.tap(find.text('Chia sẻ liên kết'));
+      await tester.pumpAndSettle();
+      expect(
+        sharedText,
+        endsWith('https://uth-lab-invite.netlify.app/#AB7K92'),
+      );
+
       messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
         if (call.method == 'Clipboard.setData') {
           copied = (call.arguments as Map)['text'] as String;
@@ -799,6 +1207,7 @@ void main() {
       await controller.refreshHistory();
       await tester.pumpAndSettle();
       expect(find.text('Đã đủ thành viên'), findsOneWidget);
+      expect(find.text('Chia sẻ liên kết'), findsNothing);
       expect(find.text('Mượn thêm thiết bị cho Ca 3'), findsOneWidget);
       await tester.tap(find.text('Xem trong Của tôi'));
       await tester.pumpAndSettle();
@@ -831,9 +1240,8 @@ void main() {
             builder: (context) => TextButton(
               onPressed: () => showGroupJoinSheet(
                 context,
-                join: (code) async {
-                  await store.joinStudentGroup(code);
-                },
+                preview: (_) async => sampleGroupPreview,
+                join: store.joinStudentGroup,
               ),
               child: const Text('Mở nhóm'),
             ),
@@ -853,7 +1261,7 @@ void main() {
     );
     expect(
       tester.getCenter(find.text('Quét QR')).dy,
-      lessThan(tester.getCenter(find.text('Tham gia')).dy),
+      lessThan(tester.getCenter(find.text('Xem lời mời')).dy),
     );
     final input = find.byType(TextField);
     await tester.tap(input);
@@ -872,7 +1280,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(inputController.text, 'AB7K92');
     expect(tester.takeException(), isNull);
-    await tester.tap(find.text('Tham gia'));
+    await tester.tap(find.text('Xem lời mời'));
+    await tester.pumpAndSettle();
+    expect(store.joinedCode, isNull);
+    expect(find.text('Phòng máy H507'), findsOneWidget);
+    expect(find.text('Nhập mã khác'), findsNothing);
+    await tester.tap(find.text('Xác nhận tham gia'));
     await tester.pumpAndSettle();
     expect(find.text('Đã tham gia nhóm'), findsOneWidget);
     expect(find.text('Dữ liệu demo'), findsNothing);
@@ -1084,11 +1497,29 @@ void main() {
       expect(find.text('Chờ duyệt'), findsOneWidget);
       expect(controller.hasStudentRoomBooking(day, 2), isTrue);
 
+      final groupLabel = find.text('Đang gom nhóm');
+      final approvedLabel = find.text('Đã duyệt');
+      expect(
+        tester.getTopLeft(groupLabel).dy,
+        greaterThan(tester.getTopLeft(approvedLabel).dy),
+      );
+      await tester.tap(find.text('Tất cả ngày'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(groupLabel).dy,
+        lessThan(tester.getTopLeft(approvedLabel).dy),
+      );
+      expect(controller.indicesFor(null), [2, 1, 0]);
+
       now = now.add(const Duration(seconds: 2));
       await tester.pump(const Duration(seconds: 2));
       await tester.pump();
       expect(find.text('Đang gom nhóm'), findsNothing);
       expect(find.text('Đã hủy'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Đã hủy')).dy,
+        greaterThan(tester.getTopLeft(approvedLabel).dy),
+      );
       expect(controller.hasStudentRoomBooking(day, 2), isFalse);
       expect(find.text('Chờ duyệt'), findsOneWidget);
 

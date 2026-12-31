@@ -5,14 +5,14 @@ import 'package:uth_room_booking/features/notifications/data/notice_store.dart';
 import 'package:uth_room_booking/features/profile/data/profile_contact_store.dart';
 
 typedef _Contact = ({String email, String phone, bool loaded, bool loading});
-typedef _Push = ({bool enabled, bool saving});
+typedef _Push = ({bool enabled, bool saving, bool pending});
 typedef ProfileState = ({_Contact contact, _Push push});
 
 class ProfileCubit extends Cubit<ProfileState> {
   ProfileCubit({required this.contactStore, required this.noticeStore})
     : super((
         contact: (email: '', phone: '', loaded: false, loading: false),
-        push: (enabled: false, saving: true),
+        push: (enabled: false, saving: true, pending: false),
       )) {
     final store = noticeStore;
     if (store != null) {
@@ -25,14 +25,18 @@ class ProfileCubit extends Cubit<ProfileState> {
   final NoticeStore? noticeStore;
   StreamSubscription<NoticeInboxState>? _pushSubscription;
 
-  void _push(bool enabled, {required bool saving}) {
+  void _syncPush(NoticeInboxState snapshot) {
     if (!isClosed) {
-      emit((contact: state.contact, push: (enabled: enabled, saving: saving)));
+      emit((
+        contact: state.contact,
+        push: (
+          enabled: snapshot.pushEnabled,
+          saving: snapshot.pushSaving,
+          pending: snapshot.pushPending,
+        ),
+      ));
     }
   }
-
-  void _syncPush(NoticeInboxState snapshot) =>
-      _push(snapshot.pushEnabled, saving: snapshot.pushSaving);
 
   Future<void> loadPushPreference() async {
     final store = noticeStore;
@@ -48,6 +52,9 @@ class ProfileCubit extends Cubit<ProfileState> {
     }
     try {
       final applied = await store.setPushEnabled(enabled);
+      if (!applied && store.state.pushPending) {
+        return 'Đang chờ đăng ký thông báo. Ứng dụng sẽ tự thử lại.';
+      }
       return applied ? null : 'Hãy cấp quyền thông báo trong cài đặt thiết bị.';
     } catch (_) {
       return 'Chưa đồng bộ được tùy chọn thông báo. Vui lòng thử lại.';

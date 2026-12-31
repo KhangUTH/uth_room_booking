@@ -7,6 +7,9 @@ import 'package:share_plus/share_plus.dart';
 import 'package:uth_room_booking/features/booking/models/booking.dart';
 import 'package:uth_room_booking/theme/app_colors.dart';
 
+Uri groupInvitationUrl(String code) =>
+    Uri.https('uth-lab-invite.netlify.app', '/').replace(fragment: code);
+
 class GroupInvitationPanel extends StatefulWidget {
   const GroupInvitationPanel({
     super.key,
@@ -14,6 +17,7 @@ class GroupInvitationPanel extends StatefulWidget {
     required this.onCancel,
     required this.onSimulateMember,
     required this.onViewMine,
+    required this.onEnded,
     required this.onEquipment,
     this.demo = true,
     this.status = BookingStatus.collectingMembers,
@@ -25,6 +29,7 @@ class GroupInvitationPanel extends StatefulWidget {
   final VoidCallback? onCancel;
   final VoidCallback? onSimulateMember;
   final VoidCallback onViewMine;
+  final VoidCallback onEnded;
   final VoidCallback? onEquipment;
   final bool demo;
   final BookingStatus status;
@@ -64,11 +69,11 @@ class _GroupInvitationPanelState extends State<GroupInvitationPanel> {
     });
   }
 
-  void _shareCode() {
+  void _shareLink() {
     final box = context.findRenderObject() as RenderBox?;
     SharePlus.instance.share(
       ShareParams(
-        text: widget.group.code,
+        text: groupInvitationUrl(widget.group.code).toString(),
         sharePositionOrigin: box == null
             ? null
             : box.localToGlobal(Offset.zero) & box.size,
@@ -173,34 +178,27 @@ class _GroupInvitationPanelState extends State<GroupInvitationPanel> {
     final seconds = ((milliseconds + 999) ~/ 1000).clamp(0, 900);
     final remaining =
         '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
-    final ended = inactive || (!complete && seconds == 0);
+    if (inactive || (!complete && seconds == 0)) {
+      if (ModalRoute.isCurrentOf(context) == true && !widget.busy) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) widget.onEnded();
+        });
+      }
+      return const SizedBox.shrink();
+    }
     final progress = (group.joined / group.count).clamp(0.0, 1.0).toDouble();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 10,
       children: [
-        _header(
-          remaining,
-          collecting: !ended && !complete,
-          urgent: seconds <= 180,
-        ),
+        _header(remaining, collecting: !complete, urgent: seconds <= 180),
         if (widget.demo)
           const Text(
             'Dữ liệu demo',
             textAlign: TextAlign.center,
             style: TextStyle(color: AppColors.textMuted, fontSize: 12),
           ),
-        if (ended) ...[
-          const Text(
-            'Giữ chỗ đã kết thúc',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontWeight: FontWeight.bold),
-          ),
-          FilledButton(
-            onPressed: widget.onViewMine,
-            child: const Text('Xem trong Của tôi'),
-          ),
-        ] else if (complete) ...[
+        if (complete) ...[
           const Icon(
             Icons.check_circle_outline,
             size: 64,
@@ -343,7 +341,7 @@ class _GroupInvitationPanelState extends State<GroupInvitationPanel> {
               children: [
                 Expanded(
                   child: FilledButton(
-                    onPressed: _shareCode,
+                    onPressed: _shareLink,
                     style: FilledButton.styleFrom(
                       backgroundColor: _teal,
                       foregroundColor: Colors.white,
@@ -357,7 +355,7 @@ class _GroupInvitationPanelState extends State<GroupInvitationPanel> {
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    child: const Text('Chia sẻ mã'),
+                    child: const Text('Chia sẻ liên kết'),
                   ),
                 ),
                 if (widget.onCancel != null)

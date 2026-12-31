@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Lời mời tham gia nhóm · UTH Lab</title>
+<style>
+  * { box-sizing: border-box }
+  [hidden] { display: none !important }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    min-height: 100svh;
+    display: grid;
+    place-items: center;
+    padding: 24px 14px;
+    background: radial-gradient(ellipse at center, #f1f8f7, #dce9e9 76%);
+    color: #004e54;
+    font: 14px/1.5 system-ui, sans-serif;
+  }
+  main {
+    position: relative;
+    width: min(100%, 380px);
+    min-width: 0;
+    text-align: center;
+    filter: drop-shadow(0 16px 18px #103f442b);
+  }
+  header {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    padding: 31px 18px 28px;
+    border-radius: 23px;
+    background: linear-gradient(130deg, #004348, #0d7076);
+    color: white;
+  }
+  header::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background:
+      radial-gradient(circle at 48px 96px, #37a3a560 3px, transparent 4px) 0 0 / 240px 192px,
+      radial-gradient(circle at 24px 48px, #37a3a575 2px, transparent 3px) 0 0 / 144px 192px,
+      linear-gradient(#b2ffff20 1px, transparent 1px) 0 0 / 24px 24px,
+      linear-gradient(90deg, #b2ffff20 1px, transparent 1px) 0 0 / 24px 24px;
+    mask-image: linear-gradient(135deg, transparent 20%, black 50%, transparent 80%);
+  }
+  strong {
+    display: inline-block;
+    padding: 4px 12px;
+    background: #e1f2f0;
+    border-radius: 20px;
+    color: #00494d;
+    font-size: 13px;
+    letter-spacing: .16em;
+    box-shadow: 0 3px 7px #002f3440;
+  }
+  h1 { margin: 16px 0 7px; font-size: 19px; line-height: 1.3; letter-spacing: -.02em; text-wrap: balance }
+  p { margin: auto; font-size: 13px; color: #527078; max-width: 310px }
+  #message { color: #d4ebea; text-wrap: balance }
+  #qr {
+    position: relative;
+    width: min(160px, 100%);
+    margin: 22px auto 0;
+    border-radius: 13px;
+    background: white;
+    box-shadow: 0 4px 14px #002f342b;
+  }
+  #qr svg { display: block; width: 100%; height: auto; shape-rendering: crispEdges; border-radius: inherit }
+  #qr::after {
+    content: "";
+    position: absolute;
+    inset: 7px;
+    border: 2px solid #006970;
+    border-radius: 8px;
+    mask: linear-gradient(black 0 0) left / 16px 100% no-repeat,
+          linear-gradient(black 0 0) right / 16px 100% no-repeat;
+    clip-path: polygon(0 0,100% 0,100% 16px,0 16px,0 calc(100% - 16px),100% calc(100% - 16px),100% 100%,0 100%);
+  }
+  .ticket header {
+    border-radius: 23px 23px 0 0;
+    mask: radial-gradient(circle at left bottom, transparent 15px, black 16px),
+          radial-gradient(circle at right bottom, transparent 15px, black 16px);
+    mask-composite: intersect;
+  }
+  section {
+    background: white;
+    padding: 22px clamp(16px, 6vw, 28px) 20px;
+    border-radius: 0 0 23px 23px;
+    border-top: 2px dashed #a9c9cb;
+    mask: radial-gradient(circle at left top, transparent 15px, black 16px),
+          radial-gradient(circle at right top, transparent 15px, black 16px);
+    mask-composite: intersect;
+  }
+  .row, a, button { display: flex; align-items: center; justify-content: center; gap: 8px }
+  .row {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    padding: 8px 10px 8px 14px;
+    border: 1px solid #c9e1e3;
+    background: #eef6f6;
+    border-radius: 10px;
+  }
+  code { font: bold 23px monospace; letter-spacing: .17em; user-select: all }
+  a, button { font: inherit; font-weight: 650; color: inherit; cursor: pointer }
+  button {
+    background: white;
+    padding: 7px 10px;
+    border: 1px solid #c4dfe1;
+    border-radius: 8px;
+    font-size: 12px;
+  }
+  a svg, button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+  #open {
+    background: linear-gradient(115deg, #00474d, #006169);
+    color: white;
+    text-decoration: none;
+    min-height: 44px;
+    padding: 9px;
+    border-radius: 9px;
+    margin: 14px 0;
+    box-shadow: 0 4px 9px #00464d29;
+  }
+  #open:hover { filter: brightness(1.12) }
+  button:hover { border-color: #0a7a7d }
+  .download { border-top: 1px solid #e1ecec; padding-top: 14px; margin-top: 15px; font-size: 13px }
+  @media (max-width: 340px) {
+    .row { justify-content: center }
+    code { font-size: 20px }
+    button { padding-inline: 7px }
+  }
+</style>
+<main>
+  <header>
+    <strong>UTH LAB</strong>
+    <h1>Lời mời tham gia nhóm đặt phòng</h1>
+    <p id="message">Cần bật JavaScript để xem mã mời.</p>
+    <div id="qr" hidden role="img" aria-label="Mã QR tham gia nhóm"></div>
+  </header>
+  <section hidden>
+    <div class="row">
+      <code></code>
+      <button type="button">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M15 6V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h1"/></svg>
+        <span aria-live="polite">Sao chép mã</span>
+      </button>
+    </div>
+    <a id="open">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 3h7v7m0-7L10 14m0-9H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg>
+      Mở UTH Lab
+    </a>
+    <p id="hint" aria-live="polite">Nếu ứng dụng không mở, hãy sao chép mã rồi nhập vào mục tham gia nhóm trong UTH Lab.</p>
+    <a class="download" href="https://github.com/KhangUTH/uth_room_booking/releases/latest">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+      Tải UTH Lab cho Android
+    </a>
+  </section>
+</main>
+<script>
+  const fragment = location.hash.slice(1);
+  const code = fragment.slice(0, 6);
+  const message = document.querySelector('#message');
+  if (/^[A-Z0-9]{6}(&info=[a-zA-Z0-9_-]{1,1024})?$/.test(fragment)) {
+    const link = 'uthlab://join?code=' + fragment;
+    document.querySelector('#open').href = link;
+    document.querySelector('code').textContent = code;
+    document.querySelector('main').classList.add('ticket');
+    document.querySelector('section').hidden = false;
+    message.textContent = 'Mở UTH Lab bằng tài khoản sinh viên để xem và xác nhận lời mời.';
+    const copy = document.querySelector('button');
+    const label = copy.querySelector('span');
+    const hint = document.querySelector('#hint');
+    const originalHint = hint.textContent;
+    let reset;
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(code);
+        hint.textContent = originalHint;
+        label.textContent = 'Đã sao chép';
+        clearTimeout(reset);
+        reset = setTimeout(() => label.textContent = 'Sao chép mã', 2500);
+      } catch {
+        hint.textContent = 'Nhấn giữ mã mời để sao chép thủ công.';
+      }
+    };
+    const script = document.createElement('script');
+    script.src = './qrcode.js';
+    script.onerror = () => {
+      message.textContent = 'Không tạo được mã QR. Hãy mở UTH Lab hoặc sao chép mã mời bên dưới.';
+    };
+    script.onload = () => {
+      try {
+        const qr = qrcode(0, 'M');
+        qr.addData('uthlab://join?code=' + code);
+        qr.make();
+        const frame = document.querySelector('#qr');
+        frame.innerHTML = qr.createSvgTag(6, 24);
+        frame.hidden = false;
+        message.textContent = 'Mở ứng dụng hoặc quét mã bằng UTH Lab rồi xác nhận tham gia.';
+      } catch {
+        script.onerror();
+      }
+    };
+    document.head.append(script);
+  } else {
+    message.textContent = 'Liên kết thiếu mã hoặc sai định dạng. Hãy nhờ trưởng nhóm gửi lại liên kết.';
+  }
+  addEventListener('hashchange', () => location.reload());
+</script>
+</html>

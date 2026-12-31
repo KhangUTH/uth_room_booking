@@ -1,5 +1,8 @@
 import 'dart:async';
 
+import 'package:app_links/app_links.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:uth_room_booking/features/booking/controllers/group_invite_cubit.dart';
 import "package:flutter/material.dart";
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -17,6 +20,8 @@ import 'package:uth_room_booking/features/auth/data/remembered_session_storage.d
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Listen before Supabase subscribes to the same broadcast stream.
+  final invites = GroupInviteCubit(AppLinks().uriLinkStream);
   const url = String.fromEnvironment(
     'SUPABASE_URL',
     defaultValue: 'https://oveodjqeffgrfynfudog.supabase.co',
@@ -25,13 +30,36 @@ Future<void> main() async {
   final supabase = await Supabase.initialize(
     httpClient: _SupabaseHttpClient(),
     url: url,
-    authOptions: FlutterAuthClientOptions(localStorage: sessionStorage),
+    authOptions: FlutterAuthClientOptions(
+      localStorage: sessionStorage,
+      detectSessionInUriPredicate: (uri) {
+        // Invitation codes are not OAuth authorization codes.
+        if (uri.scheme == 'uthlab') return false;
+        final fragment = Uri.splitQueryString(uri.fragment);
+        return const [
+          'access_token',
+          'code',
+          'error',
+          'error_code',
+          'error_description',
+        ].any(
+          (key) =>
+              uri.queryParameters.containsKey(key) || fragment.containsKey(key),
+        );
+      },
+    ),
     publishableKey: const String.fromEnvironment(
       'SUPABASE_PUBLISHABLE_KEY',
       defaultValue: 'sb_publishable_XErseFFdvy439f915bKflw_ZZKEQBFy',
     ),
   );
-  runApp(MyApp(supabase: supabase.client, sessionStorage: sessionStorage));
+  runApp(
+    BlocProvider(
+      create: (_) => invites,
+      lazy: false,
+      child: MyApp(supabase: supabase.client, sessionStorage: sessionStorage),
+    ),
+  );
 }
 
 class _SupabaseHttpClient extends http.BaseClient {

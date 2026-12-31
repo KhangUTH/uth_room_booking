@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import "package:flutter/material.dart";
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:uth_room_booking/core/network/app_connection_cubit.dart';
@@ -19,12 +21,14 @@ import 'package:uth_room_booking/features/ai_chat/models/chat_message.dart';
 import 'package:uth_room_booking/features/ai_chat/presentation/chat_screen.dart';
 import 'package:uth_room_booking/features/ai_chat/widgets/chat_avatar.dart';
 import 'package:uth_room_booking/features/auth/models/user_role.dart';
+import 'package:uth_room_booking/features/booking/controllers/group_invite_cubit.dart';
 import 'package:uth_room_booking/features/booking/controllers/booking_controller.dart';
 import 'package:uth_room_booking/features/booking/controllers/group_booking_session.dart';
 import 'package:uth_room_booking/features/booking/data/asset_catalog.dart';
 import 'package:uth_room_booking/features/booking/data/booking_store.dart';
 import 'package:uth_room_booking/features/booking/models/booking.dart';
 import 'package:uth_room_booking/features/booking/presentation/schedule_view.dart';
+import 'package:uth_room_booking/features/booking/widgets/group_join_sheet.dart';
 import 'package:uth_room_booking/features/home/presentation/home_dashboard.dart';
 import 'package:uth_room_booking/features/incident_report/data/incident_report_store.dart';
 import 'package:uth_room_booking/features/incident_report/models/incident_report.dart';
@@ -192,6 +196,15 @@ class _MainShellState extends State<MainShell> {
   @override
   void initState() {
     super.initState();
+    final invites = context.read<GroupInviteCubit?>();
+    if (invites != null) {
+      _inviteSubscription = invites.stream.listen(
+        (_) => _handleInvite(invites),
+      );
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _handleInvite(invites),
+      );
+    }
     if (!_isTechnician && widget.bookingStore != null) {
       _assetCatalog.watchRooms(widget.bookingStore!);
       _refreshHomeBookings();
@@ -216,6 +229,39 @@ class _MainShellState extends State<MainShell> {
     }
   }
 
+  StreamSubscription<String?>? _inviteSubscription;
+  bool _inviteOpen = false;
+
+  Future<void> _handleInvite(GroupInviteCubit invites) async {
+    if (!mounted || _inviteOpen || invites.state == null) return;
+    if (widget.role != UserRole.student || !_bookings.liveGroups) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Đã giữ lời mời tạm thời. Hãy đăng nhập tài khoản sinh viên.',
+          ),
+        ),
+      );
+      return;
+    }
+    _inviteOpen = true;
+    try {
+      while (mounted && invites.state != null) {
+        final invite = invites.state!;
+        await showGroupJoinSheet(
+          context,
+          initialCode: invite,
+          preview: _bookings.previewStudentGroup,
+          bookings: _bookings,
+          join: _bookings.joinStudentGroup,
+        );
+        if (mounted && invites.state == invite) invites.consume();
+      }
+    } finally {
+      _inviteOpen = false;
+    }
+  }
+
   Future<void> _handleNoticeTap() async {
     final noticeId = await AppPermissions.takeNoticeId();
     if (mounted && noticeId != null) {
@@ -225,6 +271,7 @@ class _MainShellState extends State<MainShell> {
 
   @override
   void dispose() {
+    _inviteSubscription?.cancel();
     _chat?.close();
     _avatar.close();
     if (widget.catalogController == null) _assetCatalog.close();

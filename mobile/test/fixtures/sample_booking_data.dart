@@ -1,6 +1,16 @@
 import 'package:uth_room_booking/features/auth/models/user_role.dart';
 import 'package:uth_room_booking/features/booking/models/booking.dart';
 
+final GroupInvitePreview sampleGroupPreview = (
+  room: 'Phòng máy H507',
+  leader: 'Nguyễn An',
+  location: 'Tòa H, Tầng 5',
+  joined: 12,
+  count: 20,
+  date: DateTime(2027, 1, 1),
+  slot: 0,
+);
+
 const sampleLibraryRoomName = 'Phòng thư viện';
 
 const List<CourseSection> sampleTeachingCourses = [
