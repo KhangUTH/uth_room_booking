@@ -17,6 +17,7 @@ import 'package:uth_room_booking/features/ai_chat/presentation/chat_screen.dart'
 import 'package:uth_room_booking/features/ai_chat/widgets/chat_room_suggestions.dart';
 import 'package:uth_room_booking/features/auth/models/user_role.dart';
 import 'package:uth_room_booking/features/booking/controllers/booking_controller.dart';
+import 'package:uth_room_booking/features/booking/controllers/group_invite_cubit.dart';
 import 'package:uth_room_booking/features/booking/data/asset_catalog.dart';
 import 'package:uth_room_booking/features/booking/data/booking_store.dart';
 import 'package:uth_room_booking/features/booking/models/booking.dart';
@@ -89,6 +90,10 @@ class _RoomStore extends _ScheduleStore {
 
   @override
   bool get studentGroups => true;
+
+  @override
+  Future<GroupInvitePreview> previewStudentGroup(String code) async =>
+      sampleGroupPreview;
 
   @override
   bool hasStarted(DateTime day, int index) => false;
@@ -1010,18 +1015,67 @@ void main() {
     await unmountApp(tester);
   }, variant: const TargetPlatformVariant({TargetPlatform.android}));
 
+  testWidgets('Đổi từ giảng viên sang sinh viên giữ mã đến khi bỏ qua', (
+    tester,
+  ) async {
+    await useMobileScreen(tester);
+    final links = StreamController<Uri>.broadcast(sync: true);
+    final invites = GroupInviteCubit(links.stream);
+    addTearDown(links.close);
+    addTearDown(invites.close);
+    final client = (await tester.runAsync(
+      () async => SupabaseClient(
+        'https://example.com',
+        'test-key',
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+      ),
+    ))!;
+    addTearDown(() => tester.runAsync(client.dispose));
+    Future<void> open(UserRole role) async {
+      await tester.pumpWidget(
+        BlocProvider.value(
+          value: invites,
+          child: MaterialApp(
+            key: ValueKey(role),
+            home: MainShell(
+              name: 'Test',
+              id: role.name,
+              role: role,
+              bookingStore: _RoomStore(client),
+              initialData: ShellInitialData(catalog: _roomCatalog(true)),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await open(UserRole.teacher);
+    links.add(Uri.parse('uthlab://join?code=AB7K92'));
+    await tester.pumpAndSettle();
+    expect(invites.state, 'AB7K92');
+    expect(find.text('Xác nhận tham gia'), findsNothing);
+    await open(UserRole.student);
+    expect(find.textContaining('AB7K92'), findsOneWidget);
+    await tester.tap(find.text('Bỏ qua'));
+    await tester.pumpAndSettle();
+    expect(invites.state, isNull);
+    await unmountApp(tester);
+  });
+
   testWidgets('push nhắc mã mời nhóm tuân theo công tắc và không lặp', (
     tester,
   ) async {
     const channel = MethodChannel('uth_room_booking/app_settings');
     final messenger = tester.binding.defaultBinaryMessenger;
     final shown = <int>[];
+    var tokenReady = false;
     messenger.setMockMethodCallHandler(channel, (call) async {
       switch (call.method) {
         case 'status':
           return {'notifications': 'granted'};
         case 'pushToken':
-          return 'test-push-token-0123456789';
+          return tokenReady ? 'test-push-token-0123456789' : null;
         case 'showForegroundNotification':
           shown.add((call.arguments as Map)['id'] as int);
           return true;
@@ -1093,7 +1147,11 @@ void main() {
     addTearDown(() => tester.runAsync(client.dispose));
     addTearDown(store.close);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    expect(await tester.runAsync(() => store.setPushEnabled(true)), isFalse);
+    expect(store.state.pushPending, isTrue);
+    tokenReady = true;
     expect(await tester.runAsync(() => store.setPushEnabled(true)), isTrue);
+    expect(store.state.pushPending, isFalse);
     await tester.runAsync(store.refresh);
     noticeCount = 1;
     await tester.runAsync(() async {
@@ -1120,6 +1178,78 @@ void main() {
     expect(shown, [1]);
     expect(store.notices.map((notice) => notice.id), [3, 2, 1]);
   }, variant: const TargetPlatformVariant({TargetPlatform.android}));
+
+  for (final status in ['cancelled', 'pending', 'approved']) {
+    test('Đơn $status xóa đúng nhắc 3 phút và thử lại khi RPC lỗi', () async {
+      var currentStatus = 'collecting_members';
+      final deletions = <Object?>[];
+      final client = SupabaseClient(
+        'https://example.com',
+        'test-key',
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+        httpClient: MockClient((request) async {
+          if (request.url.path.endsWith('/rpc/delete_my_app_notifications')) {
+            deletions.add(jsonDecode(request.body)['notice_ids']);
+            return http.Response(
+              '',
+              deletions.length == 1 ? 403 : 204,
+              request: request,
+            );
+          }
+          expect(
+            request.url.queryParameters['select'],
+            contains('bookings(status)'),
+          );
+          return http.Response(
+            jsonEncode([
+              for (final id in [4, 3, 2, 1])
+                {
+                  'id': id,
+                  'booking_id': id == 3 ? 'other' : 'group',
+                  'bookings': id == 4
+                      ? null
+                      : {
+                          'status': id == 3
+                              ? 'collecting_members'
+                              : currentStatus,
+                        },
+                  'title': id == 2
+                      ? (status == 'cancelled'
+                            ? 'Đăng ký đã được hủy'
+                            : 'Đã gửi đăng ký')
+                      : NoticeStore.groupExpiryReminderTitle,
+                  'message': 'Phòng H509',
+                  'created_at': '2026-12-21T00:00:00Z',
+                  'is_read': id == 1,
+                  'is_saved': id == 1,
+                },
+            ]),
+            200,
+            request: request,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
+      );
+      final store = NoticeStore(client);
+      addTearDown(client.dispose);
+      addTearDown(store.close);
+      await store.refresh();
+      expect(store.saved, contains(1));
+      expect(deletions, isEmpty);
+      currentStatus = status;
+      await store.refresh();
+      expect(store.state.loadFailed, isFalse);
+      expect(store.state.notices.map((n) => n.id), [4, 3, 2]);
+      expect(store.state.read, isEmpty);
+      expect(store.state.saved, isEmpty);
+      expect(store.bookingId(1), isNull);
+      await store.refresh();
+      expect(deletions, [
+        [1],
+        [1],
+      ]);
+    });
+  }
 
   testWidgets('nhấn giữ, chọn tất cả và xóa thông báo đã chọn', (tester) async {
     await useMobileScreen(tester);
@@ -1442,6 +1572,61 @@ void main() {
         16,
       );
     }
+  });
+
+  for (final (role, name, initials) in [
+    (UserRole.student, 'Nguyễn Quang Trung', 'QT'),
+    (UserRole.teacher, 'Nguyễn Ngọc Phương Vy', 'PV'),
+    (UserRole.technician, '  Trần  minh   đức  ', 'MĐ'),
+  ]) {
+    testWidgets('Avatar trang chủ $role lấy hai từ cuối của tên', (
+      tester,
+    ) async {
+      await useMobileScreen(tester);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MainShell(
+            initialData: testInitialData(role),
+            role: role,
+            name: name,
+            id: 'test',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(MyHeader),
+          matching: find.text(initials),
+        ),
+        findsOneWidget,
+      );
+      await unmountApp(tester);
+    });
+  }
+
+  testWidgets('Ảnh đã tải nằm trên chữ viết tắt trong avatar', (tester) async {
+    final image = MemoryImage(
+      base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          appBar: MyHeader(
+            name: 'Nguyễn Quốc Trưởng',
+            id: 'test',
+            idLabel: 'MSSV',
+            avatar: image,
+          ),
+        ),
+      ),
+    );
+    final circle = tester.widget<CircleAvatar>(
+      find.ancestor(of: find.text('QT'), matching: find.byType(CircleAvatar)),
+    );
+    expect(circle.foregroundImage, same(image));
   });
 
   testWidgets('bốn tab dùng chung AppBar và thanh điều hướng', (tester) async {

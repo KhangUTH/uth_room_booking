@@ -32,12 +32,32 @@ class MyHeader extends StatelessWidget implements PreferredSizeWidget {
   Size get preferredSize => const Size.fromHeight(128);
 
   Widget _buildAvatar() {
+    final words = name.trim().split(RegExp(r'\s+'));
+    final initials = [
+      if (words.length > 1) words[words.length - 2],
+      words.last,
+    ].map((word) => word.characters.take(1).toString()).join().toUpperCase();
     final circle = CircleAvatar(
       radius: 28,
       backgroundColor: Colors.white,
       foregroundColor: AppColors.appBar,
       foregroundImage: avatar,
-      child: const Icon(Icons.person_outline, size: 28),
+      onForegroundImageError: avatar == null ? null : (_, _) {},
+      child: initials.isEmpty
+          ? const Icon(Icons.person_outline, size: 28)
+          : ExcludeSemantics(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  initials,
+                  style: const TextStyle(
+                    fontSize: 21,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.appBar,
+                  ),
+                ),
+              ),
+            ),
     );
     if (onAvatarTap == null && !avatarBusy) return circle;
     return IconButton(

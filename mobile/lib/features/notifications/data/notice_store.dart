@@ -19,6 +19,7 @@ typedef NoticeInboxState = ({
   bool loadFailed,
   bool pushEnabled,
   bool pushSaving,
+  bool pushPending,
 });
 
 class NoticeStore extends Cubit<NoticeInboxState> {
@@ -31,6 +32,7 @@ class NoticeStore extends Cubit<NoticeInboxState> {
         loadFailed: false,
         pushEnabled: false,
         pushSaving: false,
+        pushPending: false,
       ));
 
   void _publish() => emit((
@@ -41,6 +43,9 @@ class NoticeStore extends Cubit<NoticeInboxState> {
     loadFailed: loadFailed,
     pushEnabled: _pushEnabled,
     pushSaving: _pushSaving,
+    pushPending:
+        !_pushSaving &&
+        (_pushEnabled ? _pushRegistered != true : _pushRegistered == true),
   ));
 
   final SupabaseClient _client;
@@ -163,7 +168,7 @@ class NoticeStore extends Cubit<NoticeInboxState> {
       _pushEnabled = enabled;
       if (!isClosed) _publish();
       if (enabled) {
-        await _registerPushToken();
+        return await _registerPushToken();
       } else {
         await _unregisterPushToken();
       }
@@ -210,15 +215,28 @@ class NoticeStore extends Cubit<NoticeInboxState> {
     final wasLoading = loading;
     final hadFailed = loadFailed;
     var changed = false;
+    final obsolete = <int>{};
     try {
       final rows = await _client
           .from('app_notifications')
           .select(
-            'id,booking_id,incident_report_id,maintenance_proposal_id,title,message,created_at,is_read,is_saved',
+            'id,booking_id,incident_report_id,maintenance_proposal_id,title,message,created_at,is_read,is_saved,bookings(status)',
           )
           .order('id', ascending: false)
           .timeout(const Duration(seconds: 10));
       if (isClosed || revision != _revision) return;
+      // Strip the nested relation before comparing inbox snapshots.
+      for (final row in rows) {
+        final booking = row.remove('bookings');
+        // A full group moves to pending and may already be approved on refresh.
+        if (row['title'] == groupExpiryReminderTitle &&
+            booking is Map &&
+            booking['status'] is String &&
+            booking['status'] != 'collecting_members') {
+          obsolete.add(row['id'] as int);
+        }
+      }
+      rows.removeWhere((row) => obsolete.contains(row['id']));
       loadFailed = false;
       final previousRows = _lastRows;
       if (previousRows != null &&
@@ -284,6 +302,13 @@ class NoticeStore extends Cubit<NoticeInboxState> {
         if (!loadFailed && _pushRegistered != _pushEnabled && !_pushSaving) {
           unawaited(syncPushPreference());
         }
+        if (obsolete.isNotEmpty && !loadFailed) {
+          try {
+            await _deleteFromInbox(obsolete);
+          } catch (_) {
+            // The next refresh retries any reminders still on the server.
+          }
+        }
       }
     }
   }
@@ -332,14 +357,16 @@ class NoticeStore extends Cubit<NoticeInboxState> {
   Future<void> setSaved(int id, bool value) =>
       _update(id, 'is_saved', value, saved);
 
+  Future<void> _deleteFromInbox(Set<int> ids) => _client
+      .rpc<void>(
+        'delete_my_app_notifications',
+        params: {'notice_ids': ids.toList()},
+      )
+      .timeout(const Duration(seconds: 10));
+
   Future<void> deleteNotices(Set<int> ids) async {
     if (ids.isEmpty) return;
-    await _client
-        .rpc<void>(
-          'delete_my_app_notifications',
-          params: {'notice_ids': ids.toList()},
-        )
-        .timeout(const Duration(seconds: 10));
+    await _deleteFromInbox(ids);
     if (isClosed) return;
     _revision++;
     _lastRows = null;

@@ -50,6 +50,7 @@ class BookingController extends Cubit<BookingState> {
   bool get liveGroups =>
       role == UserRole.student && store?.studentGroups == true;
   GroupBookingSettings get groupSettings => state.settings;
+  bool hasHoldExpired(DateTime deadline) => !deadline.isAfter(_clock());
 
   void _setSettings(GroupBookingSettings settings) {
     if (!isClosed && settings != state.settings) {
@@ -120,6 +121,13 @@ class BookingController extends Cubit<BookingState> {
       ));
     }
     return group.id;
+  }
+
+  bool hasBooking(String id) => _bookings.any((entry) => entry.id == id);
+
+  Future<GroupInvitePreview> previewStudentGroup(String code) {
+    if (!liveGroups || isClosed) throw StateError('Inactive student session');
+    return store!.previewStudentGroup(code);
   }
 
   Future<String> joinStudentGroup(String code) async {
@@ -497,21 +505,26 @@ class BookingController extends Cubit<BookingState> {
     return index >= 0 && cancel(index);
   }
 
-  List<int> indicesFor(DateTime? date, {bool cancelledLast = false}) {
+  List<int> indicesFor(
+    DateTime? date, {
+    bool cancelledLast = false,
+    bool collectingFirst = false,
+  }) {
+    final collecting = <int>[];
     final indices = <int>[];
     final cancelled = <int>[];
     for (var index = _bookings.length - 1; index >= 0; index--) {
       final booking = bookingAt(index);
       if (date != null && booking.slot.date != date) continue;
-      final target =
-          cancelledLast &&
-              (booking.status == BookingStatus.cancelled ||
-                  booking.status == BookingStatus.expired)
-          ? cancelled
-          : indices;
+      final target = switch (booking.status) {
+        BookingStatus.collectingMembers when collectingFirst => collecting,
+        BookingStatus.cancelled ||
+        BookingStatus.expired when cancelledLast => cancelled,
+        _ => indices,
+      };
       target.add(index);
     }
-    return indices..addAll(cancelled);
+    return [...collecting, ...indices, ...cancelled];
   }
 
   bool hasApprovedSchedule(DateTime day) => _bookings.any(
