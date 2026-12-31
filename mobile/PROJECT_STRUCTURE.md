@@ -84,6 +84,8 @@ mobile/
 │   ├── core/
 │   │   ├── network/
 │   │   │   ├── app_network_status.dart  —  Đọc trạng thái mạng của hệ điều hành và phát thay đổi cho app.
+│   │   │   ├── paged_rows.dart  —  Đọc từng trang theo con trỏ cho lịch và thông báo.
+│   │   │   ├── submission_id.dart  —  Tạo mã gửi cho báo cáo sự cố và đề xuất bảo trì.
 │   │   │   └── connection_failure.dart  —  Phân loại lỗi kết nối cho thông báo và gửi báo cáo.
 │   │   ├── platform/
 │   │   │   └── app_permissions.dart  —  Gọi Android/iOS để đọc quyền, mở Cài đặt và xử lý sự kiện push.

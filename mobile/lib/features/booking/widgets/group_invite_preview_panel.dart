@@ -22,11 +22,13 @@ class GroupInvitePreviewPanel extends StatelessWidget {
     super.key,
     required this.code,
     required this.details,
+    required this.remaining,
     required this.onConfirm,
   });
 
   final String code;
   final GroupInvitePreview details;
+  final Duration remaining;
   final VoidCallback onConfirm;
 
   static const _label = TextStyle(
@@ -220,6 +222,9 @@ class GroupInvitePreviewPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final seconds = ((remaining.inMilliseconds + 999) ~/ 1000).clamp(0, 900);
+    final time =
+        '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
     void close() => Navigator.pop(context);
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(12),
@@ -295,6 +300,15 @@ class GroupInvitePreviewPanel extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         _roomCard(),
+        const SizedBox(height: 10),
+        Text(
+          'Mã mời còn hiệu lực $time',
+          style: _label.copyWith(
+            color: seconds <= 180
+                ? Theme.of(context).colorScheme.error
+                : AppColors.appBar,
+          ),
+        ),
         const SizedBox(height: 16),
         Text(
           'Xác nhận để cùng tham gia nhóm học tập/thực hành tại ${details.room}.',

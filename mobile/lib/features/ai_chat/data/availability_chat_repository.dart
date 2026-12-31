@@ -61,10 +61,7 @@ class AvailabilityChatRepository implements ChatRepository {
     }
     final previous = message.previousRoomSearch;
     final teacher = bookings.role == UserRole.teacher;
-    final course = teacher
-        ? RegExp(r'\b(?:lop|lop hoc phan) ([a-z]+\d+[a-z0-9]*)\b')
-              .firstMatch(text)
-        : null;
+    final selectedCode = teacher ? courseCodeIn(text) : null;
     final sameTopic = previous != null && !_otherTopic.hasMatch(text);
     final reference = sameTopic && AvailabilityQuestion.referencesResult(text);
     final resizing =
@@ -76,7 +73,7 @@ class AvailabilityChatRepository implements ChatRepository {
         sameTopic &&
         (reference ||
             resizing ||
-            course != null ||
+            selectedCode != null ||
             _followUp.hasMatch(text) ||
             AvailabilityQuestion.correction.hasMatch(text) ||
             RegExp(
@@ -138,8 +135,15 @@ class AvailabilityChatRepository implements ChatRepository {
         .split(AvailabilityQuestion.correction)
         .where(dayPattern.hasMatch);
     final requestedDay = days.lastOrNull;
+    final switchDevice =
+        previous?.isEquipment == true &&
+        wantsEquipment &&
+        RegExp(r'^(?:the|vay) con\b').hasMatch(text);
     final activeSearch =
-        followUp || wantsShift || (wantsEquipment && text.startsWith('con '))
+        followUp ||
+            wantsShift ||
+            switchDevice ||
+            (wantsEquipment && text.startsWith('con '))
         ? previous
         : null;
     final isEquipment =
@@ -151,9 +155,11 @@ class AvailabilityChatRepository implements ChatRepository {
                       RegExp(r'\b(?:phong may|lab)\b').hasMatch(text)) &&
                   !text.contains('thu vien')
             : activeSearch?.computerRoomsOnly == true);
-    final question = AvailabilityQuestion(text, activeSearch);
+    final question = AvailabilityQuestion(
+      isEquipment ? text.replaceAll('may chieu', 'thiet bi') : text,
+      activeSearch,
+    );
     final selection = question.selection;
-    final selectedCode = course?[1]?.toUpperCase();
     final changedClass =
         selectedCode != null && selectedCode != activeSearch?.courseCode;
     final people = question.people;

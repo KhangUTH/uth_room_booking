@@ -107,72 +107,74 @@ List<Widget> buildMyBookingItems({
       ),
     ),
   for (final index in indices)
-    Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          InkWell(
-            onTap: onOpenGroup?.call(index),
-            borderRadius: BorderRadius.circular(12),
-            child: BookingHistoryCard(
-              booking: bookingAt(index),
-              onCancel: onCancel == null || canCancel?.call(index) == false
-                  ? null
-                  : () => onCancel(index),
+    Builder(
+      builder: (_) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            InkWell(
+              onTap: onOpenGroup?.call(index),
+              borderRadius: BorderRadius.circular(12),
+              child: BookingHistoryCard(
+                booking: bookingAt(index),
+                onCancel: onCancel == null || canCancel?.call(index) == false
+                    ? null
+                    : () => onCancel(index),
+              ),
             ),
-          ),
-          if (attachedEquipment?.call(index) case final equipment?
-              when equipment.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 0, 0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 6,
-                children: [
-                  const Text(
-                    'Thiết bị kèm theo',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  for (final item in equipment) ...[
-                    _AttachedEquipmentCard(
-                      key: ValueKey(keyFor?.call(item) ?? item),
-                      booking: bookingAt(item),
-                      onCancel:
-                          onCancelAttached == null ||
-                              canCancelAttached?.call(item) == false
-                          ? null
-                          : () => onCancelAttached(item),
+            if (attachedEquipment?.call(index) case final equipment?
+                when equipment.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 0, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 6,
+                  children: [
+                    const Text(
+                      'Thiết bị kèm theo',
+                      style: TextStyle(fontWeight: FontWeight.bold),
                     ),
-                    if (bookingAt(item).status == BookingStatus.cancelled &&
-                        bookingAt(index).status.holdsSlot &&
-                        onBorrowAgain?.call(index) != null)
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: TextButton(
-                          onPressed: onBorrowAgain?.call(index),
-                          child: const Text('Mượn lại'),
-                        ),
+                    for (final item in equipment) ...[
+                      _AttachedEquipmentCard(
+                        key: ValueKey(keyFor?.call(item) ?? item),
+                        booking: bookingAt(item),
+                        onCancel:
+                            onCancelAttached == null ||
+                                canCancelAttached?.call(item) == false
+                            ? null
+                            : () => onCancelAttached(item),
                       ),
+                      if (bookingAt(item).status == BookingStatus.cancelled &&
+                          bookingAt(index).status.holdsSlot &&
+                          onBorrowAgain?.call(index) != null)
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: onBorrowAgain?.call(index),
+                            child: const Text('Mượn lại'),
+                          ),
+                        ),
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
-          if (onCheckin?.call(index) case final checkin?)
-            OutlinedButton.icon(
-              onPressed: checkin,
-              icon: const Icon(Icons.qr_code),
-              label: const Text('Mã check-in phòng'),
-            ),
-          if (onBorrowEquipment?.call(index) case final borrow?)
-            OutlinedButton.icon(
-              onPressed: borrow,
-              icon: const Icon(Icons.add),
-              label: Text(
-                'Mượn thêm thiết bị cho Ca ${bookingAt(index).slot.index + 1}',
+            if (onCheckin?.call(index) case final checkin?)
+              OutlinedButton.icon(
+                onPressed: checkin,
+                icon: const Icon(Icons.qr_code),
+                label: const Text('Mã check-in phòng'),
               ),
-            ),
-        ],
+            if (onBorrowEquipment?.call(index) case final borrow?)
+              OutlinedButton.icon(
+                onPressed: borrow,
+                icon: const Icon(Icons.add),
+                label: Text(
+                  'Mượn thêm thiết bị cho Ca ${bookingAt(index).slot.index + 1}',
+                ),
+              ),
+          ],
+        ),
       ),
     ),
 ];

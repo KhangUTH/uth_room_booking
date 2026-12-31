@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -25,6 +27,7 @@ Future<void> showGroupJoinSheet(
 }) => showModalBottomSheet<void>(
   context: context,
   isScrollControlled: true,
+  enableDrag: false,
   useSafeArea: true,
   backgroundColor: Colors.white,
   shape: const RoundedRectangleBorder(
@@ -60,15 +63,98 @@ class _GroupJoinSheetState extends State<_GroupJoinSheet> {
   String? _code;
   GroupInvitePreview? _details;
   bool _loadingPreview = false;
+  Timer? _timer;
+  DateTime? _deadline;
+  int _version = 0;
+  bool _checking = false;
+  late final AppLifecycleListener _lifecycle;
+
+  void _stopWatching() {
+    _version++;
+    _timer?.cancel();
+    _timer = null;
+    _checking = false;
+  }
+
+  bool get _expired => _deadline?.isAfter(DateTime.now()) == false;
+
+  void _expire() {
+    _stopWatching();
+    setState(() {
+      _details = null;
+      _error = expiredGroupInvite;
+    });
+  }
+
+  void _watch() {
+    if (_timer != null ||
+        _details == null ||
+        _joining ||
+        _error != null ||
+        _joinedId != null) {
+      return;
+    }
+    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (_expired) {
+        _expire();
+        return;
+      }
+      setState(() {});
+      if (timer.tick % 5 == 0) unawaited(_recheck());
+    });
+  }
+
+  Future<void> _recheck() async {
+    if (_details == null ||
+        _checking ||
+        _joining ||
+        _joinedId != null ||
+        _error != null) {
+      return;
+    }
+    if (_expired) {
+      _expire();
+      return;
+    }
+    _checking = true;
+    final version = _version;
+    final started = DateTime.now();
+    try {
+      final fresh = await widget.preview!(_code!);
+      if (!mounted || version != _version) return;
+      final end = started.add(fresh.remaining);
+      if (end.isBefore(_deadline!)) _deadline = end;
+      if (_expired) {
+        _expire();
+      } else {
+        setState(() => _details = fresh);
+      }
+    } catch (error) {
+      if (!mounted || version != _version) return;
+      _stopWatching();
+      setState(() => _error = error);
+    } finally {
+      if (version == _version) _checking = false;
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(
+      onHide: _stopWatching,
+      onResume: () {
+        _watch();
+        unawaited(_recheck());
+      },
+    );
     if (widget.initialCode case final code?) _loadPreview(code);
   }
 
   Future<void> _loadPreview(String code) async {
     if (_loadingPreview || _joining) return;
+    _stopWatching();
+    final started = DateTime.now();
     if (!RegExp(r'^[A-Z0-9]{6}$').hasMatch(code)) {
       setState(() => _error = 'Nhập mã mời 6 ký tự.');
       return;
@@ -82,7 +168,14 @@ class _GroupJoinSheetState extends State<_GroupJoinSheet> {
     });
     try {
       final details = await widget.preview!(code);
-      if (mounted) setState(() => _details = details);
+      if (!mounted) return;
+      _deadline = started.add(details.remaining);
+      if (_expired) {
+        _expire();
+      } else {
+        setState(() => _details = details);
+        _watch();
+      }
     } catch (error) {
       if (mounted) setState(() => _error = error);
     } finally {
@@ -138,6 +231,8 @@ class _GroupJoinSheetState extends State<_GroupJoinSheet> {
 
   @override
   void dispose() {
+    _stopWatching();
+    _lifecycle.dispose();
     _input.dispose();
     super.dispose();
   }
@@ -177,7 +272,12 @@ class _GroupJoinSheetState extends State<_GroupJoinSheet> {
 
   Future<void> _join() async {
     if (_joining || _checkingCamera) return;
-    if (widget.join != null && _details == null) return;
+    if (widget.join != null && (_details == null || _error != null)) return;
+    if (_expired) {
+      _expire();
+      return;
+    }
+    _stopWatching();
     final code = _code ?? _input.text.trim().toUpperCase();
     if (!RegExp(r'^[A-Z0-9]{6}$').hasMatch(code)) {
       setState(() => _error = 'Nhập mã mời 6 ký tự.');
@@ -367,6 +467,7 @@ class _GroupJoinSheetState extends State<_GroupJoinSheet> {
               const Text('Đang kiểm tra mã mời…', textAlign: TextAlign.center),
             ] else if (_error == null && _details != null) ...[
               GroupInvitePreviewPanel(
+                remaining: _deadline!.difference(DateTime.now()),
                 code: code,
                 details: _details!,
                 onConfirm: _join,
@@ -492,14 +593,17 @@ class _GroupJoinSheetState extends State<_GroupJoinSheet> {
         ],
       ),
     );
-    return SafeArea(
-      top: false,
-      child: Builder(
-        builder: (context) => Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewInsetsOf(context).bottom,
+    return PopScope(
+      canPop: !_joining,
+      child: SafeArea(
+        top: false,
+        child: Builder(
+          builder: (context) => Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.viewInsetsOf(context).bottom,
+            ),
+            child: content,
           ),
-          child: content,
         ),
       ),
     );

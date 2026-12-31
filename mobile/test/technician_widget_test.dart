@@ -111,6 +111,7 @@ void main() {
 
   test('đề xuất dùng ID của thiết bị đã chọn khi tên trùng nhau', () async {
     var inserts = 0;
+    String? requestId;
     final client = SupabaseClient(
       'https://example.com',
       'test-key',
@@ -128,12 +129,24 @@ void main() {
               {'id': 'second', 'name': 'Micro', 'location': 'H509'},
             ];
           case 'maintenance_proposals':
+            if (request.method == 'GET') {
+              expect(
+                request.url.queryParameters['request_id'],
+                'eq.$requestId',
+              );
+              response = [];
+              break;
+            }
             expect(request.method, 'POST');
             expect(jsonDecode(request.body), {
+              'request_id': matches(RegExp(r'^[0-9a-f]{32}$')),
               'equipment_id': 'second',
               'reason': 'Mất tiếng',
             });
-            inserts++;
+            final id = jsonDecode(request.body)['request_id'] as String;
+            requestId ??= id;
+            expect(id, requestId);
+            if (++inserts == 1) throw TimeoutException('lost response');
             response = {
               'id': 'proposal',
               'equipment_id': 'second',
@@ -154,11 +167,15 @@ void main() {
     );
     addTearDown(client.dispose);
     final catalog = await loadAssetCatalog(client);
-    final saved = await MaintenanceProposalStore(client).submit(
-      MaintenanceProposal(asset: catalog.equipment.last, reason: 'Mất tiếng'),
+    final store = MaintenanceProposalStore(client);
+    final proposal = MaintenanceProposal(
+      asset: catalog.equipment.last,
+      reason: 'Mất tiếng',
     );
+    await expectLater(store.submit(proposal), throwsA(isA<TimeoutException>()));
+    final saved = await store.submit(proposal);
     expect(saved.asset.id, 'second');
-    expect(inserts, 1);
+    expect(inserts, 2);
   });
 
   testWidgets('phân biệt danh sách đang tải và danh sách trống', (

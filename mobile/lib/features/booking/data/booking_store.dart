@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:uth_room_booking/core/network/paged_rows.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uth_room_booking/core/realtime/foreground_realtime_refresh.dart';
@@ -96,11 +97,22 @@ class BookingStore {
       );
     }
     final generation = ++_historyGeneration;
-    final query = _client.from('bookings').select(_fields);
-    final rows = await (studentGroups ? query : query.eq('user_id', owner))
-        .order('created_at')
-        .order('id')
-        .timeout(const Duration(seconds: 10));
+    final newest = await readPagedRows((cursor, size) {
+      var query = _client.from('bookings').select('$_fields,created_at');
+      if (!studentGroups) query = query.eq('user_id', owner);
+      if (cursor != null) {
+        final time = cursor['created_at'];
+        final id = cursor['id'];
+        query = query.or(
+          'created_at.lt.$time,and(created_at.eq.$time,id.lt.$id)',
+        );
+      }
+      return query
+          .order('created_at', ascending: false)
+          .order('id', ascending: false)
+          .limit(size);
+    });
+    final rows = newest.reversed.toList();
     final result = [for (final row in rows) _decode(row)];
     final details = studentGroups
         ? Map<String, BookingDetails>.unmodifiable({
@@ -253,6 +265,8 @@ class BookingStore {
     final slot = _index(start);
     if (slot < 0) throw const FormatException('Invalid booking time');
     return (
+      remaining: DateTime.parse(row['expires_at'] as String)
+          .difference(DateTime.parse(row['server_now'] as String)),
       location: (row['location'] as String?)?.trim() ?? '',
       joined: row['joined_count'] as int,
       count: row['student_count'] as int,

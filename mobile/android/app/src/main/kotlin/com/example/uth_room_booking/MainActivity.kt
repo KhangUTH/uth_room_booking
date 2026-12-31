@@ -11,13 +11,31 @@ import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import com.google.firebase.messaging.FirebaseMessaging
+import com.google.firebase.messaging.FirebaseMessagingService
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
+// Re-read the latest token through the authenticated Flutter session. Never
+// bind a token to a user from a background service or persist it here.
+class PushTokenService : FirebaseMessagingService() {
+    companion object {
+        var listener: (() -> Unit)? = null
+    }
+
+    override fun onNewToken(token: String) {
+        Handler(Looper.getMainLooper()).post { listener?.invoke() }
+    }
+}
+
 class MainActivity : FlutterActivity() {
+    private val tokenChanged: () -> Unit = {
+        notificationChannel?.invokeMethod("pushTokenChanged", null)
+    }
     private val settingsRequestCode = 12061
     private val firstLaunchPermissionsRequestCode = 1001
     private var settingsResult: MethodChannel.Result? = null
@@ -43,6 +61,7 @@ class MainActivity : FlutterActivity() {
         }
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "uth_room_booking/app_settings")
         notificationChannel = channel
+        PushTokenService.listener = tokenChanged
         channel
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -90,6 +109,8 @@ class MainActivity : FlutterActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         firstLaunchPermissionsResult?.success(false)
         firstLaunchPermissionsResult = null
+        if (PushTokenService.listener === tokenChanged) PushTokenService.listener = null
+        notificationChannel = null
         networkStatus?.dispose()
         networkStatus = null
         super.cleanUpFlutterEngine(flutterEngine)

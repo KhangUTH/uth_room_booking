@@ -1,10 +1,10 @@
 import 'dart:async';
-import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uth_room_booking/core/network/submission_id.dart';
 import 'package:uth_room_booking/core/network/connection_failure.dart';
 import 'package:uth_room_booking/core/realtime/foreground_realtime_refresh.dart';
 import 'package:uth_room_booking/features/incident_report/models/incident_report.dart';
@@ -48,13 +48,7 @@ class IncidentReportStore {
       'course_section,needs_support,has_photo,status_updated_at,assigned_to,'
       'rooms(name),equipment(name)';
 
-  String newSubmissionId() {
-    final random = Random.secure();
-    return List.generate(
-      16,
-      (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
-    ).join();
-  }
+  String newSubmissionId() => generateSubmissionId();
 
   StorageFileApi get _images => _client.storage.from(_imageBucket);
   String _imagePath(String id) => '$_userId/${id.replaceAll('-', '')}.jpg';

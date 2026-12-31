@@ -7,6 +7,10 @@ import 'package:uth_room_booking/features/auth/models/user_role.dart';
 /// Decode the small read-only protocol again on the device. No model-generated
 /// text, database identifiers or arbitrary routes are passed to repositories.
 abstract final class ChatToolCall {
+  static final explicitDate = RegExp(
+    r'\b(?:mai|hom nay|bua nay|ngay kia|ngay mot|bua sau)\b|\d\s*(?:/|thang)\s*\d',
+  );
+
   static const _equipment = {
     'headset': 'tai nghe',
     'keyboard': 'bàn phím',
@@ -101,9 +105,7 @@ abstract final class ChatToolCall {
     }
     final text = foldBookingShiftWords(original.text);
     // Reconcile dates in Vietnam time even if the provider guessed another day.
-    if (!planned &&
-        RegExp(r'\b(?:mai|hom nay|ngay kia|ngay mot|bua sau)\b|\d\s*/\s*\d')
-            .hasMatch(text)) {
+    if (!planned && explicitDate.hasMatch(text)) {
       final now = BookingStore.campusNow;
       date = readBookingDate(text, DateTime(now.year, now.month, now.day));
       if (date == null) return null;
@@ -157,10 +159,17 @@ abstract final class ChatToolCall {
             !_equipment.containsKey(args['equipment'])) {
           return null;
         }
-        int? people = prior?.people;
+        // Course codes come from the teacher's message, never from tool args.
+        final course = !equipment && role == UserRole.teacher
+            ? courseCodeIn(original.text) ?? prior?.courseCode
+            : null;
+        final changedClass =
+            prior?.courseCode != null && prior?.courseCode != course;
+        int? people = changedClass ? null : prior?.people;
         if (args.containsKey('restorePeople')) {
           final previous = original.previousPeople;
-          if (args['restorePeople'] != true ||
+          if (changedClass ||
+              args['restorePeople'] != true ||
               args['reuse'] != true ||
               args.length != 2 ||
               previous == null ||
@@ -268,7 +277,7 @@ abstract final class ChatToolCall {
           assetName: _equipment[args['equipment']] ?? prior?.assetName,
           computerRoomsOnly:
               args['computers'] as bool? ?? prior?.computerRoomsOnly ?? false,
-          courseCode: prior?.courseCode,
+          courseCode: course,
         );
         if (args.containsKey('exclude')) {
           final exclude = args['exclude'];
